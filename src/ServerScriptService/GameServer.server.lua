@@ -1,0 +1,4027 @@
+-- src-managed: Ki Fighter Farm - server
+-- Kapsul alınır -> inventara düşür (açılmır). Kapsulu boş pad-a qoy -> nadirliyə görə taymer (1-30 dəq) -> bitəndə fighter çıxır.
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local DataStoreService = game:GetService("DataStoreService")
+local RunService = game:GetService("RunService")
+local MarketplaceService = game:GetService("MarketplaceService")
+local CollectionService = game:GetService("CollectionService")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Config = require(Shared:WaitForChild("GameConfig"))
+local Builder = require(Shared:WaitForChild("FighterBuilder"))
+local CapsuleTimers = require(Shared:WaitForChild("CapsuleTimers"))
+local RankConfig = require(Shared:WaitForChild("RankConfig"))
+local Quests = require(Shared:WaitForChild("QuestConfig")) -- Kaz Varro kontraktları (QuestUI client-də)
+local TowerConfig = require(Shared:WaitForChild("TowerConfig")) -- Infinity Tower (TowerUI client-də)
+local AuraConfig = require(Shared:WaitForChild("AuraConfig")) -- Aura Shop (AuraUI client-də)
+local ZenkaiConfig = require(Shared:WaitForChild("ZenkaiConfig")) -- Zenkai bar / boost / skill tree (ZenkaiUI client-də)
+local WeaponConfig = require(Shared:WaitForChild("WeaponConfig")) -- Weapon Shop / silahlar (WeaponUI client-də)
+local WeaponModels = require(Shared:WaitForChild("WeaponModels"))
+local CapsuleStock = require(Shared:WaitForChild("CapsuleStock")) -- kapsul stoku (5 dəqiqədə yenilənir) -- silahların 3D modeli (Tool + fighter əli)
+local BlessingConfig = require(Shared:WaitForChild("BlessingConfig")) -- hər 30 dəq server boost (BlessingUI client-də)
+local TraitConfig = require(Shared:WaitForChild("TraitConfig")) -- Trait Shop (TraitUI client-də)
+local TrainingConfig = require(Shared:WaitForChild("TrainingConfig")) -- Training Yard (TrainingUI client-də)
+local PlotTraining = require(Shared:WaitForChild("PlotTraining")) -- hər plotun öz Training Yard-ı
+local ShenronConfig = require(Shared:WaitForChild("ShenronConfig")) -- 7 Dragon Ball -> Shenron arzusu (ShenronUI client-də)
+local EvolutionConfig = require(Shared:WaitForChild("EvolutionConfig")) -- King Kai Evolution (EvolutionUI client-də)
+local TimeChamberConfig = require(Shared:WaitForChild("TimeChamberConfig")) -- Time Chamber illəri (TimeChamber.client.lua)
+local ExtrasConfig = require(Shared:WaitForChild("ExtrasConfig")) -- Dragon Radar / Kaioken / Nimbus / Gravity Room (ExtrasUI client-də)
+local HttpService = game:GetService("HttpService")
+
+-- Fighter nüsxəsinin gəliri: səviyyə + variant + rank + fighter Zenkai + silah + trait
+local function itemIncome(item): number
+	return Config.ItemBaseIncome(item) * RankConfig.Mult(item.rank) * ZenkaiConfig.FighterIncomeMult(item.zk)
+		* WeaponConfig.KiMult(item.weapon) * TraitConfig.KiMult(item.trait)
+		* ExtrasConfig.FusionIncomeMult(item) -- Fusion Dance: partner gəlir vermir
+end
+
+-- Remotes -------------------------------------------------------------------
+local remotes = ReplicatedStorage:FindFirstChild("Remotes") or Instance.new("Folder")
+remotes.Name = "Remotes"
+remotes.Parent = ReplicatedStorage
+
+local function remote(class, name)
+	local r = remotes:FindFirstChild(name) or Instance.new(class)
+	r.Name = name
+	r.Parent = remotes
+	return r
+end
+
+local RequestFn: RemoteFunction = remote("RemoteFunction", "Request")
+local DataEvent: RemoteEvent = remote("RemoteEvent", "DataUpdate")
+local NotifyEvent: RemoteEvent = remote("RemoteEvent", "Notify")
+local RevealEvent: RemoteEvent = remote("RemoteEvent", "CapsuleRevealed") -- pad-da kapsul açılanda reveal kartı
+
+-- Data store ----------------------------------------------------------------
+local store
+do
+	local ok, result = pcall(function()
+		return DataStoreService:GetDataStore("KiFighterFarm_v" .. Config.DataVersion)
+	end)
+	if ok then store = result else warn("[KFF] DataStore unavailable, progress will not save:", result) end
+end
+
+local sessions: { [Player]: any } = {}
+local plotOf: { [Player]: Model } = {}
+local lastRequest: { [Player]: { [string]: number } } = {} -- [Player][action] = os.clock(); hər action öz throttle-ı var
+local passesOf: { [Player]: { [string]: boolean } } = {}
+local noSave: { [Player]: boolean } = {} -- yükləmə alınmayıbsa saxlama YOX (boş data real saxlanışın üstünə yazılmasın)
+
+do
+	local problems = Config.Validate()
+	for _, p in ipairs(problems) do warn("[KFF] Config problem: " .. p) end
+end
+
+local function defaultData()
+	return {
+		Coins = Config.StartingCurrency,
+		TotalEarned = 0,
+		CubesOpened = 0,
+		Rebirths = 0,
+		NextUid = 1,
+		Inventory = {}, -- [uid string] = { id = fighterId, level = n, variant = "Normal" }
+		Placed = {},    -- [slot string] = uid string
+		Capsules = {},  -- [uid string] = capsuleId (alınıb, hələ pad-a qoyulmayıb)
+		Eggs = {},      -- [slot string] = { cap = capsuleId, readyAt = os.time() } (pad-da taymerdə)
+		Discovered = {}, -- [fighterId] = true
+		ConveyorLevel = 1,
+		UnlockedSlots = Config.StartingSlots,
+		Floor2 = false, -- 2-ci mərtəbə açılıbmı (Pad9..16)
+		Upgrades = {}, -- [upgradeKey] = level
+		RankPity = {}, -- [rankId] = rolls since last (Rankings stendi)
+		DragonBalls = 0, -- xəritədən toplanır, rank roll üçün xərclənir
+		Quest = { Index = 1, Progress = 0 }, -- Kaz Varro kontraktı (Progress yalnız "event" növü üçün)
+		Tower = { Highest = 0, Cycle = 1 }, -- Infinity Tower: keçilmiş ən yüksək mərtəbə, dövr (200-dən sonra artır)
+		Auras = { Owned = {}, Pity = 0, Rolls = 0 },
+		-- Aura Shop: Equipped = auraId (yoxdursa nil)
+		Zenkai = { Points = 0, Earned = 0, Tree = {} }, RankPoints = 0, -- Zenkai: xərclənməmiş / ümumi qazanılan pointlər, skill səviyyələri (Rebirths = boost sayı)
+		-- Silahlar: Owned = [id] = say (taxılanlar da daxil), Seen = heç olmasa bir dəfə alınıb, Wins = tower qələbələri,
+		-- Stock = cari 15 dəq pəncərəsində alınanlar, Secret = verilmiş secret silahlar. Fighterdə: item.weapon = id
+		Weapons = { Owned = {}, Seen = {}, Wins = 0, Stock = { Window = 0, Bought = {} }, Secret = {} },
+		-- Trait Shop: Shards = Trait Shard, Pity = PityTier-dən bəri reroll sayı. Fighterdə: item.trait = id
+		Traits = { Shards = 0, Pity = 0, Rolls = 0 },
+		Training = {}, -- Training Yard: ["1".."3"] = uid (məşq edən fighterlər)
+		Senzu = TowerConfig.Senzu.start, -- Senzu Bean (Tower KO-nu sağaldır)
+		EvoItems = {}, -- King Kai Evolution: [itemId] = say (boss drop-ları)
+		Chamber = {}, -- Time Chamber: ["1".."2"] = uid (içəridə məşq edən fighterlər; il = item.htcY)
+	}
+end
+
+local function loadData(player: Player)
+	local data
+	if store then
+		local loaded = false
+		for attempt = 1, 3 do
+			local ok, result = pcall(function()
+				return store:GetAsync("u_" .. player.UserId)
+			end)
+			if ok then
+				data = result
+				loaded = true
+				break
+			end
+			warn("[KFF] Load failed for", player.Name, "(attempt " .. attempt .. ")", result)
+			if attempt < 3 then task.wait(1.5) end
+		end
+		if not loaded then
+			-- boş data ilə oynamaq olar, amma çıxanda real saxlanışın üstünə yazılmamalıdır
+			noSave[player] = true
+			warn("[KFF] " .. player.Name .. ": data yüklənmədi, bu sessiya SAXLANMAYACAQ")
+		end
+	else
+		noSave[player] = true
+	end
+	local d = defaultData()
+	if type(data) == "table" then
+		for k, v in pairs(data) do d[k] = v end
+	end
+	if type(d.Capsules) ~= "table" then d.Capsules = {} end
+	if type(d.Eggs) ~= "table" then d.Eggs = {} end
+	if type(d.RankPity) ~= "table" then d.RankPity = {} end
+	d.DragonBalls = math.max(0, math.floor(tonumber(d.DragonBalls) or 0))
+	if type(d.Quest) ~= "table" then d.Quest = { Index = 1, Progress = 0 } end
+	d.Quest.Index = math.max(1, math.floor(tonumber(d.Quest.Index) or 1))
+	d.Quest.Progress = math.max(0, math.floor(tonumber(d.Quest.Progress) or 0))
+	if type(d.Tower) ~= "table" then d.Tower = { Highest = 0, Cycle = 1 } end
+	d.Tower.Highest = math.clamp(math.floor(tonumber(d.Tower.Highest) or 0), 0, TowerConfig.MaxFloor)
+	-- Best = bu dövrdə ən yüksək keçilmiş mərtəbə (uduzanda Highest 0 olur, Best qalır: ilk keçid bonusları təkrar farm olunmasın)
+	d.Tower.Best = math.clamp(math.max(math.floor(tonumber(d.Tower.Best) or 0), d.Tower.Highest), 0, TowerConfig.MaxFloor)
+	d.Tower.Cycle = math.max(1, math.floor(tonumber(d.Tower.Cycle) or 1))
+	if type(d.Tower.Downed) ~= "table" then d.Tower.Downed = {} end -- KO fighter-lər: uid -> bərpa vaxtı (os.time)
+	d.Senzu = math.clamp(math.floor(tonumber(d.Senzu) or TowerConfig.Senzu.start), 0, TowerConfig.Senzu.max)
+	d.ShenronAt = math.max(0, tonumber(d.ShenronAt) or 0) -- son Shenron arzusu (os.time)
+	-- lore əlavələri (ExtrasConfig)
+	d.Radar = d.Radar == true or nil
+	d.Nimbus = d.Nimbus == true or nil
+	d.Kaioken = math.clamp(math.floor(tonumber(d.Kaioken) or 0), 0, #ExtrasConfig.Kaioken.Levels)
+	d.GravityLevel = math.clamp(math.floor(tonumber(d.GravityLevel) or 1), 1, #ExtrasConfig.Gravity.Levels)
+	do
+		local old = type(d.EvoItems) == "table" and d.EvoItems or {}
+		d.EvoItems = {}
+		for id, n in pairs(old) do
+			n = math.floor(tonumber(n) or 0)
+			if EvolutionConfig.ItemById[id] and n > 0 then d.EvoItems[id] = n end
+		end
+	end
+	if type(d.Auras) ~= "table" then d.Auras = {} end
+	if type(d.Auras.Owned) ~= "table" then d.Auras.Owned = {} end
+	for id in pairs(d.Auras.Owned) do
+		if not AuraConfig.ById[id] then d.Auras.Owned[id] = nil end
+	end
+	d.Auras.Pity = math.max(0, math.floor(tonumber(d.Auras.Pity) or 0))
+	d.Auras.Rolls = math.max(0, math.floor(tonumber(d.Auras.Rolls) or 0))
+	d.Auras.PeakIncome = math.max(0, tonumber(d.Auras.PeakIncome) or 0)
+	if not (d.Auras.Equipped and d.Auras.Owned[d.Auras.Equipped]) then d.Auras.Equipped = nil end
+	if type(d.Zenkai) ~= "table" then d.Zenkai = {} end
+	d.RankPoints = math.max(0, math.floor(tonumber(d.RankPoints) or 0))
+	d.Zenkai.Points = math.max(0, math.floor(tonumber(d.Zenkai.Points) or 0))
+	d.Zenkai.Earned = math.max(0, math.floor(tonumber(d.Zenkai.Earned) or 0))
+	if type(d.Zenkai.Tree) ~= "table" then d.Zenkai.Tree = {} end
+	for key, lvl in pairs(d.Zenkai.Tree) do
+		local s = ZenkaiConfig.SkillByKey[key]
+		if not s then d.Zenkai.Tree[key] = nil else d.Zenkai.Tree[key] = math.clamp(math.floor(tonumber(lvl) or 0), 0, s.max) end
+	end
+	d.Rebirths = math.max(0, math.floor(tonumber(d.Rebirths) or 0))
+	-- sanity: drop unknown fighters / broken placements
+	for uid, item in pairs(d.Inventory) do
+		if type(item) ~= "table" or not Config.FighterById[item.id] then
+			d.Inventory[uid] = nil
+		else
+			if not Config.VariantById[item.variant or ""] then
+				item.variant = "Normal"
+			end
+			if not RankConfig.ById[item.rank or ""] then
+				item.rank = "E"
+			end
+			item.zk = math.clamp(math.floor(tonumber(item.zk) or 0), 0, ZenkaiConfig.FighterMax)
+			item.zxp = math.max(0, math.floor(tonumber(item.zxp) or 0))
+			if item.trait ~= nil and not TraitConfig.ById[item.trait] then item.trait = nil end
+			-- King Kai Evolution: gəlir mənbəyi (kiId) + çarpanlar
+			if item.kiId ~= nil and not Config.FighterById[item.kiId] then item.kiId = nil end
+			item.kiMult = item.kiId and math.clamp(tonumber(item.kiMult) or 1, 1, 10) or nil
+			item.evoP = tonumber(item.evoP) and math.clamp(item.evoP, 1, 100) or nil
+			local y = math.floor(tonumber(item.htcY) or 0) -- Time Chamber illəri
+			item.htcY = y > 0 and math.min(y, TimeChamberConfig.MaxYears) or nil
+			-- fighterə özəl pity: rp = rank pity, tp = trait pity
+			if type(item.rp) == "table" then
+				for k, v in pairs(item.rp) do item.rp[k] = math.max(0, math.floor(tonumber(v) or 0)) end
+			else
+				item.rp = nil
+			end
+			-- tp = { [tier] = n } (köhnə rəqəm formatı Legendary sayğacına çevrilir)
+			local tp = TraitConfig.PityOf(item)
+			item.tp = {}
+			for _, p in ipairs(TraitConfig.Pity) do item.tp[p.tier] = math.max(0, math.floor(tonumber(tp[p.tier]) or 0)) end
+		end
+	end
+	if type(d.Traits) ~= "table" then d.Traits = {} end
+	for _, k in ipairs({ "Shards", "Pity", "Rolls" }) do
+		d.Traits[k] = math.max(0, math.floor(tonumber(d.Traits[k]) or 0))
+	end
+	-- silahlar: naməlum id-ləri at, taxılan say sahib olunandan çox olmasın
+	if type(d.Weapons) ~= "table" then d.Weapons = {} end
+	local wp = d.Weapons
+	for _, k in ipairs({ "Owned", "Seen", "Secret" }) do
+		if type(wp[k]) ~= "table" then wp[k] = {} end
+		for id in pairs(wp[k]) do
+			if not WeaponConfig.ById[id] then wp[k][id] = nil end
+		end
+	end
+	for id, n in pairs(wp.Owned) do
+		n = math.max(0, math.floor(tonumber(n) or 0))
+		wp.Owned[id] = n > 0 and n or nil
+	end
+	wp.Wins = math.max(0, math.floor(tonumber(wp.Wins) or 0))
+	if type(wp.Stock) ~= "table" or type(wp.Stock.Bought) ~= "table" then wp.Stock = { Window = 0, Bought = {} } end
+	local used = {}
+	for _, item in pairs(d.Inventory) do
+		local id = item.weapon
+		if id ~= nil then
+			used[id] = (used[id] or 0) + 1
+			if not WeaponConfig.ById[id] or used[id] > (wp.Owned[id] or 0) then item.weapon = nil end
+		end
+	end
+	for slot, uid in pairs(d.Placed) do
+		if not d.Inventory[uid] then d.Placed[slot] = nil end
+	end
+	-- Training Yard: yalnız "1".."Slots" açarları, mövcud və təkrarsız uid-lər
+	do
+		local old = type(d.Training) == "table" and d.Training or {}
+		d.Training = {}
+		local seen = {}
+		for i = 1, TrainingConfig.Slots do
+			local uid = old[tostring(i)]
+			if type(uid) == "string" and d.Inventory[uid] and not seen[uid] then
+				seen[uid] = true
+				d.Training[tostring(i)] = uid
+			end
+		end
+	end
+	-- Time Chamber: yalnız "1".."Slots", mövcud və təkrarsız uid-lər
+	do
+		local old = type(d.Chamber) == "table" and d.Chamber or {}
+		d.Chamber = {}
+		local seen = {}
+		for i = 1, TimeChamberConfig.Slots do
+			local uid = old[tostring(i)]
+			if type(uid) == "string" and d.Inventory[uid] and not seen[uid] then
+				seen[uid] = true
+				d.Chamber[tostring(i)] = uid
+			end
+		end
+	end
+	for uid, capId in pairs(d.Capsules) do
+		if not Config.CapsuleById[capId] then d.Capsules[uid] = nil end
+	end
+	for slot, egg in pairs(d.Eggs) do
+		if type(egg) ~= "table" or not Config.CapsuleById[egg.cap] or type(egg.readyAt) ~= "number" or d.Placed[slot] then
+			d.Eggs[slot] = nil
+		end
+	end
+	local highest = Config.StartingSlots
+	for slot in pairs(d.Placed) do highest = math.max(highest, tonumber(slot) or 0) end
+	for slot in pairs(d.Eggs) do highest = math.max(highest, tonumber(slot) or 0) end
+	d.UnlockedSlots = math.clamp(math.max(d.UnlockedSlots or Config.StartingSlots, highest), 1, Config.SlotsPerPlot)
+	d.Floor2 = d.Floor2 == true or d.UnlockedSlots >= Config.FloorSlots
+	return d
+end
+
+local function saveData(player: Player)
+	local data = sessions[player]
+	if not data or not store or noSave[player] then return end
+	local ok, err = pcall(function()
+		store:SetAsync("u_" .. player.UserId, data)
+	end)
+	if not ok then warn("[KFF] Save failed for", player.Name, err) end
+end
+
+-- Helpers -------------------------------------------------------------------
+-- Temporary boosts handed out by EventsServer (Gravity Dome training).
+local function eventIncomeMult(player: Player): number
+	local untilT = player:GetAttribute("TrainBoostUntil") or 0
+	local blessing = BlessingConfig.Mult("ki")
+	if untilT > os.time() then return (player:GetAttribute("TrainBoostMult") or 1) * blessing end
+	return blessing
+end
+
+-- Broly's Wrath (boss qələbəsi): aktivdirsə 2x (KI, drop, rankings, speed, damage). Atribut: WrathUntil (os.time)
+local function wrathMult(player: Player): number
+	if os.time() < (tonumber(player:GetAttribute("WrathUntil")) or 0) then
+		return require(Shared:WaitForChild("LegendaryBossConfig")).Wrath.mult
+	end
+	return 1
+end
+
+-- Kaioken (ExtrasConfig): aktivdirsə Tower / boss Power çarpanı. Atributlar: KaiokenUntil (os.time), KaiokenLvl
+local function kaiokenMult(player: Player): number
+	if os.time() < (tonumber(player:GetAttribute("KaiokenUntil")) or 0) then
+		local lv = ExtrasConfig.Kaioken.Levels[tonumber(player:GetAttribute("KaiokenLvl")) or 0]
+		return lv and lv.mult or 1
+	end
+	return 1
+end
+
+local function globalIncomeMult(player: Player, data): number
+	local upgradeMult = 1 + Config.UpgradeBonus("Income", (data.Upgrades or {}).Income or 0)
+	-- Index: hər 10 kəşf edilmiş fighter üçün Ki ×1.1 (cumulative)
+	local discovered = 0
+	for _ in pairs(data.Discovered or {}) do discovered += 1 end
+	local indexMult = 1.1 ^ math.floor(discovered / 10)
+	local auraMult = AuraConfig.Stat(data.Auras and data.Auras.Equipped, "ki")
+	local zenkaiMult = ZenkaiConfig.KiMult(data.Zenkai and data.Zenkai.Tree)
+	-- Budokai saga-ları: hər keçilmiş saga həmişəlik +SagaKiBonus
+	local sagas = 0
+	for _ in pairs(data.Sagas or {}) do sagas += 1 end
+	zenkaiMult *= 1 + TowerConfig.SagaKiBonus * sagas
+	-- Beerus (Beerus.server.lua): razı qalsa +, Hakai olsa - (müvəqqəti, atributlar BeerusMult / BeerusUntil = os.time)
+	if os.time() < (tonumber(player:GetAttribute("BeerusUntil")) or 0) then
+		zenkaiMult *= tonumber(player:GetAttribute("BeerusMult")) or 1
+	end
+	return Config.IncomeScale * Config.GetIncomeMultiplier(passesOf[player]) * Config.GetRebirthMultiplier(data.Rebirths) * eventIncomeMult(player) * upgradeMult * auraMult * zenkaiMult * wrathMult(player) * indexMult
+end
+
+local function incomePerSecond(player: Player, data): number
+	local total = 0
+	local placedItems = {}
+	for _, uid in pairs(data.Placed) do
+		local item = data.Inventory[uid]
+		if item then
+			total += itemIncome(item)
+			table.insert(placedItems, item)
+		end
+	end
+	total *= TraitConfig.TeamKiMult(placedItems) -- Team Spirit / Overlord
+	return math.floor(total * globalIncomeMult(player, data))
+end
+
+-- Hər fighterə ümumi çarpanlar (team bonusu xaric): Trait Team Spirit hesabı incomePerSecond-dədir
+function fighterStats(player: Player, data, item): (number, number)
+	local f = Config.FighterById[item.id]
+	local ki = itemIncome(item) * globalIncomeMult(player, data)
+	local pw = 0
+	if f then
+		-- Tower ilə eyni düstur (level, variant, rank, Zenkai, silah, trait) + Damage Boost
+		pw = TowerConfig.ItemPower(item) * (1 + Config.UpgradeBonus("Damage", (data.Upgrades or {}).Damage or 0))
+	end
+	return math.floor(ki), math.floor(pw)
+end
+
+local function slotOfUid(data, uid: string): string?
+	for slot, u in pairs(data.Placed) do
+		if u == uid then return slot end
+	end
+	return nil
+end
+
+local function countKeys(t): number
+	local n = 0
+	for _ in pairs(t) do n += 1 end
+	return n
+end
+
+-- Index kitabı: fighter + variant kəşfi. Discovered[id] = true (köhnə), DiscoveredVariants[id][variant] = true (yeni).
+local function markDiscovered(data, id: string, variant: string?): boolean
+	local isNew = not data.Discovered[id]
+	data.Discovered[id] = true
+	data.DiscoveredVariants = data.DiscoveredVariants or {}
+	local dv = data.DiscoveredVariants[id] or {}
+	data.DiscoveredVariants[id] = dv
+	dv[variant or "Normal"] = true
+	return isNew
+end
+
+local function unlockedOf(data): number
+	return math.clamp(data.UnlockedSlots or Config.StartingSlots, 1, Config.SlotsPerPlot)
+end
+
+local function formatTime(seconds: number): string
+	local s = math.max(0, math.ceil(seconds))
+	return string.format("%d:%02d", s // 60, s % 60)
+end
+
+-- Quests ----------------------------------------------------------------------
+-- Cari kontraktın vəziyyəti (QuestUI bunu DataUpdate.Quest kimi gözləyir)
+local function questStatus(data)
+	local q = data.Quest
+	local def = Quests.Chain[q.Index]
+	if not def then
+		return { index = q.Index, cur = 0, goal = 1, done = false, total = #Quests.Chain }
+	end
+	local cur = 0
+	if def.kind == "event" then
+		cur = q.Progress or 0
+	elseif def.kind == "placed" then
+		cur = countKeys(data.Placed)
+	elseif def.kind == "slots" then
+		cur = unlockedOf(data)
+	elseif def.kind == "upgrade" then
+		cur = (data.Upgrades or {})[def.key] or 0
+	elseif def.kind == "earned" then
+		cur = math.floor(data.TotalEarned)
+	elseif def.kind == "rarity" then
+		for _, item in pairs(data.Inventory) do
+			local f = Config.FighterById[item.id]
+			local r = f and Config.RarityById[f.rarity]
+			if r and r.order > cur then cur = r.order end
+		end
+	end
+	return { index = q.Index, cur = cur, goal = def.goal, done = cur >= def.goal, total = #Quests.Chain }
+end
+
+-- "event" növlü kontrakt üçün sayğac (Capsule, Gravity, Raid, Tournament, Rift)
+local function questEvent(data, event: string)
+	local def = Quests.Chain[data.Quest.Index]
+	if def and def.kind == "event" and def.event == event then
+		data.Quest.Progress = (data.Quest.Progress or 0) + 1
+	end
+end
+
+-- Əldə tutulan əşyalar (Backpack Tool-ları) -------------------------------------
+-- Hər kapsul ("C"..uid), pad-a qoyulmamış hər fighter ("F"..uid) və taxılmamış hər silah nüsxəsi
+-- ("W"..weaponId.."#"..n) oyunçunun Backpack-ində Tool olur.
+-- Tool atributları: HeldKey, Sig (dəyişəndə Tool yenidən qurulur). Pad-a qoyma / silah taxma: HeldPlace.client.lua -> Actions.PlaceHeld.
+local function toolSig(key: string, v): string
+	if key:sub(1, 1) ~= "F" then
+		return tostring(v)
+	end
+	return ("%s|%d|%s|%s"):format(v.id, v.level or 1, tostring(v.variant), tostring(v.rank))
+end
+
+local function weldAll(handle: BasePart, root: Instance)
+	for _, p in ipairs(root:GetDescendants()) do
+		if p:IsA("BasePart") and p ~= handle then
+			p.Anchored = false
+			p.CanCollide = false
+			p.CanTouch = false
+			p.CanQuery = false
+			p.Massless = true
+			local w = Instance.new("WeldConstraint")
+			w.Part0 = handle
+			w.Part1 = p
+			w.Parent = handle
+		end
+	end
+end
+
+local function newHandle(size: Vector3): Part
+	local h = Instance.new("Part")
+	h.Name = "Handle"
+	h.Size = size
+	h.Transparency = 1
+	h.CanCollide = false
+	h.CanTouch = false
+	h.CanQuery = false
+	h.Massless = true
+	return h
+end
+
+local function makeCapsuleTool(key: string, capId: string): Tool?
+	local cube = Config.CapsuleById[capId]
+	if not cube then return nil end
+	local tool = Instance.new("Tool")
+	tool.Name = cube.name
+	tool.ToolTip = "Place on an empty pad to hatch"
+	tool.CanBeDropped = false
+	local h = newHandle(Vector3.new(1.8, 1.8, 1.8))
+	h.Transparency = 0
+	h.Shape = Enum.PartType.Ball
+	h.Color = cube.color
+	h.Material = Enum.Material.SmoothPlastic
+	h.Parent = tool
+	local band = Instance.new("Part")
+	band.Name = "Band"
+	band.Shape = Enum.PartType.Cylinder
+	band.Size = Vector3.new(0.3, 1.9, 1.9)
+	band.CFrame = h.CFrame * CFrame.Angles(0, 0, math.pi / 2)
+	band.Color = cube.accent or cube.color
+	band.Material = Enum.Material.Neon
+	band.Parent = tool
+	weldAll(h, tool)
+	local light = Instance.new("PointLight")
+	light.Color = cube.accent or cube.color
+	light.Range = 8
+	light.Parent = h
+	return tool
+end
+
+local function makeFighterTool(key: string, item): Tool?
+	local def = Config.FighterById[item.id]
+	if not def then return nil end
+	local model = Builder.Build(item.id, item.level, CFrame.new(), item.variant, item.rank)
+	if not model then return nil end
+	CollectionService:RemoveTag(model, "KFF_Fighter")
+	Builder.Pose(model)
+	local info = model:FindFirstChild("Info")
+	if info then info:Destroy() end
+	model:ScaleTo(model:GetScale() * 0.42)
+	model:PivotTo(CFrame.new())
+	local tool = Instance.new("Tool")
+	tool.Name = def.name .. " Lv" .. (item.level or 1)
+	tool.ToolTip = "[" .. tostring(item.rank or "E") .. "] " .. def.name .. " - place it on a pad"
+	tool.CanBeDropped = false
+	local h = newHandle(Vector3.new(0.6, 0.6, 0.6))
+	h.CFrame = CFrame.new(0, 0.9, 0) -- fighteri belindən tutur (ayaqlar Y=0)
+	h.Parent = tool
+	model.Parent = tool
+	weldAll(h, model)
+	return tool
+end
+
+-- Silah Tool-u: əldə irəli baxır (WeaponModels: tiyə +Y, Grip identity)
+local WEAPON_TOOL_SCALE = 0.8
+local function makeWeaponTool(key: string, id: string): Tool?
+	local w = WeaponConfig.ById[id]
+	if not w then return nil end
+	local model = WeaponModels.Build(id)
+	if not model then return nil end
+	model:ScaleTo(WEAPON_TOOL_SCALE)
+	model:PivotTo(CFrame.new())
+	local tool = Instance.new("Tool")
+	tool.Name = w.name
+	tool.ToolTip = "[" .. w.tier .. "] " .. WeaponConfig.BonusText(w) .. " - walk to a fighter to equip"
+	tool.CanBeDropped = false
+	tool:SetAttribute("WeaponId", id)
+	for _, c in ipairs(model:GetChildren()) do
+		c.Parent = tool
+	end
+	model:Destroy()
+	local h = tool:FindFirstChild("Handle") :: BasePart
+	weldAll(h, tool)
+	h.Anchored = false
+	return tool
+end
+
+local function heldTools(player: Player): { Tool }
+	local list = {}
+	for _, container in ipairs({ player:FindFirstChildOfClass("Backpack"), player.Character }) do
+		if container then
+			for _, t in ipairs(container:GetChildren()) do
+				if t:IsA("Tool") and t:GetAttribute("HeldKey") then
+					table.insert(list, t)
+				end
+			end
+		end
+	end
+	return list
+end
+
+local HELD_WEAPONS = false
+-- Inventory-dən "ələ götür" seçilmiş açarlar (oyunçu başına, sessiya boyu, yaddaşa yazılmır)
+local handKeys: { [Player]: { [string]: boolean } } = setmetatable({}, { __mode = "k" })
+-- Backpack-i data ilə uyğunlaşdırır (yalnız fərqləri yaradır/silir)
+local function syncTools(player: Player)
+	local data = sessions[player]
+	local backpack = player:FindFirstChildOfClass("Backpack")
+	if not data or not backpack then return end
+	local want = {}
+	local placed = {}
+	for _, u in pairs(data.Placed) do placed[u] = true end
+	-- fighterlər həmişə Backpack-dədir; kapsullar yalnız oyunçu "ələ götür" seçəndə
+	for uid, item in pairs(data.Inventory) do
+		if not placed[uid] then want["F" .. uid] = item end
+	end
+	local hk = handKeys[player]
+	if hk then
+		local used = {}
+		for _, item in pairs(data.Inventory) do
+			if item.weapon then used[item.weapon] = (used[item.weapon] or 0) + 1 end
+		end
+		for k in pairs(hk) do
+			local kind = k:sub(1, 1)
+			local v = nil
+			if kind == "C" then
+				v = data.Capsules and data.Capsules[k:sub(2)]
+			elseif kind == "W" then
+				local id, n = k:match("^W(.-)#(%d+)$")
+				local owned = data.Weapons and type(data.Weapons.Owned) == "table" and data.Weapons.Owned or {}
+				if id and WeaponConfig.ById[id] and (tonumber(owned[id]) or 0) - (used[id] or 0) >= tonumber(n) then
+					v = id
+				end
+			end
+			if v then want[k] = v else hk[k] = nil end -- istifadə olunub / yoxdur -> açar silinir
+		end
+	end
+	-- taxılmamış silah nüsxələri (HELD_WEAPONS = true olsa yenə Tool kimi verilir)
+	local wp = data.Weapons
+	if HELD_WEAPONS and wp and type(wp.Owned) == "table" then
+		local used = {}
+		for _, item in pairs(data.Inventory) do
+			if item.weapon then used[item.weapon] = (used[item.weapon] or 0) + 1 end
+		end
+		for id, n in pairs(wp.Owned) do
+			if WeaponConfig.ById[id] then
+				for i = 1, math.max(0, (tonumber(n) or 0) - (used[id] or 0)) do
+					want["W" .. id .. "#" .. i] = id
+				end
+			end
+		end
+	end
+	local have = {}
+	for _, t in ipairs(heldTools(player)) do
+		local k = t:GetAttribute("HeldKey")
+		local v = want[k]
+		if v == nil or have[k] or t:GetAttribute("Sig") ~= toolSig(k, v) then
+			t:Destroy()
+		else
+			have[k] = t
+		end
+	end
+	-- sabit sıra: əvvəl kapsullar, sonra fighterlər (uid artan), sonra silahlar (tier azalan)
+	local keys = {}
+	for k in pairs(want) do
+		if not have[k] then table.insert(keys, k) end
+	end
+	local KIND_ORDER = { C = 1, F = 2, W = 3 }
+	table.sort(keys, function(a, b)
+		local ka, kb = a:sub(1, 1), b:sub(1, 1)
+		if ka ~= kb then return (KIND_ORDER[ka] or 9) < (KIND_ORDER[kb] or 9) end
+		if ka == "W" then
+			local oa, ob = WeaponConfig.ById[want[a]].order, WeaponConfig.ById[want[b]].order
+			if oa ~= ob then return oa > ob end
+			return a < b
+		end
+		return (tonumber(a:sub(2)) or 0) < (tonumber(b:sub(2)) or 0)
+	end)
+	local MAKERS = { C = makeCapsuleTool, F = makeFighterTool, W = makeWeaponTool }
+	for _, k in ipairs(keys) do
+		local ok, tool = pcall(MAKERS[k:sub(1, 1)], k, want[k])
+		if ok and tool then
+			tool:SetAttribute("HeldKey", k)
+			tool:SetAttribute("Sig", toolSig(k, want[k]))
+			tool.Parent = backpack
+			if k:sub(1, 1) ~= "F" then
+				-- inventardan ələ götürülmüş əşya: əldən buraxılanda (Backpack-ə qayıdanda) yenə inventara qayıdır
+				local wasHeld = false
+				tool:GetPropertyChangedSignal("Parent"):Connect(function()
+					if tool.Parent and tool.Parent == player.Character then
+						wasHeld = true
+					elseif wasHeld and tool.Parent == player:FindFirstChildOfClass("Backpack") then
+						local h = handKeys[player]
+						if h then h[k] = nil end
+						task.defer(tool.Destroy, tool)
+					end
+				end)
+			end
+		elseif not ok then
+			warn("[KFF] tool build failed", k, tool)
+		end
+	end
+end
+
+-- Əldəki fighter Tool-larına Ki/s ("KiPS") və Power ("Power") atributları (HeldStats.client.lua göstərir)
+do
+	local _syncTools = syncTools
+	syncTools = function(player: Player)
+		_syncTools(player)
+		local data = sessions[player]
+		if not data then return end
+		for _, t in ipairs(heldTools(player)) do
+			local k = t:GetAttribute("HeldKey")
+			local item = type(k) == "string" and k:sub(1, 1) == "F" and data.Inventory[k:sub(2)]
+			if item then
+				local ki, pw = fighterStats(player, data, item)
+				t:SetAttribute("KiPS", ki)
+				t:SetAttribute("Power", pw)
+				local def = Config.FighterById[item.id]
+				t:SetAttribute("FName", def and def.name or item.id)
+				t:SetAttribute("Rarity", def and def.rarity or "")
+				t:SetAttribute("Level", item.level or 1)
+				t:SetAttribute("Rank", tostring(item.rank or "E"))
+				t:SetAttribute("Variant", tostring(item.variant or "Normal"))
+				t:SetAttribute("Zk", item.zk or 0)
+				local tr = item.trait and TraitConfig.ById[item.trait]
+				t:SetAttribute("TraitName", tr and (tr.icon .. " " .. tr.name .. " (" .. tr.tier .. ")") or "")
+				local w = item.weapon and WeaponConfig.ById[item.weapon]
+				t:SetAttribute("WeaponName", w and w.name or "")
+			end
+		end
+	end
+end
+
+local function equipHeld(player: Player, key: string)
+	local hum = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
+	if not hum then return end
+	for _, t in ipairs(heldTools(player)) do
+		if t:GetAttribute("HeldKey") == key then
+			hum:EquipTool(t)
+			return
+		end
+	end
+end
+
+local function pushData(player: Player)
+	local data = sessions[player]
+	pcall(syncTools, player)
+	if not data then return end
+	local income = incomePerSecond(player, data)
+	-- pad-dakı yumurtaların qalan müddəti (klient öz saatından sayır)
+	local now = os.time()
+	local eggs = {}
+	for slot, egg in pairs(data.Eggs) do
+		eggs[slot] = { cap = egg.cap, remaining = math.max(0, egg.readyAt - now) }
+	end
+	DataEvent:FireClient(player, {
+		Coins = data.Coins,
+		TotalEarned = data.TotalEarned,
+		CubesOpened = data.CubesOpened,
+		Rebirths = data.Rebirths,
+		Discovered = data.Discovered,
+		DiscoveredVariants = data.DiscoveredVariants or {},
+		Inventory = data.Inventory,
+		Placed = data.Placed,
+		Capsules = data.Capsules,
+		Eggs = eggs,
+		Income = income,
+		Owned = passesOf[player] or {},
+		MaxInventory = Config.GetMaxInventory(passesOf[player]),
+		PlotIndex = plotOf[player] and plotOf[player]:GetAttribute("PlotIndex") or 0,
+		UnlockedSlots = unlockedOf(data),
+		Floor2 = data.Floor2 == true,
+		Upgrades = data.Upgrades or {},
+		RankPity = data.RankPity or {},
+		DragonBalls = data.DragonBalls or 0,
+		Quest = questStatus(data),
+		Tower = data.Tower,
+		Auras = data.Auras,
+		Zenkai = data.Zenkai,
+		RankPoints = data.RankPoints or 0,
+		TowerDowned = data.Tower and data.Tower.Downed or {},
+		CapStock = (function()
+			local w = CapsuleStock.Window(os.time())
+			local st = data.CapStock or {}
+			return { Stock = CapsuleStock.Stock(w), Bought = (st.Window == w) and (st.Bought or {}) or {}, Ends = CapsuleStock.WindowEnds(w) }
+		end)(),
+		Weapons = data.Weapons,
+		Traits = data.Traits,
+		Settings = data.Settings or {},
+		Training = data.Training or {},
+		Senzu = data.Senzu or 0,
+		ShenronReadyAt = (data.ShenronAt or 0) + ShenronConfig.Cooldown,
+		EvoItems = data.EvoItems or {},
+		Chamber = data.Chamber or {},
+		Radar = data.Radar == true,
+		Kaioken = data.Kaioken or 0,
+		GravityLevel = data.GravityLevel or 1,
+		Fusion = data.Fusion or {}, -- FusionUI.client.lua
+		FusionLearned = data.FusionLearned == true, -- Piccolo öyrədib
+		Nimbus =data.Nimbus == true or ((data.Quest and data.Quest.Index or 1) >= ExtrasConfig.Nimbus.questIndex),
+	})
+	local ls = player:FindFirstChild("leaderstats")
+	if ls then
+		ls.Ki.Value = math.floor(data.Coins)
+		ls["Ki/s"].Value = income
+	end
+end
+
+local function notify(player: Player, text: string, kind: string?)
+	NotifyEvent:FireClient(player, text, kind or "info")
+end
+
+-- Plot visuals --------------------------------------------------------------
+local function getPad(plot: Model, slot: string): BasePart?
+	return plot.Pads:FindFirstChild("Pad" .. slot)
+end
+
+-- Pad-da kapsul yumurtası + qalan vaxt (BillboardGui "Timer" hər saniyə yenilənir)
+local function buildEgg(pad: BasePart, egg)
+	local cube = Config.CapsuleById[egg.cap]
+	local holder = Instance.new("Folder")
+	holder.Name = "Egg"
+	local shell = Instance.new("Part")
+	shell.Name = "Shell"
+	shell.Shape = Enum.PartType.Ball
+	shell.Size = Vector3.new(2.6, 2.6, 2.6)
+	shell.CFrame = CFrame.new(pad.Position + Vector3.new(0, pad.Size.Y / 2 + 1.6, 0))
+	shell.Color = cube.color
+	shell.Material = Enum.Material.SmoothPlastic
+	shell.Anchored = true
+	shell.CanCollide = false
+	shell.CanQuery = false
+	shell.CanTouch = false
+	shell.Parent = holder
+	local light = Instance.new("PointLight")
+	light.Color = cube.accent
+	light.Range = 6
+	light.Brightness = 0.4
+	light.Parent = shell
+
+	local bb = Instance.new("BillboardGui")
+	bb.Size = UDim2.fromOffset(240, 80)
+	bb.StudsOffset = Vector3.new(0, 2.4, 0)
+	bb.AlwaysOnTop = true
+	bb.LightInfluence = 0
+	bb.MaxDistance = 150
+	bb.Parent = shell
+	local title = Instance.new("TextLabel")
+	title.Name = "Title"
+	title.BackgroundTransparency = 1
+	title.Size = UDim2.new(1, 0, 0.5, 0)
+	title.Font = Enum.Font.GothamBold
+	title.TextScaled = true
+	title.Text = cube.name
+	title.TextColor3 = cube.accent
+	title.TextStrokeTransparency = 0.3
+	title.Parent = bb
+	local timer = title:Clone()
+	timer.Name = "Timer"
+	timer.Position = UDim2.fromScale(0, 0.5)
+	timer.Text = formatTime(egg.readyAt - os.time())
+	timer.TextColor3 = Color3.fromRGB(255, 255, 255)
+	timer.Parent = bb
+
+	holder.Parent = pad
+end
+
+-- Fighterin qabağında, pad-ın üstündə uzununa yatan level-up paneli. Yazılar/düymələr client-də
+-- (UpgradePads.client.lua) atributlardan qurulur: Slot, FighterId, Level, Variant, OwnerUserId.
+local PANEL_DEPTH = 2.4 -- panelin əyilmiş üzünün hündürlüyü
+local PANEL_TILT = math.rad(68) -- üst kənar fighterə tərəf yatır (90 = tam düz)
+local PANEL_GAP = 1.4 -- pad-ın qabaq kənarından içəri məsafə
+local function addPadUpgrade(plot: Model, pad: BasePart, holder: Folder, slot: string, item, look: Vector3)
+	-- pad-ın istənilən istiqamətdə yarım uzunluğu (pad necə fırlanmış olsa da)
+	local cf = pad.CFrame
+	local function extent(dir: Vector3): number
+		return math.abs(dir:Dot(cf.RightVector)) * pad.Size.X / 2
+			+ math.abs(dir:Dot(cf.UpVector)) * pad.Size.Y / 2
+			+ math.abs(dir:Dot(cf.LookVector)) * pad.Size.Z / 2
+	end
+	local flat = Vector3.new(look.X, 0, look.Z).Unit
+	local side = flat:Cross(Vector3.yAxis)
+	local width = math.clamp(extent(side) * 2 - 1.5, 6, 12) -- pad-ın eninə uzununa
+	local PANEL_SIZE = Vector3.new(width, PANEL_DEPTH, 0.35)
+	local topY = pad.Position.Y + pad.Size.Y / 2
+	local base = pad.Position + flat * math.max(2.6, extent(flat) - PANEL_GAP)
+	local pos = Vector3.new(base.X, topY + math.cos(PANEL_TILT) * PANEL_DEPTH / 2 + 0.2, base.Z)
+	-- ön üz (-Z) oyunçuya (look) baxır, sonra fighterə tərəf yatır
+	local panelCF = CFrame.lookAt(pos, pos + flat) * CFrame.Angles(PANEL_TILT, 0, 0)
+
+	local panel = Instance.new("Part")
+	panel.Name = "UpgradePanel"
+	panel.Size = PANEL_SIZE
+	panel.CFrame = panelCF
+	panel.Color = Color3.fromRGB(34, 44, 72)
+	panel.Material = Enum.Material.SmoothPlastic
+	panel.Anchored = true
+	panel.CanCollide = false
+	panel.CanTouch = false
+	panel.CastShadow = false
+	panel:SetAttribute("Slot", slot)
+	panel:SetAttribute("FighterId", item.id)
+	panel:SetAttribute("Level", item.level)
+	panel:SetAttribute("Variant", item.variant or "Normal")
+	panel:SetAttribute("OwnerUserId", plot:GetAttribute("OwnerUserId") or 0)
+
+	local rim = Instance.new("Part")
+	rim.Name = "Rim"
+	rim.Size = PANEL_SIZE + Vector3.new(0.3, 0.3, -0.1)
+	rim.CFrame = panelCF * CFrame.new(0, 0, 0.1)
+	rim.Color = item.level >= Config.MaxLevel and Color3.fromRGB(255, 200, 60) or Color3.fromRGB(80, 200, 255)
+	rim.Material = Enum.Material.Neon
+	rim.Anchored = true
+	rim.CanCollide = false
+	rim.CanTouch = false
+	rim.CanQuery = false
+	rim.CastShadow = false
+	rim.Parent = holder
+
+	panel.Parent = holder
+	CollectionService:AddTag(panel, "KFF_UpgradePanel")
+
+end
+
+-- Trait işarəsi: fighterin başının üstündə tier rəngli yüngül parıltı (yalnız pad-dakı modeldə)
+local function addTraitFx(model: Model, trait: string?)
+	local tr = TraitConfig.Get(trait)
+	local head = model:FindFirstChild("Head")
+	if not tr or not head then return end
+	local att = Instance.new("Attachment")
+	att.Name = "TraitFx"
+	att.Position = Vector3.new(0, 2.1, 0)
+	att.Parent = head
+	local pe = Instance.new("ParticleEmitter")
+	pe.Color = ColorSequence.new(TraitConfig.TierColor(tr.id))
+	pe.LightEmission = 0.6
+	pe.Size = NumberSequence.new(0.3, 0.1)
+	pe.Transparency = NumberSequence.new(0.2, 1)
+	pe.Lifetime = NumberRange.new(0.9, 1.4)
+	pe.Rate = 4
+	pe.Speed = NumberRange.new(0.5, 1)
+	pe.SpreadAngle = Vector2.new(25, 25)
+	pe.Acceleration = Vector3.new(0, 1.2, 0)
+	pe.Texture = "rbxasset://textures/particles/sparkles_main.dds"
+	pe.Parent = att
+end
+
+-- Pad-dakı fighterin üstündəki "+X Ki/s" yazısını REAL gəlirlə yeniləyir (global çarpanlar + team bonusu daxil).
+-- refreshSlot (level up, yenidən qurma) zamanı da çağırılır ki, köhnə/baza rəqəm bir an belə görünməsin.
+function updateFighterKiLabels(player: Player, data)
+	local plot = plotOf[player]
+	if not plot then return end
+	local mult = globalIncomeMult(player, data)
+	local placedItems = {}
+	for _, uid in pairs(data.Placed) do
+		local item = data.Inventory[uid]
+		if item then table.insert(placedItems, item) end
+	end
+	local team = TraitConfig.TeamKiMult(placedItems)
+	for slot, uid in pairs(data.Placed) do
+		local item = data.Inventory[uid]
+		local pad = item and getPad(plot, slot)
+		local holder = pad and pad:FindFirstChild("Fighter")
+		local model = holder and holder:FindFirstChildWhichIsA("Model")
+		local info = model and model:FindFirstChild("Info")
+		if info then
+			local real = math.floor(itemIncome(item) * team * mult)
+			for _, d in ipairs(info:GetDescendants()) do
+				if d:IsA("TextLabel") and string.find(d.Text, "Ki/s", 1, true) then
+					d.Text = "+" .. Config.FormatNumber(real) .. " Ki/s"
+				end
+			end
+		end
+	end
+end
+
+local function refreshSlot(player: Player, slot: string)
+	local plot = plotOf[player]
+	local data = sessions[player]
+	if not plot or not data then return end
+	local pad = getPad(plot, slot)
+	if not pad then return end
+	for _, name in ipairs({ "Fighter", "Egg" }) do
+		local old = pad:FindFirstChild(name)
+		if old then old:Destroy() end
+	end
+	local rp = pad:FindFirstChild("RemovePrompt") :: ProximityPrompt?
+	if rp then rp.Enabled = data.Placed[slot] ~= nil and data.Eggs[slot] == nil end
+	local egg = data.Eggs[slot]
+	if egg then
+		buildEgg(pad, egg)
+		return
+	end
+	local uid = data.Placed[slot]
+	if not uid then return end
+	local item = data.Inventory[uid]
+	if not item then return end
+	-- face the plot's front (towards the centre of the map)
+	local look = plot.PrimaryPart.CFrame.LookVector
+	local pos = pad.Position + Vector3.new(0, pad.Size.Y / 2, 0)
+	local auraPower = AuraConfig.Stat(data.Auras and data.Auras.Equipped, "power")
+	local model = Builder.Build(item.id, item.level, CFrame.lookAt(pos, pos + look), item.variant, item.rank, item.zk, item.weapon, auraPower, item.trait,
+		item.evoP and { kiId = item.kiId, kiMult = item.kiMult, evoP = item.evoP } or nil)
+	if model then
+		local holder = Instance.new("Folder")
+		holder.Name = "Fighter"
+		addTraitFx(model, item.trait)
+		model.Parent = holder
+		holder.Parent = pad
+		addPadUpgrade(plot, pad, holder, slot, item, look)
+		-- yeni modelin Ki/s yazısı dərhal real dəyərlə yenilənir (baza rəqəm görünməsin)
+		pcall(updateFighterKiLabels, player, data)
+	end
+end
+
+-- Locked pads get a dark glass cover and a price sign; the next one to buy
+-- gets an "Unlock Slot" prompt (handled in the pad-prompt section below).
+local function padLockParts(pad: BasePart)
+	local cover = pad:FindFirstChild("LockCover") :: BasePart?
+	if not cover then
+		local c = Instance.new("Part")
+		c.Name = "LockCover"
+		c.Size = Vector3.new(pad.Size.X - 1, 6, pad.Size.Z - 1)
+		c.CFrame = pad.CFrame * CFrame.new(0, pad.Size.Y / 2 + 3, 0)
+		c.Anchored = true; c.CanCollide = false; c.CanQuery = false; c.CanTouch = false
+		c.Material = Enum.Material.ForceField
+		c.Color = Color3.fromRGB(120, 140, 200)
+		c.Transparency = 1
+		c.Parent = pad
+		local bb = Instance.new("BillboardGui")
+		bb.Name = "LockSign"; bb.Size = UDim2.fromOffset(220, 70); bb.StudsOffset = Vector3.new(0, 4, 0)
+		bb.MaxDistance = 90; bb.LightInfluence = 0; bb.Enabled = false; bb.Parent = c
+		local t = Instance.new("TextLabel")
+		t.Name = "Title"; t.BackgroundTransparency = 1; t.Size = UDim2.new(1, 0, 0.55, 0); t.Font = Enum.Font.FredokaOne
+		t.TextScaled = true; t.TextColor3 = Color3.fromRGB(255, 255, 255); t.TextStrokeTransparency = 0.2; t.Parent = bb
+		local p2 = t:Clone(); p2.Name = "Price"; p2.Size = UDim2.new(1, 0, 0.45, 0); p2.Position = UDim2.fromScale(0, 0.55)
+		p2.TextColor3 = Color3.fromRGB(255, 215, 80); p2.Parent = bb
+		local pp = Instance.new("ProximityPrompt")
+		pp.Name = "UnlockPrompt"; pp.ActionText = "Unlock Slot"; pp.HoldDuration = 0.3
+		pp.MaxActivationDistance = 16; pp.RequiresLineOfSight = false; pp.Enabled = false; pp.Parent = c
+		cover = c
+	end
+	-- xəritədən gələn köhnə LockSign-lərdə standart "Label" mətni qalırsa təmizlə (söndürülü olsa da)
+	local oldSign = cover:FindFirstChild("LockSign")
+	if oldSign and oldSign:IsA("BillboardGui") then
+		oldSign.Enabled = false
+		for _, name in ipairs({ "Title", "Price" }) do
+			local lbl = oldSign:FindFirstChild(name)
+			if lbl and lbl:IsA("TextLabel") and lbl.Text == "Label" then
+				lbl.Text = ""
+			end
+		end
+	end
+	return cover :: BasePart
+end
+
+local function setPadLock(pad: BasePart, slot: number, state: string, price: number?)
+	local cover = padLockParts(pad)
+	local bb = cover:FindFirstChild("LockSign") :: BillboardGui
+	local pp = cover:FindFirstChild("UnlockPrompt") :: ProximityPrompt
+	if state == "open" then
+		cover.Transparency = 1; bb.Enabled = false; pp.Enabled = false
+		return
+	end
+	cover.Transparency = 0.25
+	bb.Enabled = true
+	bb.Title.Text = "🔒 SLOT " .. slot
+	if state == "next" then
+		bb.Price.Text = "Unlock: " .. Config.FormatNumber(price or 0) .. " " .. Config.CurrencyName
+		pp.Enabled = true
+		pp.ObjectText = "Slot " .. slot .. " - " .. Config.FormatNumber(price or 0) .. " " .. Config.CurrencyName
+	else
+		bb.Price.Text = "Unlock slot " .. (slot - 1) .. " first"
+		pp.Enabled = false
+	end
+end
+
+-- 2-ci mərtəbənin görünüşü (build atributları: FloorT/FloorC/FloorQ, FloorGui)
+local function setFloor2(plot: Model, on: boolean)
+	local roots = {}
+	local floor = plot:FindFirstChild("Floor2")
+	local upper = floor and floor:FindFirstChild("Upper")
+	if upper then table.insert(roots, upper) end
+	for i = Config.FloorSlots + 1, Config.SlotsPerPlot do
+		local pad = getPad(plot, tostring(i))
+		if pad then table.insert(roots, pad) end
+	end
+	for _, root in ipairs(roots) do
+		local list = root:GetDescendants()
+		table.insert(list, root)
+		for _, d in ipairs(list) do
+			if d:IsA("BasePart") and d:GetAttribute("FloorT") ~= nil then
+				d.Transparency = on and d:GetAttribute("FloorT") or 1
+				d.CanCollide = on and d:GetAttribute("FloorC") or false
+				d.CanQuery = on and d:GetAttribute("FloorQ") or false
+			elseif (d:IsA("SurfaceGui") or d:IsA("BillboardGui")) and d:GetAttribute("FloorGui") then
+				d.Enabled = on
+			elseif d:IsA("ProximityPrompt") and d.Name == "LiftPrompt" then
+				d.Enabled = on
+			elseif d:IsA("Light") and d:GetAttribute("FloorLight") then
+				d.Enabled = on
+			end
+		end
+	end
+end
+
+-- 1-ci mərtəbədəki lift: kilidli / açmağa hazır / yuxarı qalx
+local function updateLift(plot: Model, data)
+	local floor = plot:FindFirstChild("Floor2")
+	local lift = floor and floor:FindFirstChild("Lift1")
+	if not lift then return end
+	local pp = lift:FindFirstChild("LiftPrompt") :: ProximityPrompt?
+	local sign = lift:FindFirstChild("LiftSign")
+	local title = sign and sign:FindFirstChild("Title") :: TextLabel?
+	if not pp or not title then return end
+	if data == nil then
+		pp.ActionText = "Go Up"
+		title.Text = "🔒 2ND FLOOR"
+	elseif data.Floor2 then
+		pp.ActionText = "Go Up"
+		title.Text = "⬆ 2ND FLOOR"
+	else
+		pp.ActionText = "Go Up"
+		title.Text = "🔒 2ND FLOOR (unlock " .. Config.FloorSlots .. " slots)"
+	end
+end
+
+local function updatePadLocks(player: Player)
+	local plot = plotOf[player]
+	local data = sessions[player]
+	if not plot or not data then return end
+	local unlocked = unlockedOf(data)
+	setFloor2(plot, data.Floor2 == true)
+	updateLift(plot, data)
+	for i = 1, Config.SlotsPerPlot do
+		local pad = getPad(plot, tostring(i))
+		if pad then
+			if i <= unlocked or (i > Config.FloorSlots and not data.Floor2) then
+				setPadLock(pad, i, "open")
+			elseif i == unlocked + 1 then
+				setPadLock(pad, i, "next", Config.GetSlotPrice(i))
+			else
+				setPadLock(pad, i, "locked")
+			end
+		end
+	end
+end
+
+local function refreshAllSlots(player: Player)
+	updatePadLocks(player)
+	for i = 1, Config.SlotsPerPlot do
+		refreshSlot(player, tostring(i))
+	end
+end
+
+local function clearPlot(plot: Model)
+	plot:SetAttribute("OwnerUserId", 0)
+	plot:SetAttribute("TrainingData", nil)
+	setFloor2(plot, false)
+	updateLift(plot, nil)
+	for _, pad in ipairs(plot.Pads:GetChildren()) do
+		for _, name in ipairs({ "Fighter", "Egg" }) do
+			local f = pad:FindFirstChild(name)
+			if f then f:Destroy() end
+		end
+		local cover = pad:FindFirstChild("LockCover")
+		if cover then
+			cover.Transparency = 1
+			cover.LockSign.Enabled = false
+			cover.UnlockPrompt.Enabled = false
+		end
+	end
+	local lbl = plot.Sign:FindFirstChildWhichIsA("SurfaceGui"):FindFirstChild("OwnerLabel")
+	lbl.Text = "Empty Plot"
+end
+
+local function assignPlot(player: Player): Model?
+	for _, plot in ipairs(workspace.Plots:GetChildren()) do
+		if plot:GetAttribute("OwnerUserId") == 0 then
+			plot:SetAttribute("OwnerUserId", player.UserId)
+			local lbl = plot.Sign:FindFirstChildWhichIsA("SurfaceGui"):FindFirstChild("OwnerLabel")
+			lbl.Text = player.DisplayName .. "'s Farm"
+			return plot
+		end
+	end
+	return nil
+end
+
+local function teleportToPlot(player: Player)
+	local plot = plotOf[player]
+	local char = player.Character
+	if not plot or not char then return end
+	local hrp = char:WaitForChild("HumanoidRootPart", 5)
+	if hrp then
+		local sp = plot.SpawnPoint
+		char:PivotTo(CFrame.lookAt(sp.Position + Vector3.new(0, 3, 0), plot.PrimaryPart.Position + Vector3.new(0, 3, 0)))
+	end
+end
+
+-- Actions -------------------------------------------------------------------
+local rng = Random.new()
+
+-- luck: Normal-dan başqa variantların şansını artırır (Config.VariantChances)
+local function rollVariant(luck: number?): string
+	local chances = Config.VariantChances(luck)
+	local roll = rng:NextNumber() * 100
+	for _, v in ipairs(Config.Variants) do
+		roll -= chances[v.id]
+		if roll <= 0 then return v.id end
+	end
+	return "Normal"
+end
+
+-- Variant Luck upgrade × Gods' Blessing (2x Variant Luck)
+local function variantLuckOf(data): number
+	return (1 + Config.UpgradeBonus("VariantLuck", (data.Upgrades or {}).VariantLuck or 0)) * BlessingConfig.Mult("variantLuck")
+end
+
+-- Step 1: pick a rarity from the capsule's table. Step 2: pick a fighter of
+-- that rarity from the capsule's own pool.
+local function rollFighter(cube, lucky: boolean?, luckMult: number?)
+	local weights = {}
+	local total = 0
+	for rarity, w in pairs(cube.weights) do
+		if lucky and Config.LuckyRarities[rarity] then w *= 2 end
+		if luckMult and Config.LuckyRarities[rarity] then w *= luckMult end -- aura Luck bonusu
+		weights[rarity] = w
+		total += w
+	end
+	local roll = rng:NextNumber() * total
+	local chosenRarity
+	-- iterate in rarity order so results are deterministic per roll
+	for _, r in ipairs(Config.Rarities) do
+		local w = weights[r.id]
+		if w then
+			roll -= w
+			if roll <= 0 then chosenRarity = r.id break end
+		end
+	end
+	if not chosenRarity then
+		for _, r in ipairs(Config.Rarities) do
+			if cube.weights[r.id] then chosenRarity = r.id end
+		end
+	end
+	local pool = {}
+	for _, id in ipairs(cube.pool) do
+		local f = Config.FighterById[id]
+		if f and f.rarity == chosenRarity then table.insert(pool, f) end
+	end
+	return pool[rng:NextInteger(1, #pool)]
+end
+
+-- Studio-only: lets tests sample the real roll code (never exists in live games)
+if RunService:IsStudio() then
+	local debugRoll = Instance.new("BindableFunction")
+	debugRoll.Name = "KFF_DebugRoll"
+	debugRoll.OnInvoke = function(capsuleId, n, lucky)
+		local cube = Config.CapsuleById[capsuleId]
+		local rarities, variants, fighters = {}, {}, {}
+		for _ = 1, n do
+			local f = rollFighter(cube, lucky)
+			rarities[f.rarity] = (rarities[f.rarity] or 0) + 1
+			fighters[f.id] = true
+			local v = rollVariant()
+			variants[v] = (variants[v] or 0) + 1
+		end
+		return rarities, variants, fighters
+	end
+	debugRoll.Parent = game:GetService("ServerStorage")
+end
+
+local Actions = {}
+
+-- Kapsul alınır: pul ödənir, kapsul inventara (Capsules) düşür. Açılmır.
+-- Boş əməliyyat: client stok pəncərəsi bitəndə məlumatı yeniləmək üçün (RequestFn hər dəfə DataUpdate göndərir)
+function Actions.Sync(player, data)
+	return { ok = true }
+end
+
+-- fromConveyor = true: konveyerdən alış (yalnız server API) - stok yoxlanılmır və xərclənmir.
+-- Client-in Actions.OpenCapsule-u həmişə false ötürür (RemoteFunction ilə stoku keçmək olmasın).
+local function openCapsule(player, data, capsuleId, fromConveyor)
+	local cube = Config.CapsuleById[capsuleId]
+	if not cube then return { ok = false, msg = "Unknown capsule" } end
+	local useStock = CapsuleStock.IsLimited(capsuleId) and fromConveyor ~= true
+	-- stoklu kapsul (Capsule Shop): bu 5 dəqiqə pəncərəsində stok və oyunçunun aldığı say yoxlanılır
+	if useStock then
+		local window = CapsuleStock.Window(os.time())
+		data.CapStock = data.CapStock or { Window = 0, Bought = {} }
+		if data.CapStock.Window ~= window then
+			data.CapStock.Window = window
+			data.CapStock.Bought = {}
+		end
+		local left = (CapsuleStock.Stock(window)[capsuleId] or 0) - (data.CapStock.Bought[capsuleId] or 0)
+		if left <= 0 then
+			return { ok = false, msg = cube.name .. " is sold out - restocks in " .. math.ceil((CapsuleStock.WindowEnds(window) - os.time()) / 60) .. " min" }
+		end
+	end
+	if data.TotalEarned < cube.unlockEarned then
+		return { ok = false, msg = "Earn " .. Config.FormatNumber(cube.unlockEarned) .. " total " .. Config.CurrencyName .. " to unlock" }
+	end
+	-- kapsullar limitsizdir (yalnız fighterlər Inventory limitinə daxildir)
+	local price = cube.price
+	if data.Coins < price then
+		return { ok = false, msg = "Not enough " .. Config.CurrencyName }
+	end
+	data.Coins -= price
+	local uid = tostring(data.NextUid)
+	data.NextUid += 1
+	if useStock then
+		data.CapStock.Bought[capsuleId] = (data.CapStock.Bought[capsuleId] or 0) + 1
+	end
+		data.Capsules[uid] = capsuleId
+	notify(player, cube.name .. " added to your inventory (E)! Place it on an empty pad to hatch it.", "success")
+	return { ok = true, stored = true, uid = uid, capsuleId = capsuleId }
+end
+function Actions.OpenCapsule(player, data, capsuleId)
+	return openCapsule(player, data, capsuleId, false)
+end
+Actions.OpenCube = Actions.OpenCapsule -- old name
+
+-- İnventardakı kapsulu boş pad-a qoyur: taymer başlayır (nadirliyə görə 1-30 dəq)
+function Actions.PlaceCapsule(player, data, uid, slot)
+	uid = tostring(uid)
+	slot = tostring(slot)
+	local capId = data.Capsules[uid]
+	if not capId then return { ok = false, msg = "Capsule not found" } end
+	local n = tonumber(slot)
+	if not n or n < 1 or n > Config.SlotsPerPlot or n % 1 ~= 0 then return { ok = false, msg = "Bad slot" } end
+	if n > unlockedOf(data) then return { ok = false, msg = "That slot is locked - unlock it on your base!" } end
+	if data.Placed[slot] or data.Eggs[slot] then return { ok = false, msg = "That pad is busy" } end
+	local seconds = math.max(5, math.floor(CapsuleTimers.Seconds(capId) * ZenkaiConfig.HatchMult(data.Zenkai and data.Zenkai.Tree)))
+	data.Capsules[uid] = nil
+	data.Eggs[slot] = { cap = capId, readyAt = os.time() + seconds }
+	refreshSlot(player, slot)
+	local cube = Config.CapsuleById[capId]
+	notify(player, cube.name .. " is hatching: " .. formatTime(seconds), "info")
+	return { ok = true, slot = slot }
+end
+
+-- Yumurta açılır: fighter rollanır, inventara düşür, həmin pad-da qoyulur
+local function hatch(player: Player, data, slot: string)
+	local egg = data.Eggs[slot]
+	if not egg then return end
+	local cube = Config.CapsuleById[egg.cap]
+	if not cube then data.Eggs[slot] = nil; return end
+	local owned = passesOf[player] or {}
+	local riftLucky = (player:GetAttribute("RiftLuckUntil") or 0) > os.time()
+	-- ümumi luck: aura Luck × Luck Boost upgrade (Legendary+ şansı hər kapsulda artır)
+	local luckMult = AuraConfig.Stat(data.Auras and data.Auras.Equipped, "luck") * (1 + Config.UpgradeBonus("Luck", (data.Upgrades or {}).Luck or 0))
+	local f = rollFighter(cube, owned.Lucky or riftLucky, luckMult)
+	local variant = rollVariant(variantLuckOf(data))
+	local uid = tostring(data.NextUid)
+	data.NextUid += 1
+	data.Inventory[uid] = { id = f.id, level = 1, variant = variant, rank = "E" }
+	local isNew = markDiscovered(data, f.id, variant)
+	data.CubesOpened += 1
+	questEvent(data, "Capsule")
+	data.Eggs[slot] = nil
+	data.Placed[slot] = uid
+	refreshSlot(player, slot)
+	RevealEvent:FireClient(player, egg.cap, { ok = true, fighterId = f.id, variant = variant, uid = uid, placed = true, isNew = isNew })
+end
+
+-- Vaxtı çatmış yumurtaları açır; qalanların taymer yazısını yeniləyir
+local function tickEggs(player: Player, data)
+	local now = os.time()
+	local due = {}
+	for slot, egg in pairs(data.Eggs) do
+		if now >= egg.readyAt then table.insert(due, slot) end
+	end
+	for _, slot in ipairs(due) do
+		local ok, err = pcall(hatch, player, data, slot)
+		if not ok then warn("[KFF] hatch failed", err) end
+	end
+	local plot = plotOf[player]
+	if plot then
+		for slot, egg in pairs(data.Eggs) do
+			local pad = getPad(plot, slot)
+			local lbl = pad and pad:FindFirstChild("Egg") and pad.Egg:FindFirstChild("Timer", true)
+			if lbl then lbl.Text = formatTime(egg.readyAt - now) end
+		end
+	end
+end
+
+function Actions.Place(player, data, uid, slot)
+	uid = tostring(uid)
+	slot = tostring(slot)
+	local n = tonumber(slot)
+	if not data.Inventory[uid] then return { ok = false, msg = "Fighter not found" } end
+	if not n or n < 1 or n > Config.SlotsPerPlot or n % 1 ~= 0 then return { ok = false, msg = "Bad slot" } end
+	if n > unlockedOf(data) then return { ok = false, msg = "That slot is locked - unlock it on your base!" } end
+	if data.Eggs[slot] then return { ok = false, msg = "That pad is hatching a capsule" } end
+	local oldSlot = slotOfUid(data, uid)
+	if oldSlot then
+		data.Placed[oldSlot] = nil
+		refreshSlot(player, oldSlot)
+	end
+	data.Placed[slot] = uid
+	refreshSlot(player, slot)
+	return { ok = true }
+end
+
+function Actions.PlaceBest(player, data)
+	-- en yaxşılar: həm Ki/s (pul), həm Power-a görə; skor = Ki/s × Power
+	local list = {}
+	for uid, item in pairs(data.Inventory) do
+		local ki, pw = fighterStats(player, data, item)
+		table.insert(list, { uid = uid, score = (ki or 0) * math.max(1, pw or 0) })
+	end
+	table.sort(list, function(a, b) return a.score > b.score end)
+	-- yumurtası olan pad-lar boş deyil: onlara toxunmuruq
+	local freeSlots = {}
+	for i = 1, unlockedOf(data) do
+		local s = tostring(i)
+		if not data.Eggs[s] then table.insert(freeSlots, s) end
+	end
+	data.Placed = {}
+	for i = 1, math.min(#list, #freeSlots) do
+		data.Placed[freeSlots[i]] = list[i].uid
+	end
+	refreshAllSlots(player)
+	return { ok = true }
+end
+
+function Actions.BuySlot(player, data)
+	local nextSlot = unlockedOf(data) + 1
+	if nextSlot > Config.SlotsPerPlot then return { ok = false, msg = "All slots are unlocked!" } end
+	if nextSlot > Config.FloorSlots and not data.Floor2 then return { ok = false, msg = "Unlock the 2nd floor first!" } end
+	local price = Config.GetSlotPrice(nextSlot) or 0
+	if data.Coins < price then return { ok = false, msg = "Not enough " .. Config.CurrencyName .. " (" .. Config.FormatNumber(price) .. ")" } end
+	data.Coins -= price
+	data.UnlockedSlots = nextSlot
+	-- 1-ci mərtəbənin son slotu alınan kimi 2-ci mərtəbə açılır (fighter qoymaq lazım deyil)
+	if nextSlot >= Config.FloorSlots and not data.Floor2 then
+		data.Floor2 = true
+		notify(player, "2nd floor unlocked! Use the lift to go up and unlock more slots.", "success")
+	end
+	updatePadLocks(player)
+	return { ok = true, slot = nextSlot }
+end
+
+function Actions.BuyUpgrade(player, data, key)
+	local u = Config.UpgradeByKey[key]
+	if not u then return { ok = false, msg = "Unknown upgrade" } end
+	data.Upgrades = data.Upgrades or {}
+	local level = data.Upgrades[key] or 0
+	local cost = Config.UpgradeCost(key, level)
+	if not cost then return { ok = false, msg = u.name .. " is maxed!" } end
+	if data.Coins < cost then return { ok = false, msg = "Not enough " .. Config.CurrencyName .. " (" .. Config.FormatNumber(cost) .. ")" } end
+	data.Coins -= cost
+	data.Upgrades[key] = level + 1
+	if key == "Scouter" then
+		player:SetAttribute("HasScouter", true)
+		notify(player, "📡 Scouter unlocked! Press T to scan power levels.", "success")
+	end
+	return { ok = true, key = key, level = level + 1 }
+end
+
+function Actions.Unplace(player, data, uid)
+	uid = tostring(uid)
+	local slot = slotOfUid(data, uid)
+	if not slot then return { ok = false, msg = "Not placed" } end
+	data.Placed[slot] = nil
+	refreshSlot(player, slot)
+	return { ok = true }
+end
+
+-- Əldəki Tool-u (HeldKey "C<uid>" kapsul / "F<uid>" fighter) pad-a qoyur.
+-- Fighter dolu pad-a qoyulanda köhnəsi ələ keçir (yer dəyişmə).
+function Actions.PlaceHeld(player, data, key, slot, replace)
+	key = tostring(key)
+	slot = tostring(slot)
+	local kind, uid = key:sub(1, 1), key:sub(2)
+	if kind == "C" then
+		return Actions.PlaceCapsule(player, data, uid, slot)
+	elseif kind == "F" then
+		if data.Placed[slot] == uid then return { ok = true } end
+		local old = data.Placed[slot]
+		local result = Actions.Place(player, data, uid, slot)
+		if result.ok then
+			local def = Config.FighterById[data.Inventory[uid].id]
+			notify(player, (def and def.name or "Fighter") .. " placed on slot " .. slot .. "!", "success")
+			if old then
+				syncTools(player)
+				equipHeld(player, "F" .. old)
+			end
+		end
+		return result
+	elseif kind == "W" then
+		-- əldəki silahı pad-dakı fighterə taxır (köhnə silahı varsa Backpack-ə qayıdır)
+		local id = key:match("^W(.-)#%d+$")
+		local fuid = data.Placed[slot]
+		if not id or not WeaponConfig.ById[id] then return { ok = false, msg = "Unknown weapon" } end
+		if not fuid or not data.Inventory[fuid] then return { ok = false, msg = "No fighter on this pad" } end
+		local result
+		if data.Inventory[fuid].weapon == id then
+			result = { ok = false, msg = "This fighter already has " .. WeaponConfig.ById[id].name }
+		else
+			result = Actions.WeaponEquip(player, data, fuid, id, replace)
+		end
+		if result.ok then
+			local w = WeaponConfig.ById[id]
+			local def = Config.FighterById[data.Inventory[fuid].id]
+			notify(player, (def and def.name or "Fighter") .. " equipped " .. w.name .. "!  " .. WeaponConfig.BonusText(w), "success")
+		elseif result.confirm then
+			-- klient təsdiq dialoqu açır, sonra replace = true ilə yenidən göndərir
+		else
+			notify(player, result.msg, "error")
+		end
+		return result
+	end
+	return { ok = false, msg = "Nothing to place" }
+end
+
+-- Inventory (E) -> "Hold": kapsulu ("C<uid>") və ya silahı ("W<id>") ələ verir (Tool). Əldən buraxılanda inventara qayıdır.
+function Actions.HoldItem(player, data, key)
+	key = tostring(key)
+	local kind = key:sub(1, 1)
+	local hk = handKeys[player]
+	if not hk then
+		hk = {}
+		handKeys[player] = hk
+	end
+	if kind == "C" then
+		if not data.Capsules[key:sub(2)] then return { ok = false, msg = "Capsule not found" } end
+	elseif kind == "W" then
+		local id = key:match("^W([^#]+)")
+		if not id or not WeaponConfig.ById[id] then return { ok = false, msg = "Unknown weapon" } end
+		local free = tonumber(data.Weapons and data.Weapons.Owned and data.Weapons.Owned[id]) or 0
+		for _, item in pairs(data.Inventory) do
+			if item.weapon == id then free -= 1 end
+		end
+		if free <= 0 then return { ok = false, msg = "No free " .. WeaponConfig.ById[id].name } end
+		local n = 1
+		while hk["W" .. id .. "#" .. n] do n += 1 end
+		if n > free then return { ok = false, msg = "All your " .. WeaponConfig.ById[id].name .. " are already in hand" } end
+		key = "W" .. id .. "#" .. n
+	else
+		return { ok = false, msg = "Can't hold that" }
+	end
+	hk[key] = true
+	syncTools(player)
+	equipHeld(player, key)
+	return { ok = true, key = key }
+end
+
+-- Pad-dakı fighteri ələ götürür
+function Actions.PickUp(player, data, slot)
+	slot = tostring(slot)
+	local uid = data.Placed[slot]
+	if not uid then return { ok = false, msg = "No fighter on this pad" } end
+	data.Placed[slot] = nil
+	refreshSlot(player, slot)
+	syncTools(player)
+	equipHeld(player, "F" .. uid)
+	return { ok = true }
+end
+
+-- Slotlar arası yer dəyişmə: fromSlot-dakı döyüşçü toSlot-a keçir, toSlot-dakı varsa yerini alır
+function Actions.Swap(player, data, fromSlot, toSlot)
+	fromSlot = tostring(fromSlot)
+	toSlot = tostring(toSlot)
+	local n = tonumber(toSlot)
+	if not n or n < 1 or n > Config.SlotsPerPlot or n % 1 ~= 0 then return { ok = false, msg = "Bad slot" } end
+	if n > unlockedOf(data) then return { ok = false, msg = "That slot is locked!" } end
+	if fromSlot == toSlot then return { ok = false, msg = "Same pad" } end
+	if data.Eggs[fromSlot] or data.Eggs[toSlot] then return { ok = false, msg = "That pad is hatching a capsule" } end
+	local a = data.Placed[fromSlot]
+	if not a then return { ok = false, msg = "No fighter here" } end
+	local b = data.Placed[toSlot]
+	data.Placed[toSlot] = a
+	data.Placed[fromSlot] = b
+	refreshSlot(player, fromSlot)
+	refreshSlot(player, toSlot)
+	return { ok = true }
+end
+
+-- Toplu level qiyməti: count = 1 / 10 (tam məbləğ lazımdır) və ya "max" (pulun çatdığı qədər)
+local function bulkUpgrade(item, coins: number, count)
+	local isMax = count == "max"
+	local want = isMax and math.huge or math.clamp(math.floor(tonumber(count) or 1), 1, 100)
+	local lv, total, n = item.level, 0, 0
+	while n < want and lv < Config.MaxLevel do
+		local c = Config.GetUpgradeCost(item.id, lv, item.variant)
+		if isMax and total + c > coins then break end
+		total += c
+		lv += 1
+		n += 1
+	end
+	return n, total
+end
+
+function Actions.Upgrade(player, data, uid, count)
+	uid = tostring(uid)
+	local item = data.Inventory[uid]
+	if not item then return { ok = false, msg = "Fighter not found" } end
+	if item.level >= Config.MaxLevel then return { ok = false, msg = "Max level!" } end
+	local n, cost = bulkUpgrade(item, data.Coins, count)
+	if n == 0 then
+		cost = Config.GetUpgradeCost(item.id, item.level, item.variant)
+	end
+	if n == 0 or data.Coins < cost then
+		return { ok = false, msg = "Not enough " .. Config.CurrencyName .. " (" .. Config.FormatNumber(cost) .. ")" }
+	end
+	data.Coins -= cost
+	item.level += n
+	local slot = slotOfUid(data, uid)
+	if slot then refreshSlot(player, slot) end
+	return { ok = true, level = item.level, gained = n, cost = cost }
+end
+
+-- Slot qarşısındakı mini upgrade paneli (UpgradePads.client.lua): mode = 1 / 10 / "max"
+function Actions.PadUpgrade(player, data, slot, mode)
+	slot = tostring(slot)
+	local uid = data.Placed[slot]
+	if not uid then return { ok = false, msg = "No fighter here" } end
+	if mode ~= "max" then mode = (tonumber(mode) == 10) and 10 or 1 end
+	local result = Actions.Upgrade(player, data, uid, mode)
+	if result.ok then
+		notify(player, "Upgraded to Lv " .. result.level .. "!  (+" .. result.gained .. ")", "success")
+	else
+		notify(player, result.msg, "error")
+	end
+	return result
+end
+
+-- Variant Fusion: seçilən fighter (uid) qalır və növbəti varianta keçir; eyni id + eyni variantdan
+-- Config.VariantFuseCost - 1 başqa nüsxə xərclənir (5 Normal -> Shiny, sonra 3 Shiny -> Golden ...).
+-- Qalan fighter xərclənənlərin ən yaxşı level / rank / Zenkai-sini götürür. Xərclənənlərin silahları Backpack-ə qayıdır.
+function Actions.Fuse(player, data, uid)
+	uid = tostring(uid)
+	local keeper = data.Inventory[uid]
+	if not keeper then return { ok = false, msg = "Fighter not found" } end
+	local cur = keeper.variant or "Normal"
+	local nextV = Config.NextVariant(cur)
+	if not nextV then return { ok = false, msg = "Already the best variant!" } end
+	local need = Config.VariantFuseCost(cur)
+	local def = Config.FighterById[keeper.id]
+	local others = {}
+	for u, it in pairs(data.Inventory) do
+		if u ~= uid and it.id == keeper.id and (it.variant or "Normal") == cur then
+			table.insert(others, { uid = u, item = it, placed = slotOfUid(data, u) ~= nil })
+		end
+	end
+	if #others + 1 < need then
+		return { ok = false, msg = ("Need %d %s %s to fuse (have %d)"):format(need, cur, def and def.name or "fighters", #others + 1) }
+	end
+	-- əvvəl pad-da olmayanlar, sonra aşağı level, sonra aşağı rank xərclənir
+	table.sort(others, function(a, b)
+		if a.placed ~= b.placed then return not a.placed end
+		if (a.item.level or 1) ~= (b.item.level or 1) then return (a.item.level or 1) < (b.item.level or 1) end
+		return RankConfig.Order(a.item.rank) < RankConfig.Order(b.item.rank)
+	end)
+	for i = 1, need - 1 do
+		local o = others[i]
+		local it = o.item
+		keeper.level = math.min(Config.MaxLevel, math.max(keeper.level or 1, it.level or 1))
+		if RankConfig.Order(it.rank) > RankConfig.Order(keeper.rank) then keeper.rank = it.rank end
+		if (it.zk or 0) > (keeper.zk or 0) then
+			keeper.zk, keeper.zxp = it.zk, it.zxp
+		end
+		if TraitConfig.TierOrder(it.trait) > TraitConfig.TierOrder(keeper.trait) then keeper.trait = it.trait end
+		-- pity: hər iki fighterin ən yüksək sayğacı qalır
+		do
+			local a, b = TraitConfig.PityOf(keeper), TraitConfig.PityOf(it)
+			keeper.tp = {}
+			for _, p in ipairs(TraitConfig.Pity) do keeper.tp[p.tier] = math.max(tonumber(a[p.tier]) or 0, tonumber(b[p.tier]) or 0) end
+		end
+		if type(it.rp) == "table" then
+			keeper.rp = type(keeper.rp) == "table" and keeper.rp or {}
+			for k, v in pairs(it.rp) do keeper.rp[k] = math.max(tonumber(keeper.rp[k]) or 0, tonumber(v) or 0) end
+		end
+		local s = slotOfUid(data, o.uid)
+		data.Inventory[o.uid] = nil
+		if s then
+			data.Placed[s] = nil
+			refreshSlot(player, s)
+		end
+	end
+	keeper.variant = nextV.id
+	local slot = slotOfUid(data, uid)
+	if slot then refreshSlot(player, slot) end
+	syncTools(player)
+	notify(player, "✨ Fused into " .. nextV.id .. " " .. (def and def.name or "fighter") .. "!  (x" .. nextV.mult .. " Ki & Power)", "success")
+	return { ok = true, variant = nextV.id }
+end
+
+function Actions.Sell(player, data, uid)
+	uid = tostring(uid)
+	local item = data.Inventory[uid]
+	if not item then return { ok = false, msg = "Fighter not found" } end
+	local value = Config.GetSellValue(item.id, item.level, item.variant)
+	local slot = slotOfUid(data, uid)
+	-- fighterə taxılan silah da birbaşa silinir (Backpack-ə qayıtmır)
+	if item.weapon and data.Weapons.Owned[item.weapon] then
+		data.Weapons.Owned[item.weapon] = math.max(0, data.Weapons.Owned[item.weapon] - 1)
+		if data.Weapons.Owned[item.weapon] <= 0 then data.Weapons.Owned[item.weapon] = nil end
+	end
+	data.Inventory[uid] = nil
+	if slot then
+		data.Placed[slot] = nil
+		refreshSlot(player, slot)
+	end
+	data.Coins += value
+	return { ok = true, value = value }
+end
+
+-- Fighteri yaxındakı oyunçuya hədiyyə et (məsafə ≤ GIFT_RANGE stud). Silah sahibində qalır (fighterdən çıxarılır).
+local GIFT_RANGE = 18
+function Actions.GiftFighter(player, data, uid, targetId)
+	uid = tostring(uid)
+	local item = data.Inventory[uid]
+	if not item then return { ok = false, msg = "Fighter not found" } end
+	local target = Players:GetPlayerByUserId(tonumber(targetId) or 0)
+	if not target or target == player then return { ok = false, msg = "No player selected" } end
+	local tdata = sessions[target]
+	if not tdata then return { ok = false, msg = "Player is still loading" } end
+	local a = player.Character and player.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	local b = target.Character and target.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if not (a and b) or (a.Position - b.Position).Magnitude > GIFT_RANGE then
+		return { ok = false, msg = "Walk closer to " .. target.DisplayName .. " (within " .. GIFT_RANGE .. " studs)" }
+	end
+	for _, u in pairs(data.Training or {}) do
+		if u == uid then return { ok = false, msg = "Take it off the Training Yard first" } end
+	end
+	if countKeys(tdata.Inventory) >= Config.GetMaxInventory(passesOf[target]) then
+		return { ok = false, msg = target.DisplayName .. "'s inventory is full" }
+	end
+	local slot = slotOfUid(data, uid)
+	data.Inventory[uid] = nil
+	if slot then
+		data.Placed[slot] = nil
+		refreshSlot(player, slot)
+	end
+	item.weapon = nil
+	local tuid = tostring(tdata.NextUid)
+	tdata.NextUid += 1
+	tdata.Inventory[tuid] = item
+	pushData(target)
+	local def = Config.FighterById[item.id]
+	local name = def and def.name or item.id
+	notify(target, player.DisplayName .. " gifted you " .. name .. "!", "success")
+	return { ok = true, msg = name .. " gifted to " .. target.DisplayName }
+end
+
+-- Trader (SellShop): prompt client-də pəncərə açır; kapsulları seçib və ya hamısını satır (qiymətin yarısı)
+local CAPSULE_SELL_RATE = 0.5
+local TraderOpen: RemoteEvent = remote("RemoteEvent", "TraderOpen")
+
+function Actions.SellCapsules(player, data, uids)
+	if type(uids) ~= "table" then return { ok = false, msg = "Nothing selected" } end
+	local total, n = 0, 0
+	local seen = {}
+	for _, u in ipairs(uids) do
+		local uid = tostring(u)
+		local capId = data.Capsules[uid]
+		local cube = capId and Config.CapsuleById[capId]
+		if cube and cube.price and not seen[uid] then
+			seen[uid] = true
+			total += math.floor(cube.price * CAPSULE_SELL_RATE)
+			n += 1
+			data.Capsules[uid] = nil
+		end
+	end
+	if n == 0 then return { ok = false, msg = "No capsules sold" } end
+	data.Coins += total
+	return { ok = true, sold = n, value = total }
+end
+
+task.spawn(function()
+	local shop = workspace:WaitForChild("SellShop", 60)
+	local prompt = shop and shop:FindFirstChild("SellPrompt", true)
+	if not (prompt and prompt:IsA("ProximityPrompt")) then return end
+	prompt.ActionText = "Sell Capsules"
+	prompt.Triggered:Connect(function(player)
+		TraderOpen:FireClient(player)
+	end)
+end)
+
+-- Kaz Varro: bitmiş kontraktın mükafatını verir və növbətisinə keçir
+function Actions.ClaimQuest(player, data)
+	local def = Quests.Chain[data.Quest.Index]
+	if not def then return { ok = false, msg = "No more contracts" } end
+	if not questStatus(data).done then return { ok = false, msg = "Contract not finished yet" } end
+	data.Coins += def.reward
+	data.Quest.Index += 1
+	data.Quest.Progress = 0
+	return { ok = true, reward = def.reward, done = def.done }
+end
+
+-- Rankings stendi: fighterin rankını reroll edir (yeni rank köhnəni tamamilə əvəz edir) + pity
+local rankRng = Random.new()
+function Actions.RankRoll(player, data, uid, useBalls, confirm)
+	uid = tostring(uid)
+	local item = data.Inventory[uid]
+	if not item then return { ok = false, msg = "Fighter not found" } end
+	local f = Config.FighterById[item.id]
+	-- S-dən yuxarı rank (SS, X, EX, UR) itməsin: reroll-dan əvvəl təsdiq
+	if confirm ~= true and RankConfig.Order(item.rank) > RankConfig.Order("S") then
+		local r = RankConfig.Get(item.rank)
+		return { ok = false, confirm = true, msg = f.name .. " has rank " .. r.id .. " (" .. r.form .. "). Rolling will replace it. Are you sure?" }
+	end
+	local cost, luck = 0, 1
+	if useBalls == true then
+		-- Dragon Ball ilə: Ki xərclənmir, yüksək ranklar BallLuck dəfə daha çox çıxır
+		if (data.DragonBalls or 0) < RankConfig.BallCost then
+			return { ok = false, msg = "No Dragon Balls! Find them around the map." }
+		end
+		data.DragonBalls -= RankConfig.BallCost
+		luck = RankConfig.BallLuck
+	else
+		cost = RankConfig.RollCost(f.income)
+		if data.Coins < cost then
+			return { ok = false, msg = "Not enough " .. Config.CurrencyName .. " (" .. Config.FormatNumber(cost) .. ")" }
+		end
+		data.Coins -= cost
+	end
+	-- pity hər fighterə özəldir: item.rp = { [rankId] = son çıxandan bəri roll sayı }
+	if type(item.rp) ~= "table" then item.rp = {} end
+	local pity = item.rp
+	for _, p in ipairs(RankConfig.Pity) do
+		pity[p.rank] = (tonumber(pity[p.rank]) or 0) + 1
+	end
+	-- ən güclü dolmuş pity qaydası
+	local minOrder, forced = 1, false
+	for _, p in ipairs(RankConfig.Pity) do
+		if pity[p.rank] >= p.every then
+			minOrder, forced = RankConfig.Order(p.rank), true
+			break
+		end
+	end
+	luck *= AuraConfig.Stat(data.Auras and data.Auras.Equipped, "luck") -- aura Luck bonusu
+	luck *= BlessingConfig.Mult("rankLuck") -- Gods' Blessing
+	luck *= wrathMult(player) -- Broly's Wrath
+	local rank = RankConfig.Roll(rankRng, minOrder, luck)
+	local got = RankConfig.Order(rank)
+	for _, p in ipairs(RankConfig.Pity) do
+		if got >= RankConfig.Order(p.rank) then pity[p.rank] = 0 end
+	end
+	item.rank = rank
+	local slot = slotOfUid(data, uid)
+	if slot then refreshSlot(player, slot) end
+	if got >= RankConfig.Order("SS") then
+		local r = RankConfig.Get(rank)
+		notify(player, f.name .. " reached " .. rank .. " - " .. r.form .. "!", "success")
+		-- EX və UR bütün serverə elan olunur
+		if got >= RankConfig.Order("EX") then
+			for _, other in ipairs(Players:GetPlayers()) do
+				if other ~= player then
+					notify(other, player.DisplayName .. " rolled " .. rank .. " - " .. r.form .. " on " .. f.name .. "!", "success")
+				end
+			end
+		end
+	end
+	return { ok = true, rank = rank, pity = forced, cost = cost, balls = data.DragonBalls }
+end
+
+-- Weapons ---------------------------------------------------------------------
+-- Weapon Shop (WeaponUI.client.lua): stok hər 15 dəq (WeaponConfig.Stock, seed = pəncərə), Ki ilə alınır.
+-- Silah fighterə taxılır: item.weapon = id. Sahib olunan say - taxılanlar = boş silah.
+local weaponRng = Random.new()
+local weaponLast: { [Player]: number } = {}
+
+-- Evolution item-i ver (boss drop / admin). Divine+ üçün lazım olan nadir item-lər hamıya elan olunur.
+local evoLast: { [Player]: number } = {}
+local function grantEvoItem(player: Player, data, id: string, n: number, from: string?)
+	local it = EvolutionConfig.ItemById[id]
+	if not it or n <= 0 then return end
+	data.EvoItems = data.EvoItems or {}
+	data.EvoItems[id] = (data.EvoItems[id] or 0) + n
+	notify(player, it.icon .. " Evolution item: " .. it.name .. (n > 1 and (" x" .. n) or "") .. (from and (" (" .. from .. ")") or "")
+		.. " - bring it to King Kai!", "success")
+end
+
+local function weaponFree(data, id: string, exceptUid: string?): number
+	local used = 0
+	for uid, item in pairs(data.Inventory) do
+		if item.weapon == id and uid ~= exceptUid then used += 1 end
+	end
+	return (data.Weapons.Owned[id] or 0) - used
+end
+
+local announceWeapon -- irəli elan (grantWeapon <-> checkSecretWeapons)
+
+-- Secret silahların şərtləri: yerinə yetəndə bir dəfə verilir
+local function checkSecretWeapons(player: Player, data)
+	local wp = data.Weapons
+	local hasMythical, allSeen = false, true
+	for _, w in ipairs(WeaponConfig.List) do
+		if w.tier == "Mythical" and (wp.Owned[w.id] or 0) > 0 then hasMythical = true end
+		if w.tier ~= "Secret" and not wp.Seen[w.id] then allSeen = false end
+	end
+	local function give(id)
+		if wp.Secret[id] then return end
+		wp.Secret[id] = true
+		wp.Owned[id] = (wp.Owned[id] or 0) + 1
+		wp.Seen[id] = true
+		announceWeapon(player, id, "unlocked")
+	end
+	-- 150-ci mərtəbə keçilib (və ya artıq tower dövrü bitirilib) + Mythical silah
+	local towerOk = (data.Tower.Best or data.Tower.Highest) >= WeaponConfig.SecretFloor or (data.Tower.Cycle or 1) > 1
+	if hasMythical and towerOk then give("SuperSaiyanNyoibo") end
+	if allSeen then give("KaioshinSword") end
+end
+
+local function grantWeapon(player: Player, data, id: string, how: string)
+	local wp = data.Weapons
+	wp.Owned[id] = (wp.Owned[id] or 0) + 1
+	wp.Seen[id] = true
+	announceWeapon(player, id, how)
+	checkSecretWeapons(player, data)
+	syncTools(player) -- silah Backpack-ə Tool kimi düşür
+end
+
+announceWeapon = function(player: Player, id: string, how: string)
+	local w = WeaponConfig.ById[id]
+	local verb = how == "bought" and "Bought" or (how == "unlocked" and "SECRET UNLOCKED:" or "Weapon drop!")
+	notify(player, verb .. " " .. w.name .. " (" .. w.tier .. ")", "success")
+	if how ~= "bought" and WeaponConfig.TierById[w.tier].order >= WeaponConfig.TierById.Mythical.order then
+		for _, other in ipairs(Players:GetPlayers()) do
+			if other ~= player then
+				notify(other, player.DisplayName .. " got the " .. w.tier .. " weapon " .. w.name .. "!", "success")
+			end
+		end
+	end
+end
+
+-- Tower / boss drop roll (DropGap ilə məhdud). Düşən silahın id-si və ya nil.
+local function rollWeaponDrop(player: Player, data, source: string, floor: number?, traitLuck: number?, share: number?): string?
+	local now = os.clock()
+	if now - (weaponLast[player] or 0) < WeaponConfig.DropGap then return nil end
+	weaponLast[player] = now
+	local id = WeaponConfig.RollDrop(weaponRng, source, floor, share)
+	if not id and wrathMult(player) > 1 then id = WeaponConfig.RollDrop(weaponRng, source, floor, share) end -- Wrath: 2x şans
+	if not id and traitLuck and traitLuck > 0 and weaponRng:NextNumber() < traitLuck then id = WeaponConfig.RollDrop(weaponRng, source, floor, share) end -- Scavenger trait
+	if id then grantWeapon(player, data, id, "drop") end
+	return id
+end
+
+function Actions.WeaponBuy(player, data, id)
+	id = tostring(id)
+	local w = WeaponConfig.ById[id]
+	if not w or not w.price then return { ok = false, msg = "Not for sale" } end
+	local window = WeaponConfig.Window(os.time())
+	local st = data.Weapons.Stock
+	if st.Window ~= window then
+		st.Window = window
+		st.Bought = {}
+	end
+	local left = (WeaponConfig.Stock(window)[id] or 0) - (st.Bought[id] or 0)
+	if left <= 0 then return { ok = false, msg = w.name .. " is sold out - wait for the restock!" } end
+	if data.Coins < w.price then
+		return { ok = false, msg = "Not enough " .. Config.CurrencyName .. " (" .. Config.FormatNumber(w.price) .. ")" }
+	end
+	data.Coins -= w.price
+	st.Bought[id] = (st.Bought[id] or 0) + 1
+	grantWeapon(player, data, id, "bought")
+	return { ok = true, id = id, left = left - 1 }
+end
+
+-- Silah fighterə 1 dəfə taxılır, çıxarılmır. Dəyişmək üçün replace = true lazımdır (köhnə silah silinir).
+function Actions.WeaponEquip(player, data, uid, id, replace)
+	uid = tostring(uid)
+	local item = data.Inventory[uid]
+	if not item then return { ok = false, msg = "Fighter not found" } end
+	if id == nil or id == false then return { ok = false, msg = "Weapons cannot be removed from a fighter" } end
+	id = tostring(id)
+	if not WeaponConfig.ById[id] then return { ok = false, msg = "Unknown weapon" } end
+	if item.weapon == id then return { ok = true, weapon = item.weapon } end
+	local old = item.weapon
+	if old and replace ~= true then
+		return { ok = false, confirm = true, msg = "Previous weapon (" .. WeaponConfig.ById[old].name .. ") will be deleted. Are you sure?" }
+	end
+	if weaponFree(data, id, uid) <= 0 then return { ok = false, msg = "No free " .. WeaponConfig.ById[id].name } end
+	if old then
+		data.Weapons.Owned[old] = math.max(0, (data.Weapons.Owned[old] or 0) - 1)
+	end
+	item.weapon = id
+	local slot = slotOfUid(data, uid)
+	if slot then refreshSlot(player, slot) end
+	syncTools(player) -- taxılan silah Backpack-dən çıxır
+	return { ok = true, weapon = item.weapon }
+end
+
+-- Infinity Tower ------------------------------------------------------------
+-- Client 4 fighter uid-i və mərtəbəni göndərir; nəticəni server hesablayır.
+local towerLast: { [Player]: number } = {}
+local zenkaiLast: { [Player]: number } = {}
+
+local function grantTowerRewards(player: Player, data, floor: number, cycle: number?)
+	local rewards = TowerConfig.Rewards(floor, cycle)
+	for _, r in ipairs(rewards) do
+		if r.kind == "Ki" then
+			data.Coins += r.amount
+			data.TotalEarned += r.amount
+		elseif r.kind == "DragonBalls" then
+			data.DragonBalls = (data.DragonBalls or 0) + r.amount
+		elseif r.kind == "Senzu" then
+			data.Senzu = math.min(TowerConfig.Senzu.max, (data.Senzu or 0) + r.amount)
+		elseif r.kind == "Capsule" then
+			-- inventar dolu olsa belə verilir (mükafat itməsin)
+			local uid = tostring(data.NextUid)
+			data.NextUid += 1
+			data.Capsules[uid] = r.id
+		end
+	end
+	return rewards
+end
+
+local TOWER_LOSS_COOLDOWN = 60 -- uduzandan sonra yenidən döyüşmək üçün gözləmə (saniyə)
+local towerLossUntil: { [Player]: number } = {}
+
+function Actions.TowerFight(player, data, uids, floor)
+	floor = math.floor(tonumber(floor) or 0)
+	local highest = data.Tower.Highest
+	if floor < 1 or floor > TowerConfig.MaxFloor then return { ok = false, msg = "Bad floor" } end
+	if floor > highest + 1 then return { ok = false, msg = "Clear floor " .. (highest + 1) .. " first" } end
+	local now = os.clock()
+	if now - (towerLast[player] or 0) < TowerConfig.FightCooldown then return { ok = false, msg = "Catch your breath..." } end
+	local lossLeft = (towerLossUntil[player] or 0) - now
+	if lossLeft > 0 then return { ok = false, msg = "Team lost - retry in " .. math.ceil(lossLeft) .. "s" } end
+
+	if type(uids) ~= "table" then return { ok = false, msg = "Pick your fighters" } end
+	local isBoss = TowerConfig.Bosses[floor] ~= nil -- trait bossPower
+	local seen, team, power, teamItems = {}, {}, 0, {}
+	for i = 1, TowerConfig.TeamSize do
+		local uid = uids[i]
+		if uid ~= nil then
+			uid = tostring(uid)
+			local item = data.Inventory[uid]
+			if item and not seen[uid] then
+				seen[uid] = true
+				table.insert(team, uid)
+				table.insert(teamItems, item)
+				power += TowerConfig.ItemPower(item, isBoss)
+			end
+		end
+	end
+	if #team == 0 then return { ok = false, msg = "Pick your fighters" } end
+	-- KO olmuş fighter döyüşə çıxa bilməz (bərpa vaxtı bitənə qədər)
+	data.Tower.Downed = data.Tower.Downed or {}
+	local nowT = os.time()
+	for uid, t in pairs(data.Tower.Downed) do
+		if t <= nowT then data.Tower.Downed[uid] = nil end
+	end
+	for _, uid in ipairs(team) do
+		local t = data.Tower.Downed[uid]
+		if t then
+			local f = Config.FighterById[data.Inventory[uid].id]
+			return { ok = false, msg = (f and f.name or "Fighter") .. " is knocked out - ready in " .. math.ceil((t - nowT) / 60) .. " min (or eat a Senzu Bean 🫘)" }
+		end
+	end
+	power = math.floor(power * AuraConfig.Stat(data.Auras and data.Auras.Equipped, "power")) -- aura Power bonusu
+	power = math.floor(power * ZenkaiConfig.PowerMult(data.Zenkai.Tree)) -- Zenkai skill Power bonusu
+	power = math.floor(power * (1 + Config.UpgradeBonus("Damage", (data.Upgrades or {}).Damage or 0)) * wrathMult(player) * kaiokenMult(player)) -- Damage Boost upgrade + Wrath + Kaioken
+	towerLast[player] = now
+
+	local cycle = data.Tower.Cycle or 1
+	local enemy = TowerConfig.Enemy(floor, cycle)
+	local win = power >= enemy.power
+	local firstClear = win and floor > highest -- cari climb-da irəliləyiş
+	local newBest = win and floor > (data.Tower.Best or 0) -- bu dövrdə ilk dəfə (rank point, x2 shard, secret)
+
+	-- KO: uduzanda komandanın hamısı yıxılır; qalib gələndə ardıcıl döyüşdə enemy ölənə qədər vuran fighterlər yıxılır (qatil sağ qalır)
+	local knocked = {}
+	do
+		local list, raw = {}, 0
+		for _, uid in ipairs(team) do
+			local p = TowerConfig.ItemPower(data.Inventory[uid], isBoss)
+			raw += p
+			table.insert(list, { uid = uid, p = p })
+		end
+		table.sort(list, function(a, b) return a.p > b.p end)
+		local k = raw > 0 and power / raw or 1
+		local cum = 0
+		for _, e in ipairs(list) do
+			if win then
+				cum += e.p * k
+				if cum >= enemy.power then break end
+			end
+			table.insert(knocked, e.uid)
+		end
+	end
+	for _, uid in ipairs(knocked) do
+		data.Tower.Downed[uid] = os.time() + TowerConfig.KORecoverSeconds
+	end
+
+	-- Zenkai XP: hər döyüş komandadakı fighterlərin barını doldurur (məğlubiyyət daha çox)
+	local zenkai = {}
+	if now - (zenkaiLast[player] or 0) >= ZenkaiConfig.FightGap then
+		zenkaiLast[player] = now
+		local xp = math.floor(ZenkaiConfig.FightXP(floor, win, highest) * ZenkaiConfig.XPMult(data.Zenkai.Tree) * BlessingConfig.Mult("zenkai"))
+		for _, uid in ipairs(team) do
+			local item = data.Inventory[uid]
+			local f = Config.FighterById[item.id]
+			local before = item.zk or 0
+			if before < ZenkaiConfig.FighterMax then
+				item.zxp = (item.zxp or 0) + math.floor(xp * Config.VariantXPMult(item.variant) * TraitConfig.XPMult(item.trait)) -- variant + trait Zenkai XP bonusu
+				item.zk = before
+				while item.zk < ZenkaiConfig.FighterMax and item.zxp >= ZenkaiConfig.XPNeed(item.zk) do
+					item.zxp -= ZenkaiConfig.XPNeed(item.zk)
+					item.zk += 1
+					if item.zk % ZenkaiConfig.FighterPointEvery == 0 then
+						data.Zenkai.Points += 1
+						data.Zenkai.Earned += 1
+					end
+				end
+				if item.zk >= ZenkaiConfig.FighterMax then item.zxp = 0 end
+				if item.zk > before then
+					notify(player, "ZENKAI! " .. (f and f.name or "Fighter") .. " reached Zenkai " .. item.zk .. " (+" .. (item.zk - before) .. " point)", "success")
+					local slot = slotOfUid(data, uid)
+					if slot then refreshSlot(player, slot) end
+				end
+			end
+			table.insert(zenkai, { uid = uid, xp = math.floor(xp * Config.VariantXPMult(item.variant) * TraitConfig.XPMult(item.trait)), zk = item.zk, zxp = item.zxp, up = item.zk > before })
+		end
+	end
+	-- Silah drop: yalnız boss / mini-boss otağı keçiləndə (DropGap ilə), boss cədvəli
+	local weaponDrop
+	if win then
+		data.Weapons.Wins += 1
+		if enemy.kind == "boss" or enemy.kind == "mini" then
+			weaponDrop = rollWeaponDrop(player, data, "boss", floor, TraitConfig.DropLuck(teamItems))
+		end
+		checkSecretWeapons(player, data)
+	end
+	-- Evolution item: lore boss-u (EvolutionConfig.TowerDrops). Bu dövrdə ilk keçid zəmanətli, sonra şans + DropGap
+	local evoItem
+	if win and EvolutionConfig.TowerDrops[floor] then
+		local guaranteed = newBest
+		if guaranteed or now - (evoLast[player] or 0) >= EvolutionConfig.DropGap then
+			evoItem = EvolutionConfig.RollTower(weaponRng, floor, enemy.kind, guaranteed)
+			if not evoItem and wrathMult(player) > 1 then evoItem = EvolutionConfig.RollTower(weaponRng, floor, enemy.kind, false) end
+			if evoItem then
+				evoLast[player] = now
+				grantEvoItem(player, data, evoItem, 1, enemy.name)
+			end
+		end
+	end
+	-- Trait Shard: hər qələbə (grunt/mini/boss), ilk keçid × FirstClearMult
+	local shards = 0
+	if win then
+		local S = TraitConfig.Shards
+		shards = S[enemy.kind] or S.grunt
+		if newBest then shards *= S.FirstClearMult end
+		data.Traits.Shards += shards
+	end
+	local rewards
+	-- 200-ü bitirmək dövrü tamamlayır: növbəti dövr 1-dən, düşmənlər daha güclü
+	local cycled = win and floor >= TowerConfig.MaxFloor
+	if cycled then
+		data.Tower.Cycle = cycle + 1
+	end
+	-- Mükafatlar (Ki / Dragon Ball / Kapsul) HƏR qələbədə verilir; rank point-lər yalnız ilk keçiddə
+	if win then
+		rewards = grantTowerRewards(player, data, floor, cycle)
+	end
+	if firstClear then
+		data.Tower.Highest = floor
+	end
+	if newBest then
+		data.Tower.Best = floor
+		local rr = ZenkaiConfig.RankRewards[enemy.kind] -- oyunçu rankı (yalnız mini/boss)
+		if rr then data.RankPoints = (data.RankPoints or 0) + rr end
+		if enemy.kind == "boss" then
+			notify(player, "Floor " .. floor .. ": " .. enemy.name .. " defeated!", "success")
+		end
+		-- Saga: zona bossu ilk dəfə (bütün dövrlərdə bir dəfə) -> hekayə + titul + həmişəlik Ki bonusu
+		local saga = TowerConfig.Sagas and TowerConfig.Sagas[floor]
+		data.Sagas = type(data.Sagas) == "table" and data.Sagas or {}
+		if saga and not data.Sagas[tostring(floor)] then
+			data.Sagas[tostring(floor)] = true
+			pcall(function() remote("RemoteEvent", "StoryDialog"):FireClient(player, saga.speaker, saga.lines) end)
+			notify(player, ("🏆 %s complete! Title: \"%s\" + %d%% Ki forever"):format(saga.name, saga.title, math.floor(TowerConfig.SagaKiBonus * 100 + 0.5)), "success")
+			pcall(sagaTitle, player, data)
+		end
+	end
+	-- uduzanda climb 1-ci mərtəbədən yenidən başlayır (Best qalır)
+	if not win then
+		data.Tower.Highest = 0
+		towerLossUntil[player] = now + TOWER_LOSS_COOLDOWN
+	end
+	if cycled then
+		data.Tower.Highest = 0 -- yeni dövr: mərtəbələr 1-dən
+		data.Tower.Best = 0
+		notify(player, "Tower cycle " .. cycle .. " complete! Cycle " .. (cycle + 1) .. ": enemies are ~11% stronger", "success")
+	end
+	if newBest or cycled then checkSecretWeapons(player, data) end -- yeni Best ilə secret şərti
+	return {
+		ok = true, win = win, floor = floor, team = team,
+		power = power, enemyPower = enemy.power,
+		firstClear = firstClear, rewards = rewards,
+		highest = data.Tower.Highest, cycle = cycle, cycled = cycled,
+		zenkai = zenkai,
+		weapon = weaponDrop,
+		evoItem = evoItem,
+		knocked = knocked,
+		traitShards = shards,
+	}
+end
+
+-- Settings (SettingsUI.client.lua): oyunçunun görüntü ayarları DataStore-da saxlanır -----------
+-- Offline earnings pəncərəsində "Take": gözləyən Ki verilir
+function Actions.OfflineClaim(player, data)
+	local p = data.OfflinePending
+	local ki = type(p) == "table" and math.floor(tonumber(p.ki) or 0) or 0
+	data.OfflinePending = nil
+	player:SetAttribute("OfflineKi", nil)
+	player:SetAttribute("OfflineSecs", nil)
+	if ki <= 0 then return { ok = false, msg = "No offline earnings" } end
+	data.Coins += ki
+	data.TotalEarned += ki
+	return { ok = true, msg = "+" .. Config.FormatNumber(ki) .. " " .. Config.CurrencyName .. " (offline earnings)" }
+end
+
+function Actions.SaveSettings(player, data, t)
+	if type(t) ~= "table" then return { ok = false, msg = "Bad settings" } end
+	local VisualSettings = require(Shared:WaitForChild("VisualSettings"))
+	data.Settings = type(data.Settings) == "table" and data.Settings or {}
+	for _, s in ipairs(VisualSettings.List) do
+		if type(t[s.key]) == "boolean" then data.Settings[s.key] = t[s.key] end
+	end
+	return { ok = true }
+end
+
+-- Trait Shop -------------------------------------------------------------------
+-- Trait Shard ilə fighterə təsadüfi trait (1 slot, köhnəsi əvəzlənir). Pity: PityEvery reroll-da PityTier+ zəmanət.
+-- confirm = false olanda və cari trait ConfirmTier+ olanda əvvəl təsdiq soruşulur.
+local traitRng = Random.new()
+
+function Actions.TraitReroll(player, data, uid, confirm)
+	uid = tostring(uid)
+	local item = data.Inventory[uid]
+	if not item then return { ok = false, msg = "Fighter not found" } end
+	local def = Config.FighterById[item.id]
+	local cost = TraitConfig.Cost(def and def.rarity)
+	local t = data.Traits
+	if t.Shards < cost then
+		return { ok = false, msg = "Need " .. cost .. " Trait Shard" .. (cost > 1 and "s" or "") .. " (have " .. t.Shards .. ") - beat Tower floors!" }
+	end
+	local cur = TraitConfig.Get(item.trait)
+	if cur and not confirm and TraitConfig.TierOrder(item.trait) >= TraitConfig.TierById[TraitConfig.ConfirmTier].order then
+		return { ok = false, confirm = true, msg = "Replace " .. cur.name .. " (" .. cur.tier .. ")? It will be lost." }
+	end
+	t.Shards -= cost
+	t.Rolls += 1
+	-- pity hər fighterə özəldir: item.tp[tier]; ən güclü dolmuş qayda işləyir
+	local tp = TraitConfig.PityOf(item)
+	item.tp = tp
+	for _, p in ipairs(TraitConfig.Pity) do tp[p.tier] = (tonumber(tp[p.tier]) or 0) + 1 end
+	local minOrder, forced = 1, false
+	for _, p in ipairs(TraitConfig.Pity) do
+		if tp[p.tier] >= p.every then
+			minOrder, forced = TraitConfig.TierById[p.tier].order, true
+			break
+		end
+	end
+	local id = TraitConfig.Roll(traitRng, minOrder, BlessingConfig.Mult("traitLuck") * wrathMult(player)) -- Gods' Blessing 1.5x + Broly's Wrath 2x Trait Luck
+	local tr = TraitConfig.ById[id]
+	local got = TraitConfig.TierById[tr.tier].order
+	for _, p in ipairs(TraitConfig.Pity) do
+		if got >= TraitConfig.TierById[p.tier].order then tp[p.tier] = 0 end
+	end
+	item.trait = id
+	local slot = slotOfUid(data, uid)
+	if slot then refreshSlot(player, slot) end
+	if got >= TraitConfig.TierById[TraitConfig.AnnounceTier].order then
+		for _, other in ipairs(Players:GetPlayers()) do
+			if other ~= player then
+				notify(other, player.DisplayName .. " rolled the " .. tr.tier .. " trait " .. tr.name .. "!", "success")
+			end
+		end
+	end
+	return { ok = true, trait = id, pity = forced, cost = cost, old = cur and cur.id or nil, tp = item.tp }
+end
+
+-- Zenkai Boost (rebirth): YALNIZ Ki sıfırlanır; pointlər + kiçik ümumi Ki bonusu verir
+function Actions.ZenkaiBoost(player, data)
+	local n = data.Rebirths or 0
+	local cost = ZenkaiConfig.BoostCost(n)
+	if data.Coins < cost then
+		return { ok = false, msg = "Need " .. Config.FormatNumber(cost) .. " " .. Config.CurrencyName .. " for Zenkai Boost" }
+	end
+	local pts = ZenkaiConfig.BoostPoints(n)
+	data.Coins = 0
+	data.Rebirths = n + 1
+	data.Zenkai.Points += pts
+	data.Zenkai.Earned += pts
+	data.RankPoints = (data.RankPoints or 0) + ZenkaiConfig.RankPerBoost -- hər boost rank-ı artırır
+	notify(player, "ZENKAI BOOST " .. data.Rebirths .. "! +" .. pts .. " Zenkai Points, +" .. ZenkaiConfig.RankPerBoost .. " Rank", "success")
+	for _, other in ipairs(Players:GetPlayers()) do
+		if other ~= player then
+			notify(other, player.DisplayName .. " reached Zenkai Boost " .. data.Rebirths .. "!", "info")
+		end
+	end
+	return { ok = true, boosts = data.Rebirths, points = pts }
+end
+
+-- Skill Tree: bir səviyyə al
+function Actions.ZenkaiSkill(player, data, key)
+	key = tostring(key)
+	local s = ZenkaiConfig.SkillByKey[key]
+	if not s then return { ok = false, msg = "Unknown skill" } end
+	local tree = data.Zenkai.Tree
+	local lock = ZenkaiConfig.Locked(key, tree)
+	if lock then return { ok = false, msg = lock } end
+	local cost = ZenkaiConfig.SkillCost(key, tree[key] or 0)
+	if not cost then return { ok = false, msg = "Already maxed" } end
+	local need = ZenkaiConfig.RankNeeded(tree)
+	if (data.RankPoints or 0) < need then return { ok = false, msg = "Need Rank " .. need .. " points" } end
+	local kiCost = ZenkaiConfig.SkillKiCost(key, tree[key] or 0) or 0
+	if data.Zenkai.Points < cost then return { ok = false, msg = "Need " .. cost .. " Zenkai Points" } end
+	if data.Coins < kiCost then
+		return { ok = false, msg = "Need " .. Config.FormatNumber(kiCost) .. " " .. Config.CurrencyName }
+	end
+	data.Zenkai.Points -= cost
+	data.Coins -= kiCost
+	tree[key] = (tree[key] or 0) + 1
+	return { ok = true, key = key, level = tree[key] }
+end
+
+-- Aura Shop ------------------------------------------------------------------
+-- Ki ilə aura roll. Yeni aura taxılandan daha nadirdirsə avtomatik taxılır.
+-- Taxılan aura player attribute "Aura" ilə bütün klientlərə gedir (PlayerAura.client.lua göstərir).
+local auraRng = Random.new()
+
+local function setAuraAttr(player: Player, data)
+	local id = data.Auras and data.Auras.Equipped or nil
+	local changed = player:GetAttribute("Aura") ~= id
+	player:SetAttribute("Aura", id)
+	-- auranın Power bonusu bazadakı fighterlərin gücünə daxildir -> pad modellərini yenilə
+	if changed then refreshAllSlots(player) end
+end
+
+function Actions.AuraRoll(player, data)
+	local cost = AuraConfig.RollCost(data.Auras.PeakIncome)
+	if data.Coins < cost then
+		return { ok = false, msg = "Not enough " .. Config.CurrencyName .. " (" .. Config.FormatNumber(cost) .. ")" }
+	end
+	data.Coins -= cost
+	local a = data.Auras
+	a.Pity += 1
+	a.Rolls += 1
+	local pityOrder = AuraConfig.RarityOrder(AuraConfig.PityRarity)
+	local forced = a.Pity >= AuraConfig.PityEvery
+	local upgBonus = Config.UpgradeBonus("AuraLuck", (data.Upgrades or {}).AuraLuck or 0)
+	local id = AuraConfig.Roll(auraRng, forced and pityOrder or 1, AuraConfig.ShopLuck(a.PeakIncome, upgBonus) * BlessingConfig.Mult("auraLuck"))
+	local aura = AuraConfig.ById[id]
+	local got = AuraConfig.RarityOrder(aura.rarity)
+	if got >= pityOrder then a.Pity = 0 end
+	a.Owned[id] = (tonumber(a.Owned[id]) or 0) + 1
+
+	local equipped = false
+	local cur = AuraConfig.Get(a.Equipped)
+	if not cur or aura.order > cur.order then
+		a.Equipped = id
+		equipped = true
+		setAuraAttr(player, data)
+	end
+
+	if got >= AuraConfig.RarityOrder(AuraConfig.NotifyRarity) then
+		notify(player, "You rolled " .. aura.name .. " (" .. aura.rarity .. ")!", "success")
+	end
+	if got >= AuraConfig.RarityOrder(AuraConfig.AnnounceRarity) then
+		for _, other in ipairs(Players:GetPlayers()) do
+			if other ~= player then
+				notify(other, player.DisplayName .. " rolled the " .. aura.rarity .. " aura " .. aura.name .. "!", "success")
+			end
+		end
+	end
+	return { ok = true, aura = id, equipped = equipped, pity = forced, cost = cost }
+end
+
+-- id = nil/false -> çıxar
+function Actions.AuraEquip(player, data, id)
+	local a = data.Auras
+	if id == nil or id == false then
+		a.Equipped = nil
+	else
+		id = tostring(id)
+		if not AuraConfig.ById[id] or not a.Owned[id] then return { ok = false, msg = "You don't own that aura" } end
+		a.Equipped = id
+	end
+	setAuraAttr(player, data)
+	return { ok = true, equipped = a.Equipped }
+end
+
+-- Training Yard -------------------------------------------------------------
+-- 3 fighter dummy-lərin qarşısında məşq edir (TrainingUI vizualı client-də), oyunçu oyunda olduqca
+-- hər TrainingConfig.Interval saniyədə çox az Zenkai XP alır. MaxZenkai-dan yuxarı qaldırmır.
+local trainClock: { [Player]: number } = {}
+
+-- ticks = neçə interval (admin test üçün > 1 ola bilər)
+local function trainingTick(player: Player, data, ticks: number)
+	if type(data.Training) ~= "table" then data.Training = {} end
+	local xpMult = ZenkaiConfig.XPMult(data.Zenkai.Tree) * (1 + Config.UpgradeBonus("Training", (data.Upgrades or {}).Training or 0))
+	local cap = math.min(TrainingConfig.MaxZenkai, ZenkaiConfig.FighterMax)
+	local changed = false
+	for key, uid in pairs(data.Training) do
+		local item = data.Inventory[uid]
+		if not item then
+			data.Training[key] = nil -- satılıb / fuse olunub
+			changed = true
+		elseif (item.zk or 0) < cap then
+			local before = item.zk or 0
+			local f = Config.FighterById[item.id]
+			item.zk = before
+			item.zxp = (item.zxp or 0) + TrainingConfig.TickXP(xpMult, Config.VariantXPMult(item.variant), TraitConfig.XPMult(item.trait)) * ticks
+			while item.zk < cap and item.zxp >= ZenkaiConfig.XPNeed(item.zk) do
+				item.zxp -= ZenkaiConfig.XPNeed(item.zk)
+				item.zk += 1
+				if item.zk % ZenkaiConfig.FighterPointEvery == 0 then
+					data.Zenkai.Points += 1
+					data.Zenkai.Earned += 1
+				end
+			end
+			if item.zk >= ZenkaiConfig.FighterMax then
+				item.zxp = 0
+			elseif item.zk >= cap then
+				item.zxp = math.min(item.zxp, ZenkaiConfig.XPNeed(item.zk) - 1) -- cap-da XP yığılmır
+			end
+			if item.zk > before then
+				notify(player, "Training: " .. (f and f.name or "Fighter") .. " reached Zenkai " .. item.zk .. "!", "success")
+				local slot = slotOfUid(data, uid)
+				if slot then refreshSlot(player, slot) end
+			end
+			changed = true
+		end
+	end
+	return changed
+end
+
+-- Time Chamber: oyunçu içəridə olduqca (attr InTimeChamber) hər YearSeconds = 1 il.
+-- Seçilmiş 2 fighter: böyük Zenkai XP + item.htcY += 1 (King Kai Evolution tələbi). years = neçə il (admin test > 1)
+local chamberClock: { [Player]: number } = {}
+local function chamberTick(player: Player, data, years: number)
+	if type(data.Chamber) ~= "table" then data.Chamber = {} end
+	local xpMult = ZenkaiConfig.XPMult(data.Zenkai.Tree) * BlessingConfig.Mult("zenkai")
+	local cap = ZenkaiConfig.FighterMax
+	local names = {}
+	for key, uid in pairs(data.Chamber) do
+		local item = data.Inventory[uid]
+		if not item then
+			data.Chamber[key] = nil
+		else
+			local f = Config.FighterById[item.id]
+			item.htcY = math.min(TimeChamberConfig.MaxYears, (item.htcY or 0) + years)
+			table.insert(names, f and f.name or "Fighter")
+			local before = item.zk or 0
+			if before < cap then
+				item.zk = before
+				item.zxp = (item.zxp or 0) + TimeChamberConfig.YearXP(xpMult, Config.VariantXPMult(item.variant), TraitConfig.XPMult(item.trait)) * years
+				while item.zk < cap and item.zxp >= ZenkaiConfig.XPNeed(item.zk) do
+					item.zxp -= ZenkaiConfig.XPNeed(item.zk)
+					item.zk += 1
+					if item.zk % ZenkaiConfig.FighterPointEvery == 0 then
+						data.Zenkai.Points += 1
+						data.Zenkai.Earned += 1
+					end
+				end
+				if item.zk >= cap then item.zxp = 0 end
+				if item.zk > before then
+					notify(player, "⏳ Time Chamber: " .. (f and f.name or "Fighter") .. " reached Zenkai " .. item.zk .. "!", "success")
+					local slot = slotOfUid(data, uid)
+					if slot then refreshSlot(player, slot) end
+				end
+			end
+		end
+	end
+	if #names > 0 then
+		notify(player, "⏳ " .. (years > 1 and (years .. " years") or "A year") .. " passed in the Time Chamber: " .. table.concat(names, " & ") .. " trained hard!", "success")
+	end
+	return #names > 0
+end
+
+-- index = 1..Slots, uid = fighter (nil/"" = boşalt). Eyni fighter digər slotdadırsa, ora köçür.
+function Actions.ChamberSet(player, data, index, uid)
+	index = math.floor(tonumber(index) or 0)
+	if index < 1 or index > TimeChamberConfig.Slots then return { ok = false, msg = "Bad slot" } end
+	if type(data.Chamber) ~= "table" then data.Chamber = {} end
+	local key = tostring(index)
+	if uid == nil or uid == "" then
+		data.Chamber[key] = nil
+		return { ok = true }
+	end
+	uid = tostring(uid)
+	if not data.Inventory[uid] then return { ok = false, msg = "Fighter not found" } end
+	for k, u in pairs(data.Chamber) do
+		if u == uid then data.Chamber[k] = nil end
+	end
+	data.Chamber[key] = uid
+	return { ok = true }
+end
+
+-- Lore əlavələri (ExtrasConfig) ---------------------------------------------------------
+-- Dragon Radar: bir dəfəlik alış
+function Actions.RadarBuy(player, data)
+	if data.Radar then return { ok = true } end
+	local price = ExtrasConfig.Radar.price
+	if data.Coins < price then return { ok = false, msg = "Bulma wants " .. Config.FormatNumber(price) .. " " .. Config.CurrencyName .. " for the Dragon Radar" } end
+	data.Coins -= price
+	data.Radar = true
+	notify(player, "📡 Dragon Radar acquired! It points to the nearest Dragon Ball.", "success")
+	return { ok = true }
+end
+
+-- Kaioken: King Kai-ın yanında növbəti səviyyəni öyrən (sıra ilə)
+function Actions.KaiokenLearn(player, data)
+	local K = ExtrasConfig.Kaioken
+	local nextLv = (data.Kaioken or 0) + 1
+	local lv = K.Levels[nextLv]
+	if not lv then return { ok = false, msg = "You mastered every Kaioken level!" } end
+	local kk = workspace:FindFirstChild("KingKai")
+	local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+	if not kk or not root or (kk:GetPivot().Position - root.Position).Magnitude > K.learnRange then
+		return { ok = false, msg = "Go to King Kai to learn Kaioken!" }
+	end
+	if data.Coins < lv.learn then return { ok = false, msg = "King Kai wants " .. Config.FormatNumber(lv.learn) .. " " .. Config.CurrencyName .. " to teach " .. lv.name } end
+	data.Coins -= lv.learn
+	data.Kaioken = nextLv
+	notify(player, "🔥 King Kai taught you " .. lv.name .. "! (x" .. lv.mult .. " Power)", "success")
+	return { ok = true, level = nextLv }
+end
+
+function Actions.KaiokenUse(player, data, level)
+	local K = ExtrasConfig.Kaioken
+	level = math.floor(tonumber(level) or 0)
+	local lv = K.Levels[level]
+	if not lv or level > (data.Kaioken or 0) then return { ok = false, msg = "You haven't learned that Kaioken yet" } end
+	local now = os.time()
+	if now < (tonumber(player:GetAttribute("KaiokenUntil")) or 0) then return { ok = false, msg = "Kaioken is already active!" } end
+	local cd = (tonumber(player:GetAttribute("KaiokenCD")) or 0) - now
+	if cd > 0 then return { ok = false, msg = "Your body needs rest - " .. formatTime(cd) } end
+	player:SetAttribute("KaiokenLvl", level)
+	player:SetAttribute("KaiokenUntil", now + lv.duration)
+	player:SetAttribute("KaiokenCD", now + lv.duration + lv.cooldown)
+	notify(player, "🔥 " .. string.upper(lv.name) .. "!! x" .. lv.mult .. " Power for " .. lv.duration .. "s", "success")
+	return { ok = true }
+end
+
+-- Kaioken bitəndə: bədən gərginliyi (strain şansı ilə pad-dakı fighterlər KO)
+local function kaiokenTick(player: Player, data)
+	local untilT = tonumber(player:GetAttribute("KaiokenUntil"))
+	if untilT and os.time() < untilT then
+		-- boss döyüşündə yüksək Kaioken bədəni yorur: saniyədə maxHP × strain × 8% (x10 = 2%/s, x20 = 4%/s; standart regen 1%/s), 1 HP-dən aşağı salmır
+		local lvNow = ExtrasConfig.Kaioken.Levels[tonumber(player:GetAttribute("KaiokenLvl")) or 0]
+		local inBoss = player:GetAttribute("LegendaryState") == "Fight" or player:GetAttribute("BlackGokuState") == "Fight"
+		local hum = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
+		if lvNow and lvNow.strain > 0 and inBoss and hum and hum.Health > 1 and player:GetAttribute("GodMode") ~= true then
+			hum.Health = math.max(1, hum.Health - hum.MaxHealth * lvNow.strain * 0.08)
+		end
+		return
+	end
+	if not untilT then return end
+	local lv = ExtrasConfig.Kaioken.Levels[tonumber(player:GetAttribute("KaiokenLvl")) or 0]
+	player:SetAttribute("KaiokenUntil", nil)
+	player:SetAttribute("KaiokenLvl", nil)
+	if lv and lv.strain > 0 and math.random() < lv.strain then
+		data.Tower.Downed = data.Tower.Downed or {}
+		local t = os.time() + TowerConfig.KORecoverSeconds
+		for _, uid in pairs(data.Placed) do data.Tower.Downed[uid] = t end
+		notify(player, "💥 " .. lv.name .. " was too much! Your fighters collapsed (eat a Senzu Bean 🫘)", "error")
+	else
+		notify(player, "Kaioken faded. Your body held up!", "info")
+	end
+end
+
+-- Flying Nimbus: buludu çağır / burax (bulud modeli server-də, uçuş client-də ExtrasUI)
+local function nimbusUnlocked(data): boolean
+	if data.Nimbus then return true end
+	if (data.Quest and data.Quest.Index or 1) >= ExtrasConfig.Nimbus.questIndex then
+		data.Nimbus = true
+		return true
+	end
+	return false
+end
+
+local function makeNimbus(root: BasePart): Model
+	local m = Instance.new("Model")
+	m.Name = "Nimbus"
+	local YEL, YEL2 = Color3.fromRGB(255, 220, 90), Color3.fromRGB(255, 240, 160)
+	local base = root.CFrame * CFrame.new(0, -3.4, 0.4)
+	local blobs = { { 0, 0, 0, 3.6 }, { 1.8, 0.2, 0.4, 2.8 }, { -1.8, 0.1, 0.3, 2.9 }, { 0.3, 0.3, 1.8, 2.6 }, { -0.4, 0.1, -1.6, 2.4 }, { 2.6, -0.1, 2.2, 1.8 } }
+	local main
+	for i, b in ipairs(blobs) do
+		local p = Instance.new("Part")
+		p.Name = i == 1 and "Core" or "Puff"
+		p.Shape = Enum.PartType.Ball
+		p.Size = Vector3.new(b[4], b[4] * 0.75, b[4])
+		p.CFrame = base * CFrame.new(b[1], b[2], b[3])
+		p.Color = i % 2 == 0 and YEL2 or YEL
+		p.Material = Enum.Material.SmoothPlastic
+		p.CanCollide = false
+		p.CanQuery = false
+		p.CanTouch = false
+		p.Massless = true
+		p.Anchored = false
+		p.Parent = m
+		if main then
+			local w = Instance.new("WeldConstraint"); w.Part0 = main; w.Part1 = p; w.Parent = p
+		else
+			main = p
+		end
+	end
+	local trail = Instance.new("ParticleEmitter")
+	trail.Color = ColorSequence.new(YEL2)
+	trail.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1.2), NumberSequenceKeypoint.new(1, 0) })
+	trail.Transparency = NumberSequence.new(0.3, 1)
+	trail.Lifetime = NumberRange.new(0.5, 0.9)
+	trail.Rate = 25
+	trail.Speed = NumberRange.new(0.5, 1)
+	trail.Parent = main
+	local w = Instance.new("WeldConstraint"); w.Part0 = root; w.Part1 = main; w.Parent = main
+	m.PrimaryPart = main
+	return m
+end
+
+function Actions.NimbusToggle(player, data)
+	local char = player.Character
+	local root = char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if not root then return { ok = false, msg = "No character" } end
+	local cur = char:FindFirstChild("Nimbus")
+	if cur then
+		cur:Destroy()
+		return { ok = true, on = false }
+	end
+	if not nimbusUnlocked(data) then
+		return { ok = false, msg = "Only the pure of heart can ride the Flying Nimbus! Finish " .. (ExtrasConfig.Nimbus.questIndex - 1) .. " of Kaz Varro's contracts." }
+	end
+	if player:GetAttribute("InTimeChamber") then return { ok = false, msg = "The Nimbus can't fly in the Time Chamber" } end
+	makeNimbus(root).Parent = char
+	return { ok = true, on = true }
+end
+
+-- Fusion Dance (Metamoran): host + partner (eyni rarity, Lv minLevel+) ExtrasConfig.Fusion.duration saniyə birləşir
+local function fusionNames(data, f)
+	local h, p = data.Inventory[f.host], data.Inventory[f.part]
+	local hn = h and Config.FighterById[h.id] and Config.FighterById[h.id].name or "?"
+	local pn = p and Config.FighterById[p.id] and Config.FighterById[p.id].name or "?"
+	return hn, pn
+end
+
+local function clearFusionItems(data)
+	local f = data.Fusion
+	if not f then return end
+	for _, uid in ipairs({ f.host, f.part }) do
+		local it = uid and data.Inventory[uid]
+		if it then it.fuseUntil, it.fuseRole = nil, nil end
+	end
+end
+
+-- Piccolo (Kami's Lookout, KamiLookout.server.lua) yaxınlığındadırmı
+local function nearPiccolo(player: Player): boolean
+	local L = workspace:FindFirstChild("KamiLookout")
+	local spot = L and L:FindFirstChild("PiccoloSpot")
+	local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+	return spot ~= nil and root ~= nil and (root.Position - spot.Position).Magnitude <= ExtrasConfig.Fusion.piccoloRange
+end
+
+function Actions.FusionLearn(player, data)
+	local FC = ExtrasConfig.Fusion
+	if data.FusionLearned then return { ok = true, learned = true } end
+	if not nearPiccolo(player) then return { ok = false, msg = "Find Piccolo at Kami's Lookout to learn the Fusion Dance" } end
+	if data.Coins < FC.learnCost then
+		return { ok = false, msg = "Piccolo wants " .. Config.FormatNumber(FC.learnCost) .. " " .. Config.CurrencyName .. " worth of training first" }
+	end
+	data.Coins -= FC.learnCost
+	data.FusionLearned = true
+	pcall(function()
+		remote("RemoteEvent", "StoryDialog"):FireClient(player, "Piccolo", {
+			"Hmph. So you want to learn the Fusion Dance.",
+			"Two fighters of the SAME power. Mirror every move perfectly - one mistake and it fails.",
+			"The fusion lasts 30 minutes. After that their bodies need rest. Now go - FU-SION-HA!",
+		})
+	end)
+	return { ok = true, learned = true }
+end
+
+function Actions.FusionDance(player, data, hostUid, partUid)
+	local FC = ExtrasConfig.Fusion
+	hostUid, partUid = tostring(hostUid), tostring(partUid)
+	if not data.FusionLearned then return { ok = false, msg = "Learn the Fusion Dance from Piccolo first" } end
+	if not nearPiccolo(player) then return { ok = false, msg = "The Fusion Dance is performed at Kami's Lookout, next to Piccolo" } end
+	local now = os.time()
+	local f = data.Fusion
+	if f and f.untilT and now < f.untilT then return { ok = false, msg = "A fusion is already active!" } end
+	if f and f.cdUntil and now < f.cdUntil then
+		return { ok = false, msg = ("Your fighters are worn out from the last fusion - ready in %d min"):format(math.ceil((f.cdUntil - now) / 60)) }
+	end
+	if hostUid == partUid then return { ok = false, msg = "Pick two different fighters" } end
+	local h, p = data.Inventory[hostUid], data.Inventory[partUid]
+	if not h or not p then return { ok = false, msg = "Fighter not found" } end
+	local fh, fp = Config.FighterById[h.id], Config.FighterById[p.id]
+	if not fh or not fp then return { ok = false, msg = "Fighter not found" } end
+	if fh.rarity ~= fp.rarity then return { ok = false, msg = "Fusion needs two fighters of the same rarity (same power level)!" } end
+	if (h.level or 1) < FC.minLevel or (p.level or 1) < FC.minLevel then
+		return { ok = false, msg = "Both fighters must be Lv " .. FC.minLevel .. "+ to learn the Fusion Dance" }
+	end
+	clearFusionItems(data)
+	local untilT = now + FC.duration
+	h.fuseUntil, h.fuseRole = untilT, "host"
+	p.fuseUntil, p.fuseRole = untilT, "part"
+	data.Fusion = { host = hostUid, part = partUid, untilT = untilT, cdUntil = untilT + FC.cooldown }
+	for _, uid in ipairs({ hostUid, partUid }) do
+		local slot = slotOfUid(data, uid)
+		if slot then refreshSlot(player, slot) end
+	end
+	local hn, pn = fusionNames(data, data.Fusion)
+	notify(player, ("🕺 FU-SION-HA!! %s + %s fused for %d min: x%g Power!"):format(hn, pn, FC.duration // 60, FC.powerMult), "success")
+	return { ok = true, untilT = untilT }
+end
+
+-- Saiyan Zenkai (ExtrasConfig.SaiyanZenkai): Broly / Goku Black döyüşündə ölən oyunçunun squad-ındakı Saiyanlar güclənir
+local saiyanLast: { [Player]: number } = {}
+function saiyanZenkai(player: Player)
+	local data = sessions[player]
+	if not data then return end
+	if player:GetAttribute("LegendaryState") ~= "Fight" and player:GetAttribute("BlackGokuState") ~= "Fight" then return end
+	local SZ = ExtrasConfig.SaiyanZenkai
+	if os.clock() - (saiyanLast[player] or -1e9) < SZ.cooldown then return end
+	local list = {}
+	for _, uid in pairs(data.Placed) do
+		local item = data.Inventory[uid]
+		if item then table.insert(list, { uid = uid, item = item, p = TowerConfig.ItemPower(item) }) end
+	end
+	table.sort(list, function(a, b) return a.p > b.p end)
+	local names = {}
+	for i = 1, math.min(SZ.squad, #list) do
+		local uid, item = list[i].uid, list[i].item
+		if SZ.ids[item.id] and (item.zk or 0) < ZenkaiConfig.FighterMax then
+			item.zk = item.zk or 0
+			item.zxp = (item.zxp or 0) + math.floor(ZenkaiConfig.XPNeed(item.zk) * SZ.xpFrac)
+			while item.zk < ZenkaiConfig.FighterMax and item.zxp >= ZenkaiConfig.XPNeed(item.zk) do
+				item.zxp -= ZenkaiConfig.XPNeed(item.zk)
+				item.zk += 1
+				if item.zk % ZenkaiConfig.FighterPointEvery == 0 then
+					data.Zenkai.Points += 1
+					data.Zenkai.Earned += 1
+				end
+			end
+			if item.zk >= ZenkaiConfig.FighterMax then item.zxp = 0 end
+			local f = Config.FighterById[item.id]
+			table.insert(names, f and f.name or "?")
+			local slot = slotOfUid(data, uid)
+			if slot then refreshSlot(player, slot) end
+		end
+	end
+	if #names > 0 then
+		saiyanLast[player] = os.clock()
+		notify(player, "💥 SAIYAN ZENKAI! " .. table.concat(names, ", ") .. " came back from defeat stronger (+Zenkai XP)!", "success")
+	end
+end
+Players.PlayerRemoving:Connect(function(p) saiyanLast[p] = nil end)
+
+-- fusion vaxtı bitəndə ayrılırlar (gəlir dövründən hər saniyə)
+local function fusionTick(player: Player, data)
+	local f = data.Fusion
+	if not f or not f.untilT or os.time() < f.untilT then return end
+	local hn, pn = fusionNames(data, f)
+	clearFusionItems(data)
+	for _, uid in ipairs({ f.host, f.part }) do
+		local slot = uid and slotOfUid(data, uid)
+		if slot then refreshSlot(player, slot) end
+	end
+	data.Fusion = { cdUntil = f.cdUntil }
+	notify(player, "🕺 The fusion wore off - " .. hn .. " and " .. pn .. " split apart.", "info")
+end
+
+-- Gravity Room (Capsule Corp): növbəti gravitasiya səviyyəsini al
+function Actions.GravityUpgrade(player, data)
+	local G = ExtrasConfig.Gravity.Levels
+	local nextLv = (data.GravityLevel or 1) + 1
+	local lv = G[nextLv]
+	if not lv then return { ok = false, msg = "Your Gravity Room is at maximum (500x)!" } end
+	if data.Coins < lv.price then return { ok = false, msg = "Bulma wants " .. Config.FormatNumber(lv.price) .. " " .. Config.CurrencyName .. " for " .. lv.name } end
+	data.Coins -= lv.price
+	data.GravityLevel = nextLv
+	notify(player, "🏋️ Gravity Room upgraded to " .. lv.name .. "! Training gives x" .. lv.mult .. " Ki" .. (lv.extra > 0 and (" for +" .. math.floor(lv.extra / 60) .. " min longer") or ""), "success")
+	return { ok = true, level = nextLv }
+end
+
+-- Gravity Dome boost-u (EventsServer TrainBoostMult/TrainBoostUntil verir) Gravity Room səviyyəsinə görə əvəz olunur.
+-- GravBoostFor = artıq düzəldilmiş boost-un bitmə vaxtı (təkrar uzadılmasın)
+local function gravityTick(player: Player, data)
+	local untilT = tonumber(player:GetAttribute("TrainBoostUntil")) or 0
+	if untilT <= os.time() or player:GetAttribute("GravBoostFor") == untilT then return end
+	local lv = ExtrasConfig.Gravity.Levels[data.GravityLevel or 1]
+	if not lv then return end
+	local newUntil = untilT + lv.extra
+	player:SetAttribute("GravBoostFor", newUntil)
+	player:SetAttribute("TrainBoostUntil", newUntil)
+	player:SetAttribute("TrainBoostMult", lv.mult)
+	if (data.GravityLevel or 1) > 1 then
+		notify(player, "🏋️ " .. lv.name .. " training: x" .. lv.mult .. " Ki for " .. math.floor((newUntil - os.time()) / 60) .. " minutes!", "success")
+		-- ağır gravitasiya Training Yard-dakı fighterləri də gücləndirir (Zenkai XP)
+		local ticks = ((data.GravityLevel or 1) - 1) * (ExtrasConfig.Gravity.ZenkaiTicksPerLevel or 0)
+		if ticks > 0 and next(data.Training or {}) ~= nil and trainingTick(player, data, ticks) then
+			notify(player, "🏋️ Your Training Yard fighters trained under " .. lv.name .. " too: +" .. ticks .. " min of Zenkai XP!", "success")
+		end
+	end
+end
+
+-- Plot atributu "TrainingData" (JSON): hamı plotdakı məşq edən fighterləri + Zenkai barını görsün (TrainingUI)
+local function publishTraining(player: Player, data)
+	local plot = plotOf[player]
+	if not plot then return end
+	local list = {}
+	for i = 1, TrainingConfig.Slots do
+		local uid = type(data.Training) == "table" and data.Training[tostring(i)]
+		local item = uid and data.Inventory[uid]
+		if item then
+			list[i] = { id = item.id, level = item.level, variant = item.variant, rank = item.rank, zk = item.zk or 0,
+				zxp = math.floor(item.zxp or 0), weapon = item.weapon, trait = item.trait }
+		else
+			list[i] = false
+		end
+	end
+	local json = HttpService:JSONEncode(list)
+	if plot:GetAttribute("TrainingData") ~= json then plot:SetAttribute("TrainingData", json) end
+end
+
+-- index = 1..Slots, uid = fighter (nil/"" = slotu boşalt). Eyni fighter başqa slotdadırsa, ora köçür.
+function Actions.TrainSet(player, data, index, uid)
+	index = math.floor(tonumber(index) or 0)
+	if index < 1 or index > TrainingConfig.Slots then return { ok = false, msg = "Bad slot" } end
+	if type(data.Training) ~= "table" then data.Training = {} end
+	local key = tostring(index)
+	if uid == nil or uid == "" then
+		data.Training[key] = nil
+		return { ok = true }
+	end
+	uid = tostring(uid)
+	if not data.Inventory[uid] then return { ok = false, msg = "Fighter not found" } end
+	for k, u in pairs(data.Training) do
+		if u == uid then data.Training[k] = nil end
+	end
+	data.Training[key] = uid
+	return { ok = true }
+end
+
+-- Senzu Bean ----------------------------------------------------------------
+-- Bütün KO fighterləri sağaldır. Bean yoxdursa Korin-dən Ki ilə alınır (TowerConfig.SenzuCost).
+function Actions.SenzuUse(player, data)
+	local downed = data.Tower.Downed or {}
+	local now = os.time()
+	local n = 0
+	for uid, t in pairs(downed) do
+		if t > now and data.Inventory[uid] then n += 1 end
+	end
+	if n == 0 then return { ok = false, msg = "No knocked-out fighters - save your Senzu Beans!" } end
+	local bought = false
+	if (data.Senzu or 0) > 0 then
+		data.Senzu -= 1
+	else
+		local cost = TowerConfig.SenzuCost(incomePerSecond(player, data))
+		if data.Coins < cost then
+			return { ok = false, msg = "No Senzu Beans - Korin sells one for " .. Config.FormatNumber(cost) .. " " .. Config.CurrencyName }
+		end
+		data.Coins -= cost
+		bought = true
+	end
+	data.Tower.Downed = {}
+	towerLossUntil[player] = nil -- tam sağalan komanda dərhal yenidən döyüşə bilər
+	local msg = "🫘 Senzu Bean! " .. n .. " fighter" .. (n > 1 and "s" or "") .. " fully healed" .. (bought and " (bought from Korin)" or "")
+	notify(player, msg, "success")
+	return { ok = true, msg = msg, healed = n, senzu = data.Senzu }
+end
+
+-- Shenron ---------------------------------------------------------------------
+local ShenronEvent: RemoteEvent = remote("RemoteEvent", "ShenronSummon") -- client effekti (ShenronUI)
+
+function Actions.ShenronWish(player, data, wishId)
+	local w = ShenronConfig.ById[tostring(wishId)]
+	if not w then return { ok = false, msg = "Unknown wish" } end
+	local now = os.time()
+	local readyAt = (data.ShenronAt or 0) + ShenronConfig.Cooldown
+	if now < readyAt then
+		return { ok = false, msg = "Shenron is resting - wait " .. formatTime(readyAt - now) }
+	end
+	if (data.DragonBalls or 0) < ShenronConfig.BallCost then
+		return { ok = false, msg = "You need " .. ShenronConfig.BallCost .. " Dragon Balls to summon Shenron" }
+	end
+	local granted
+	if w.id == "Riches" then
+		local ki = math.max(w.minKi, math.floor(incomePerSecond(player, data) * w.incomeSeconds))
+		data.Coins += ki
+		data.TotalEarned += ki
+		granted = "+" .. Config.FormatNumber(ki) .. " " .. Config.CurrencyName
+	elseif w.id == "Capsule" then
+		local best
+		for _, c in ipairs(Config.Capsules) do
+			if data.TotalEarned >= c.unlockEarned and (not best or c.price > best.price) then best = c end
+		end
+		if not best then return { ok = false, msg = "No capsule unlocked yet" } end
+		local uid = tostring(data.NextUid)
+		data.NextUid += 1
+		data.Capsules[uid] = best.id
+		granted = best.name .. " (inventory, E)"
+	elseif w.id == "Potential" then
+		data.Traits.Shards += w.shards
+		granted = "+" .. w.shards .. " Trait Shards"
+	elseif w.id == "Revive" then
+		data.Tower.Downed = {}
+		towerLossUntil[player] = nil
+		data.Senzu = math.min(TowerConfig.Senzu.max, (data.Senzu or 0) + w.senzu)
+		granted = "all fighters healed, +" .. w.senzu .. " Senzu Beans"
+	end
+	data.DragonBalls -= ShenronConfig.BallCost
+	data.ShenronAt = now
+	ShenronEvent:FireClient(player, w.id)
+	notify(player, "🐉 Your wish has been granted: " .. granted, "success")
+	for _, other in ipairs(Players:GetPlayers()) do
+		if other ~= player then
+			notify(other, "🐉 " .. player.DisplayName .. " summoned Shenron and wished for " .. w.name .. "!", "info")
+		end
+	end
+	return { ok = true, wish = w.id, msg = granted }
+end
+
+-- King Kai Evolution -------------------------------------------------------------
+-- Fighter (uid) eyni nüsxə qalır, id üst formaya keçir: level / variant / rank / Zenkai / trait / silah saxlanılır.
+-- Füzyonda partnyor fighterin bir nüsxəsi xərclənir (əvvəl pad-da olmayan, ən zəif). Onun silahı sahibində qalır.
+local EvolveEvent: RemoteEvent = remote("RemoteEvent", "EvolutionDone") -- client effekti (EvolutionUI)
+
+local function evoPartnerUid(data, partnerId: string, exceptUid: string): string?
+	local best, bestKey
+	for u, it in pairs(data.Inventory) do
+		if u ~= exceptUid and it.id == partnerId then
+			local busy = slotOfUid(data, u) ~= nil
+			for _, tu in pairs(data.Training or {}) do
+				if tu == u then busy = true end
+			end
+			local key = (busy and 1e15 or 0) + TowerConfig.ItemPower(it)
+			if not bestKey or key < bestKey then best, bestKey = u, key end
+		end
+	end
+	return best
+end
+
+function Actions.Evolve(player, data, uid, evoId)
+	uid = tostring(uid)
+	local item = data.Inventory[uid]
+	if not item then return { ok = false, msg = "Fighter not found" } end
+	local evo = EvolutionConfig.ById[tostring(evoId)]
+	if not evo or evo.from ~= item.id then return { ok = false, msg = "This fighter can't take that form" } end
+	local toDef = Config.FighterById[evo.to]
+	local fromDef = Config.FighterById[evo.from]
+	if not toDef or not fromDef then return { ok = false, msg = "Unknown form" } end
+	local cost = EvolutionConfig.CostOf(evo, toDef.rarity)
+	if (item.level or 1) < cost.level then
+		return { ok = false, msg = "King Kai: \"Train harder!\" Reach Lv " .. cost.level .. " first" }
+	end
+	if (item.zk or 0) < cost.zk then
+		return { ok = false, msg = "Needs Zenkai " .. cost.zk .. " (Tower / Training Yard)" }
+	end
+	if (item.htcY or 0) < cost.years then
+		return { ok = false, msg = ("Needs %d years of Time Chamber training (%d/%d)"):format(cost.years, item.htcY or 0, cost.years) }
+	end
+	local inv = data.EvoItems or {}
+	for id, n in pairs(cost.items) do
+		if (inv[id] or 0) < n then
+			local it = EvolutionConfig.ItemById[id]
+			return { ok = false, msg = ("Missing %s (%d/%d) - %s"):format(it.name, inv[id] or 0, n, it.source) }
+		end
+	end
+	if (data.DragonBalls or 0) < cost.balls then return { ok = false, msg = "Needs " .. cost.balls .. " Dragon Balls" } end
+	if data.Traits.Shards < cost.shards then return { ok = false, msg = "Needs " .. cost.shards .. " Trait Shards" } end
+	if data.Coins < cost.ki then
+		return { ok = false, msg = "Needs " .. Config.FormatNumber(cost.ki) .. " " .. Config.CurrencyName }
+	end
+	local partnerUid
+	if cost.partner then
+		partnerUid = evoPartnerUid(data, cost.partner, uid)
+		if not partnerUid then
+			local p = Config.FighterById[cost.partner]
+			return { ok = false, msg = "Fusion partner needed: " .. (p and p.name or cost.partner) }
+		end
+	end
+
+	-- xərc
+	data.Coins -= cost.ki
+	data.DragonBalls -= cost.balls
+	data.Traits.Shards -= cost.shards
+	if cost.years > 0 then
+		item.htcY = (item.htcY or 0) - cost.years
+		if item.htcY <= 0 then item.htcY = nil end
+	end
+	for id, n in pairs(cost.items) do
+		inv[id] -= n
+		if inv[id] <= 0 then inv[id] = nil end
+	end
+	if partnerUid then
+		local s = slotOfUid(data, partnerUid)
+		data.Inventory[partnerUid] = nil
+		if s then
+			data.Placed[s] = nil
+			refreshSlot(player, s)
+		end
+		for k, tu in pairs(data.Training or {}) do
+			if tu == partnerUid then data.Training[k] = nil end
+		end
+		if data.Tower.Downed then data.Tower.Downed[partnerUid] = nil end
+	end
+
+	-- forma dəyişir: Power yeni formadan × PowerBonus, gəlir köhnə formadan × KiGrowth (Config.ItemBaseIncome)
+	item.kiId = item.kiId or evo.from
+	item.kiMult = (tonumber(item.kiMult) or 1) * EvolutionConfig.KiGrowth
+	item.evoP = (tonumber(item.evoP) or 1) * EvolutionConfig.PowerBonus
+	item.id = evo.to
+	item.evo = (tonumber(item.evo) or 0) + 1
+	local isNew = markDiscovered(data, evo.to, item.variant)
+	local slot = slotOfUid(data, uid)
+	if slot then refreshSlot(player, slot) end
+	publishTraining(player, data)
+	syncTools(player)
+	EvolveEvent:FireClient(player, { uid = uid, from = evo.from, to = evo.to, evo = evo.id, variant = item.variant,
+		level = item.level, rank = item.rank, zk = item.zk, weapon = item.weapon, trait = item.trait,
+		partner = cost.partner, isNew = isNew == true })
+	task.delay(10.5, function() -- kinematika bitəndən sonra (EvolutionCutscene ~10.6s)
+		if player.Parent then
+			notify(player, "⚡ " .. fromDef.name .. " evolved into " .. toDef.name .. "!" .. (isNew and "  (NEW in Index)" or ""), "success")
+		end
+	end)
+	if Config.RarityById[toDef.rarity].order >= Config.RarityById.Divine.order then
+		for _, other in ipairs(Players:GetPlayers()) do
+			if other ~= player then
+				notify(other, "⚡ " .. player.DisplayName .. " evolved " .. fromDef.name .. " into " .. toDef.name .. " (" .. toDef.rarity .. ")!", "info")
+			end
+		end
+	end
+	return { ok = true, uid = uid, to = evo.to, consumed = partnerUid }
+end
+
+RequestFn.OnServerInvoke = function(player, action, ...)
+	local data = sessions[player]
+	if not data then return { ok = false, msg = "Still loading..." } end
+	if type(action) ~= "string" or not Actions[action] then return { ok = false, msg = "Unknown action" } end
+	local now = os.clock()
+	local perAction = lastRequest[player]
+	if not perAction then
+		perAction = {}
+		lastRequest[player] = perAction
+	end
+	if perAction[action] and now - perAction[action] < 0.15 then
+		return { ok = false, msg = "Slow down!" }
+	end
+	perAction[action] = now
+	local ok, result = pcall(Actions[action], player, data, ...)
+	if not ok then
+		warn("[KFF] Action error", action, result)
+		return { ok = false, msg = "Something went wrong" }
+	end
+	pushData(player)
+	return result
+end
+
+-- Game passes ---------------------------------------------------------------
+-- Saga titulu (TowerConfig.Sagas): ən yüksək keçilmiş saganın adı başın üstündə (VIP-dən yuxarıda)
+function sagaTitle(player: Player, data)
+	local char = player.Character
+	local head = char and (char:FindFirstChild("Head") or char:WaitForChild("Head", 5))
+	if not head then return end
+	local best
+	for floorStr in pairs(data.Sagas or {}) do
+		local f = tonumber(floorStr)
+		if f and TowerConfig.Sagas[f] and (not best or f > best) then best = f end
+	end
+	local old = head:FindFirstChild("SagaTitle")
+	if old then old:Destroy() end
+	if not best then return end
+	local s = TowerConfig.Sagas[best]
+	player:SetAttribute("SagaTitle", s.title)
+	local bb = Instance.new("BillboardGui")
+	bb.Name = "SagaTitle"
+	bb.Size = UDim2.fromOffset(200, 26)
+	bb.StudsOffset = Vector3.new(0, 3.6, 0)
+	bb.MaxDistance = 90
+	bb.Parent = head
+	local t = Instance.new("TextLabel")
+	t.Size = UDim2.fromScale(1, 1)
+	t.BackgroundTransparency = 1
+	t.Font = Enum.Font.FredokaOne
+	t.TextScaled = true
+	t.Text = "🏆 " .. s.title
+	t.TextColor3 = s.color
+	t.TextStrokeTransparency = 0
+	t.Parent = bb
+end
+
+local function addVipTitle(player: Player)
+	local char = player.Character
+	if not char or not (passesOf[player] and passesOf[player].VIP) then return end
+	local head = char:FindFirstChild("Head") or char:WaitForChild("Head", 5)
+	if not head or head:FindFirstChild("VipTitle") then return end
+	local bb = Instance.new("BillboardGui")
+	bb.Name = "VipTitle"
+	bb.Size = UDim2.fromOffset(120, 34)
+	bb.StudsOffset = Vector3.new(0, 2.6, 0)
+	bb.MaxDistance = 80
+	bb.Parent = head
+	local t = Instance.new("TextLabel")
+	t.Size = UDim2.fromScale(1, 1)
+	t.BackgroundTransparency = 1
+	t.Font = Enum.Font.FredokaOne
+	t.TextScaled = true
+	t.Text = "[VIP]"
+	t.TextColor3 = Color3.fromRGB(255, 200, 50)
+	t.TextStrokeTransparency = 0
+	t.Parent = bb
+end
+
+local function grantPass(player: Player, key: string, announce: boolean)
+	local owned = passesOf[player]
+	if not owned or owned[key] then return end
+	owned[key] = true
+	if key == "VIP" then addVipTitle(player) end
+	if announce then
+		notify(player, "Thanks for buying " .. Config.GamePassByKey[key].name .. "!", "success")
+	end
+	pushData(player)
+end
+
+local function loadPasses(player: Player)
+	for _, gp in ipairs(Config.GamePasses) do
+		if gp.id and gp.id > 0 then
+			task.spawn(function()
+				local ok, has = pcall(function()
+					return MarketplaceService:UserOwnsGamePassAsync(player.UserId, gp.id)
+				end)
+				if ok and has then grantPass(player, gp.key, false) end
+			end)
+		end
+	end
+end
+
+MarketplaceService.PromptGamePassPurchaseFinished:Connect(function(player, passId, purchased)
+	if not purchased then return end
+	for _, gp in ipairs(Config.GamePasses) do
+		if gp.id == passId then
+			grantPass(player, gp.key, true)
+		end
+	end
+end)
+
+-- Studio-only testing: set a player attribute like TestPass_DoubleKi = true
+-- (in the Server view during a playtest) to try a pass without buying it.
+local function hookStudioTesting(player: Player)
+	if not RunService:IsStudio() then return end
+	player.AttributeChanged:Connect(function(attr)
+		local key = string.match(attr, "^TestPass_(.+)$")
+		if key and Config.GamePassByKey[key] and player:GetAttribute(attr) == true then
+			grantPass(player, key, true)
+		end
+	end)
+end
+
+-- Player lifecycle ----------------------------------------------------------
+local STARTER_CAPSULE = "Meadow" -- hər girişdə verilən pulsuz kapsul (GameConfig.Capsules id)
+local function onPlayerAdded(player: Player)
+	local ls = Instance.new("Folder")
+	ls.Name = "leaderstats"
+	local ki = Instance.new("IntValue"); ki.Name = "Ki"; ki.Parent = ls
+	local kps = Instance.new("IntValue"); kps.Name = "Ki/s"; kps.Parent = ls
+	ls.Parent = player
+
+	local data = loadData(player)
+	if not player.Parent then return end
+	sessions[player] = data
+	player:SetAttribute("Aura", data.Auras.Equipped)
+	passesOf[player] = {}
+	hookStudioTesting(player)
+	loadPasses(player)
+
+	-- Offline earning: oflayn olduğun müddət (max Config.OfflineMaxSeconds) × son gəlir × Config.OfflineRate.
+	-- Avtomatik verilmir: data.OfflinePending-də saxlanır, OfflineEarningsUI.client.lua pəncərəsində "Take" (Actions.OfflineClaim).
+	local away = math.min(os.time() - (tonumber(data.LastLeave) or os.time()), Config.OfflineMaxSeconds)
+	local gain = math.floor(math.max(0, away) * (tonumber(data.LastIncome) or 0) * Config.OfflineRate)
+	data.LastLeave = nil
+	if gain > 0 then
+		local prev = type(data.OfflinePending) == "table" and data.OfflinePending or { ki = 0, secs = 0 }
+		-- alınmamış köhnə məbləğ qalır, amma ümumi müddət 6 saatı keçmir
+		data.OfflinePending = {
+			ki = (tonumber(prev.ki) or 0) + gain,
+			secs = math.min(Config.OfflineMaxSeconds, (tonumber(prev.secs) or 0) + math.max(0, away)),
+		}
+	end
+	if type(data.OfflinePending) == "table" and (tonumber(data.OfflinePending.ki) or 0) > 0 then
+		player:SetAttribute("OfflineKi", data.OfflinePending.ki)
+		player:SetAttribute("OfflineSecs", data.OfflinePending.secs)
+	end
+
+	local plot = assignPlot(player)
+	if plot then
+		plotOf[player] = plot
+		refreshAllSlots(player)
+	else
+		notify(player, "Server is full of farms!", "error")
+	end
+
+	player.CharacterAdded:Connect(function(char)
+		-- Saiyan Zenkai: boss döyüşündə ölüm -> Saiyan fighterlərə Zenkai XP
+		local hum = char:WaitForChild("Humanoid", 10)
+		if hum then
+			hum.Died:Connect(function()
+				pcall(saiyanZenkai, player)
+			end)
+		end
+		task.wait(0.2)
+		teleportToPlot(player)
+		addVipTitle(player)
+		if sessions[player] then pcall(sagaTitle, player, sessions[player]) end
+		pcall(syncTools, player) -- respawn-da Backpack təmizlənir
+	end)
+	if player.Character then task.spawn(teleportToPlot, player) end
+
+	-- Yeni oyunçu: Meadow kapsulundan random fighter dərhal ilk boş slota qoyulur (bir dəfə).
+	-- StarterTutorial.client.lua player attribute "StarterFighter" (= slot) ilə onu göstərir.
+	local starter = Config.CapsuleById[STARTER_CAPSULE] and STARTER_CAPSULE or (Config.Capsules[1] and Config.Capsules[1].id)
+	local gotFighter
+	if not data.StarterGiven and plot then -- plot yoxdursa (server dolu) növbəti girişdə verilir
+		data.StarterGiven = true
+		local isNewPlayer = countKeys(data.Inventory) == 0 and countKeys(data.Capsules) == 0 and countKeys(data.Eggs) == 0
+		local f = (plot and starter and isNewPlayer) and rollFighter(Config.CapsuleById[starter]) or nil
+		if f then
+			local uid = tostring(data.NextUid)
+			data.NextUid += 1
+			data.Inventory[uid] = { id = f.id, level = 1, variant = "Normal", rank = "E" }
+			markDiscovered(data, f.id, "Normal")
+			local slot
+			for i = 1, unlockedOf(data) do
+				local s = tostring(i)
+				if not data.Placed[s] and not data.Eggs[s] then slot = s break end
+			end
+			if slot then
+				data.Placed[slot] = uid
+				refreshSlot(player, slot)
+				player:SetAttribute("StarterFighter", slot)
+			end
+			gotFighter = f.name or f.id
+		end
+	end
+
+	pushData(player)
+	if gotFighter then
+		notify(player, "Welcome to " .. Config.GameName .. "! Your first fighter: " .. gotFighter .. "!", "success")
+	else
+		notify(player, "Welcome back to " .. Config.GameName .. "!", "success")
+	end
+end
+
+local function onPlayerRemoving(player: Player)
+	-- offline earning üçün: çıxanda gəlir və vaxt yadda saxlanır
+	local sd = sessions[player]
+	if sd then
+		-- müvəqqəti boostlar (Blessing, Gravity, Broly's Wrath) offline gəlirə keçmir
+		sd.LastIncome = math.floor(incomePerSecond(player, sd) / (eventIncomeMult(player) * wrathMult(player)))
+		sd.LastLeave = os.time()
+	end
+	saveData(player)
+	local plot = plotOf[player]
+	if plot then clearPlot(plot) end
+	sessions[player] = nil
+	plotOf[player] = nil
+	lastRequest[player] = nil
+	towerLast[player] = nil
+	weaponLast[player] = nil
+	trainClock[player] = nil
+	chamberClock[player] = nil
+	passesOf[player] = nil
+	noSave[player] = nil
+end
+
+Players.PlayerAdded:Connect(onPlayerAdded)
+Players.PlayerRemoving:Connect(onPlayerRemoving)
+for _, p in ipairs(Players:GetPlayers()) do task.spawn(onPlayerAdded, p) end
+
+game:BindToClose(function()
+	if RunService:IsStudio() and not store then return end
+	for _, p in ipairs(Players:GetPlayers()) do
+		task.spawn(saveData, p)
+	end
+	task.wait(2)
+end)
+
+-- Pad-lardakı Ki avtomatik götürülür (hər saniyə, gəlir döngüsündə)
+local function autoCollectKi(player: Player, data)
+	if not data.PadKi then return end
+	local total = 0
+	for slot, v in pairs(data.PadKi) do
+		local amt = math.floor(v)
+		if amt > 0 then
+			data.PadKi[slot] -= amt
+			total += amt
+		end
+	end
+	if total > 0 then
+		data.Coins += total
+		data.TotalEarned += total
+	end
+end
+
+-- Ki-ni hər fighter-in pad-ına bölüşdürür (gəlir payına görə)
+local function distributeKi(player: Player, data, inc: number)
+	data.PadKi = data.PadKi or {}
+	local sum = 0
+	local list = {}
+	for slot, uid in pairs(data.Placed) do
+		local item = data.Inventory[uid]
+		if item then
+			local v = itemIncome(item)
+			sum += v
+			table.insert(list, { slot = slot, v = v })
+		end
+	end
+	if sum <= 0 then return end
+	for _, e in ipairs(list) do
+		data.PadKi[e.slot] = (data.PadKi[e.slot] or 0) + inc * e.v / sum
+	end
+end
+
+-- Income + egg loop ---------------------------------------------------------
+task.spawn(function()
+	while true do
+		task.wait(1)
+		for player, data in pairs(sessions) do
+			local inc = incomePerSecond(player, data)
+			if inc > 0 then
+				distributeKi(player, data, inc)
+				autoCollectKi(player, data)
+				pcall(updateFighterKiLabels, player, data)
+				-- Aura roll qiyməti üçün ən yüksək gəlir (auranın öz Ki bonusu çıxılır)
+				local base = inc / AuraConfig.Stat(data.Auras.Equipped, "ki")
+				if base > data.Auras.PeakIncome then data.Auras.PeakIncome = base end
+			end
+			tickEggs(player, data)
+			-- Training Yard: hər Interval saniyədə bir dəfə
+			trainClock[player] = (trainClock[player] or 0) + 1
+			if trainClock[player] >= TrainingConfig.Interval then
+				trainClock[player] = 0
+				pcall(trainingTick, player, data, 1)
+			end
+			-- Time Chamber: içəridə olduqca hər YearSeconds = 1 il (attr ChamberYear = növbəti ilə qədər irəliləyiş 0..1)
+			if player:GetAttribute("InTimeChamber") then
+				chamberClock[player] = (chamberClock[player] or 0) + 1
+				if chamberClock[player] >= TimeChamberConfig.YearSeconds then
+					chamberClock[player] = 0
+					pcall(chamberTick, player, data, 1)
+				end
+				player:SetAttribute("ChamberYear", chamberClock[player] / TimeChamberConfig.YearSeconds)
+			end
+			pcall(kaiokenTick, player, data)
+			pcall(gravityTick, player, data)
+			pcall(fusionTick, player, data)
+			pushData(player)
+			pcall(publishTraining, player, data)
+		end
+	end
+end)
+
+-- Training Yard prompt (xəritədəki TrainingDojo.Yard) -> TrainingUI.client.lua pəncərəni açır
+task.spawn(function()
+	local dojo
+	for _ = 1, 30 do
+		dojo = workspace:FindFirstChild("TrainingDojo", true)
+		if dojo then break end
+		task.wait(2)
+	end
+	local yard = dojo and dojo:FindFirstChild("Yard")
+	if not (yard and yard:IsA("BasePart")) then
+		warn("[KFF] TrainingDojo.Yard tapılmadı, Training Yard prompt-u yoxdur")
+		return
+	end
+	local old = yard:FindFirstChild("OpenTraining")
+	if old then old:Destroy() end
+	local pp = Instance.new("ProximityPrompt")
+	pp.Name = "OpenTraining"
+	pp.ActionText = "Train Fighters"
+	pp.ObjectText = "Training Yard"
+	pp.HoldDuration = 0
+	pp.MaxActivationDistance = 24 -- Yard 44 stud endədir: kənar dummy-lərdən də görünsün
+	-- dojo piştaxtasındakı "OpenFighters" (E) prompt-u bunu gizlədirdi: ayrıca düymə + həmişə görünür
+	pp.Exclusivity = Enum.ProximityPromptExclusivity.AlwaysShow
+	pp.KeyboardKeyCode = Enum.KeyCode.F
+	pp.GamepadKeyCode = Enum.KeyCode.ButtonY
+	pp.RequiresLineOfSight = false
+	pp.Parent = yard
+end)
+
+-- Hər plot-un öz Training Yard-ı (PlotTraining: "TRAINING" lövhəsi + Mat/Dummy): ortada görünməz anchor + prompt
+task.spawn(function()
+	local plots = workspace:WaitForChild("Plots", 60)
+	if not plots then return end
+	for _, plot in ipairs(plots:GetChildren()) do
+		local old = plot:FindFirstChild("_TrainingAnchor")
+		if old then old:Destroy() end
+		local yard = PlotTraining.Find(plot)
+		if not yard then
+			warn("[KFF] " .. plot.Name .. ": Training Yard tapılmadı (TRAINING lövhəsi / Mat / Dummy)")
+		else
+			local a = Instance.new("Part")
+			a.Name = "_TrainingAnchor"
+			a.Size = Vector3.new(1, 1, 1)
+			a.Transparency = 1
+			a.Anchored = true; a.CanCollide = false; a.CanQuery = false; a.CanTouch = false
+			a.CFrame = CFrame.new(yard.center + Vector3.new(0, 3, 0))
+			a.Parent = plot
+			local pp = Instance.new("ProximityPrompt")
+			pp.Name = "OpenTraining"
+			pp.ActionText = "Train Fighters"
+			pp.ObjectText = "Training Yard (Zenkai)"
+			pp.HoldDuration = 0
+			pp.MaxActivationDistance = 22
+			pp.Exclusivity = Enum.ProximityPromptExclusivity.AlwaysShow
+			pp.KeyboardKeyCode = Enum.KeyCode.F
+			pp.GamepadKeyCode = Enum.KeyCode.ButtonY
+			pp.RequiresLineOfSight = false
+			pp.Parent = a
+		end
+	end
+end)
+
+-- Autosave every 90 seconds
+task.spawn(function()
+	while true do
+		task.wait(90)
+		for player in pairs(sessions) do
+			task.spawn(saveData, player)
+		end
+	end
+end)
+
+-- Leaderboard board ---------------------------------------------------------
+-- Shows all-time top earners once the place is published (OrderedDataStore);
+-- in unpublished Studio tests it shows players in the current server.
+local orderedStore
+do
+	local ok, result = pcall(function()
+		return DataStoreService:GetOrderedDataStore("KiFighterFarm_TotalEarned_v" .. Config.DataVersion)
+	end)
+	if ok and store then orderedStore = result end
+end
+
+local nameCache: { [number]: string } = {}
+local function nameFor(userId: number): string
+	if nameCache[userId] then return nameCache[userId] end
+	local p = Players:GetPlayerByUserId(userId)
+	if p then nameCache[userId] = p.DisplayName return p.DisplayName end
+	local ok, name = pcall(function() return Players:GetNameFromUserIdAsync(userId) end)
+	name = ok and name or ("Player " .. userId)
+	nameCache[userId] = name
+	return name
+end
+
+local function renderBoard(entries)
+	local model = workspace:FindFirstChild("Leaderboard")
+	if not model then return end
+	local list = model.Board.Gui.List
+	for i = 1, 10 do
+		local row = list:FindFirstChild("Row" .. i)
+		local e = entries[i]
+		if row then
+			row.PName.Text = e and e.name or "---"
+			row.Value.Text = e and (Config.FormatNumber(e.value) .. " " .. Config.CurrencyName) or ""
+		end
+	end
+end
+
+local function updateBoard()
+	local entries = {}
+	if orderedStore then
+		-- push current players' totals, then read the global top 10
+		for player, data in pairs(sessions) do
+			pcall(function()
+				orderedStore:SetAsync("u_" .. player.UserId, math.floor(data.TotalEarned))
+			end)
+		end
+		local ok, pages = pcall(function()
+			return orderedStore:GetSortedAsync(false, 10)
+		end)
+		if ok and pages then
+			for _, item in ipairs(pages:GetCurrentPage()) do
+				local userId = tonumber(string.match(item.key, "%d+"))
+				if userId then
+					table.insert(entries, { name = nameFor(userId), value = item.value })
+				end
+			end
+			renderBoard(entries)
+			return
+		end
+	end
+	for player, data in pairs(sessions) do
+		table.insert(entries, { name = player.DisplayName, value = math.floor(data.TotalEarned) })
+	end
+	table.sort(entries, function(a, b) return a.value > b.value end)
+	renderBoard(entries)
+end
+
+task.spawn(function()
+	while true do
+		updateBoard()
+		task.wait(orderedStore and 60 or 5)
+	end
+end)
+
+-- Server API for other server scripts (EventsServer, ConveyorServer) --------
+-- Lives in ServerStorage, so clients can never call it.
+local function teamPower(data): number
+	local total = 0
+	for _, uid in pairs(data.Placed) do
+		local item = data.Inventory[uid]
+		local f = item and Config.FighterById[item.id]
+		if f then
+			local mult = 1
+			local ok, v = pcall(Config.VariantMult, item.variant)
+			if ok and type(v) == "number" then mult = v end
+			total += f.power * (1 + 0.15 * ((item.level or 1) - 1)) * mult * ZenkaiConfig.FighterPowerMult(item.zk) * WeaponConfig.PowerMult(item.weapon)
+				* TraitConfig.PowerMult(item.trait) * (tonumber(item.evoP) or 1) * ExtrasConfig.FusionPowerMult(item)
+		end
+	end
+	return math.floor(total * (1 + Config.UpgradeBonus("Damage", (data.Upgrades or {}).Damage or 0)))
+end
+
+-- Scouter easter egg: pad-dakı komandanın gücü ilk dəfə 9000-i keçəndə (bir dəfə, data.Over9000)
+task.spawn(function()
+	while true do
+		task.wait(5)
+		for player, data in pairs(sessions) do
+			-- Scouter.client.lua bu atributu oxuyur (oyunçuya baxıb T = güc səviyyəsi)
+			player:SetAttribute("PowerLevel", teamPower(data))
+			player:SetAttribute("HasScouter", ((data.Upgrades or {}).Scouter or 0) > 0) -- Upgrades > Scouter (T)
+			if not data.Over9000 and teamPower(data) > 9000 then
+				data.Over9000 = true
+				notify(player, "📡 Scouter: Your power level... IT'S OVER 9000!!!", "success")
+				for _, other in ipairs(Players:GetPlayers()) do
+					if other ~= player then
+						notify(other, "📡 " .. player.DisplayName .. "'s power level is OVER 9000!", "info")
+					end
+				end
+			end
+		end
+	end
+end)
+
+local api = Instance.new("BindableFunction")
+api.Name = "KFF_ServerApi"
+api.OnInvoke = function(method: string, player: Player, ...)
+	local data = sessions[player]
+	if method == "IsReady" then return data ~= nil end
+	if not data then return nil end
+	if method == "AddKi" then
+		local amount = math.max(0, math.floor(tonumber((...)) or 0))
+		data.Coins += amount
+		data.TotalEarned += amount
+		pushData(player)
+		return amount
+	elseif method == "QuestEvent" then
+		local event = tostring((...))
+		questEvent(data, event)
+		-- Meteor Raid: golem öldürülüb (EventsServer hər iştirakçı üçün çağırır) -> çox az ehtimalla silah
+		if event == "Raid" then
+			rollWeaponDrop(player, data, "raid", nil)
+			data.Traits.Shards += TraitConfig.Shards.raid
+		end
+		pushData(player)
+		return true
+	elseif method == "AddDragonBalls" then
+		local amount = math.max(0, math.floor(tonumber((...)) or 0))
+		data.DragonBalls = (data.DragonBalls or 0) + amount
+		pushData(player)
+		return data.DragonBalls
+	elseif method == "TakeDragonBalls" then
+		-- BlackGokuService: ritual üçün top xərclənir. Çatmırsa false + mövcud say
+		local amount = math.max(0, math.floor(tonumber((...)) or 0))
+		local have = data.DragonBalls or 0
+		if have < amount then return false, have end
+		data.DragonBalls = have - amount
+		pushData(player)
+		return true, data.DragonBalls
+	elseif method == "GetPower" then
+		return math.floor(teamPower(data) * wrathMult(player) * kaiokenMult(player))
+		elseif method == "GrantWrath" then
+			-- Boss qələbəsi: oyunçuya Broly's Wrath verir (saniyə ilə müddət)
+			local duration = math.max(0, math.floor(tonumber((...)) or 0))
+			local untilT = os.time() + duration
+			player:SetAttribute("WrathUntil", untilT)
+			return untilT
+	elseif method == "LegendaryWeaponDrop" then
+			-- Legendary Super Saiyan qələbəsi: "legendary" şansları (Mythical silahlar daxil)
+			local s = tonumber((...))
+			local id = rollWeaponDrop(player, data, "legendary", nil, nil, s and math.clamp(s, 0, 1))
+			data.Traits.Shards += TraitConfig.Shards.legendary
+			notify(player, "+" .. TraitConfig.Shards.legendary .. " Trait Shards!", "success")
+			pushData(player)
+			return id
+		elseif method == "LegendaryWeaponRoll" then
+			-- Broly sandığı: silahı yalnız roll edir (vermir), sandıq açılanda LegendaryWeaponGrant verir
+			local t = os.clock()
+			if t - (weaponLast[player] or 0) < WeaponConfig.DropGap then return nil end
+			weaponLast[player] = t
+			-- share = oyunçunun boss zərər payı (0..1): az vuran nadir silah çətin çıxarır, Mythical üçün minimum pay lazımdır
+			local share = tonumber((...))
+			if share then share = math.clamp(share, 0, 1) end
+			local id = WeaponConfig.RollDrop(weaponRng, "legendary", nil, share)
+			if not id and wrathMult(player) > 1 then id = WeaponConfig.RollDrop(weaponRng, "legendary", nil, share) end
+			return id
+		elseif method == "LegendaryWeaponGrant" then
+			local id = tostring((...))
+			if not WeaponConfig.ById[id] then return false end
+			grantWeapon(player, data, id, "drop")
+			pushData(player)
+			return true
+		elseif method == "WeaponDrop" then
+		-- EventsServer bossları (Meteor Raid və s.): boss cədvəli ilə roll. Qaytarır: silah id-si və ya nil
+		local s = tonumber((...)) -- ixtiyari: event boss zərər payı (0..1)
+		local id = rollWeaponDrop(player, data, "boss", nil, nil, s and math.clamp(s, 0, 1))
+		data.Traits.Shards += TraitConfig.Shards.eventBoss
+		notify(player, "+" .. TraitConfig.Shards.eventBoss .. " Trait Shards!", "success")
+		pushData(player)
+		return id
+	elseif method == "AddTraitShards" or method == "AdminGiveTraitShards" then
+		local amount = math.clamp(math.floor(tonumber((...)) or 0), 0, 100000)
+		data.Traits.Shards += amount
+		pushData(player)
+		return { ok = true, msg = "+" .. amount .. " Trait Shards (" .. data.Traits.Shards .. ")" }
+	elseif method == "AdminTraitPity" then
+		-- bütün fighterlərin trait pity-sini doldurur
+		for _, item in pairs(data.Inventory) do
+			local tp = TraitConfig.PityOf(item)
+			tp[TraitConfig.PityTier] = TraitConfig.PityEvery
+			item.tp = tp
+		end
+		pushData(player)
+		return { ok = true, msg = "Next trait reroll on every fighter is " .. TraitConfig.PityTier .. "+" }
+	elseif method == "AdminSetTrait" then
+		-- pad-dakı ən güclü fighterə (və ya pad boşdursa inventardakı ən güclüsünə) seçilmiş trait-i verir
+		local id = tostring((...))
+		local tr = TraitConfig.ById[id]
+		if not tr then return { ok = false, msg = "Unknown trait" } end
+		local bestUid, bestP
+		for _, pool in ipairs({ data.Placed, data.Inventory }) do
+			for k, v in pairs(pool) do
+				local uid = pool == data.Placed and v or k
+				local item = data.Inventory[uid]
+				local p = item and TowerConfig.ItemPower(item) or -1
+				if item and (not bestP or p > bestP) then bestUid, bestP = uid, p end
+			end
+			if bestUid then break end
+		end
+		if not bestUid then return { ok = false, msg = "No fighters" } end
+		local item = data.Inventory[bestUid]
+		item.trait = id
+		local slot = slotOfUid(data, bestUid)
+		if slot then refreshSlot(player, slot) end
+		pushData(player)
+		local def = Config.FighterById[item.id]
+		return { ok = true, msg = tr.name .. " -> " .. (def and def.name or "fighter") }
+	elseif method == "AdminOffline" then
+		-- Offline earnings testi: n saat oflayn olmuş kimi pəncərəni açır (indiki gəlirlə)
+		local hours = math.clamp(tonumber((...)) or 1, 0.01, 24)
+		local secs = math.min(math.floor(hours * 3600), Config.OfflineMaxSeconds)
+		local ki = math.floor(secs * incomePerSecond(player, data) * Config.OfflineRate)
+		data.OfflinePending = { ki = math.max(1, ki), secs = secs }
+		player:SetAttribute("OfflineSecs", secs)
+		player:SetAttribute("OfflineKi", data.OfflinePending.ki)
+		return { ok = true, msg = ("Offline %.1fh -> %s Ki pending"):format(secs / 3600, Config.FormatNumber(data.OfflinePending.ki)) }
+	elseif method == "AdminTrainingTick" then
+		-- Training Yard testi: n interval-lıq XP-ni dərhal verir
+		local n = math.clamp(math.floor(tonumber((...)) or 1), 1, 1000)
+		local any = false
+		for _ in pairs(data.Training or {}) do any = true break end
+		if not any then return { ok = false, msg = "No fighters in Training Yard" } end
+		trainingTick(player, data, n)
+		pushData(player)
+		return { ok = true, msg = "Training +" .. n .. " min (" .. n * TrainingConfig.XPPerTick .. " base XP)" }
+	elseif method == "AdminExtras" then
+		-- lore əlavələri testi: mode = "unlock" (Radar + Nimbus + bütün Kaioken), "gravity" (növbəti səviyyə pulsuz), "kaiokenReset" (cooldown sıfır)
+		local mode = tostring((...))
+		if mode == "unlock" then
+			data.Radar, data.Nimbus, data.Kaioken = true, true, #ExtrasConfig.Kaioken.Levels
+		elseif mode == "gravity" then
+			data.GravityLevel = math.min(#ExtrasConfig.Gravity.Levels, (data.GravityLevel or 1) + 1)
+		elseif mode == "kaiokenReset" then
+			player:SetAttribute("KaiokenCD", nil)
+			player:SetAttribute("KaiokenUntil", nil)
+			player:SetAttribute("TrainCooldownUntil", nil)
+		elseif mode == "sagaNext" or mode == "sagaReset" then
+			-- Budokai saga testi: növbəti keçilməmiş saganı ver (hekayə + titul) / hamısını sıfırla
+			data.Sagas = type(data.Sagas) == "table" and data.Sagas or {}
+			if mode == "sagaReset" then
+				data.Sagas = {}
+			else
+				local floors = {}
+				for f in pairs(TowerConfig.Sagas) do table.insert(floors, f) end
+				table.sort(floors)
+				local nextF
+				for _, f in ipairs(floors) do if not data.Sagas[tostring(f)] then nextF = f break end end
+				if not nextF then return { ok = false, msg = "All sagas already complete" } end
+				local saga = TowerConfig.Sagas[nextF]
+				data.Sagas[tostring(nextF)] = true
+				pcall(function() remote("RemoteEvent", "StoryDialog"):FireClient(player, saga.speaker, saga.lines) end)
+			end
+			pcall(sagaTitle, player, data)
+		elseif mode == "fusionReady" then
+			-- eyni rarity-li ən güclü 2 fighteri Fusion üçün minLevel-ə qaldırır
+			local byR = {}
+			for uid, it in pairs(data.Inventory) do
+				local f = Config.FighterById[it.id]
+				if f then byR[f.rarity] = byR[f.rarity] or {} table.insert(byR[f.rarity], uid) end
+			end
+			local done = false
+			for _, r in ipairs({ "Secret", "Divine", "Mythic", "Legendary", "Epic", "Rare", "Uncommon", "Common" }) do
+				local l = byR[r]
+				if l and #l >= 2 then
+					for i = 1, 2 do
+						local it = data.Inventory[l[i]]
+						it.level = math.max(it.level or 1, ExtrasConfig.Fusion.minLevel)
+					end
+					done = true
+					break
+				end
+			end
+			if not done then return { ok = false, msg = "Need 2 fighters of the same rarity" } end
+			data.FusionLearned = true -- test: Piccolo-dan öyrənilmiş say
+		elseif mode == "fusionReset" then
+			-- Fusion Dance testi: cooldown sıfır
+			data.Fusion = data.Fusion or {}
+			data.Fusion.cdUntil = nil
+		elseif mode == "fusionEnd" then
+			-- aktiv fusion-u dərhal bitir (növbəti saniyədə ayrılırlar)
+			if data.Fusion and data.Fusion.untilT then
+				data.Fusion.untilT = os.time()
+				local h, p = data.Inventory[data.Fusion.host], data.Inventory[data.Fusion.part]
+				if h then h.fuseUntil = os.time() end
+				if p then p.fuseUntil = os.time() end
+			end
+		else
+			return { ok = false, msg = "Unknown mode" }
+		end
+		pushData(player)
+		return { ok = true, msg = "Extras: " .. mode .. " (Gravity Lv " .. (data.GravityLevel or 1) .. ")" }
+	elseif method == "AdminChamberYears" then
+		-- Time Chamber testi: seçilmiş 2 fighterə n il (XP + htcY) dərhal
+		local n = math.clamp(math.floor(tonumber((...)) or 1), 1, 100)
+		if not chamberTick(player, data, n) then return { ok = false, msg = "Pick fighters in the Time Chamber first" } end
+		pushData(player)
+		return { ok = true, msg = "Time Chamber +" .. n .. " years" }
+	elseif method == "EvoEventRoll" then
+		-- Broly / Goku Black sandığı: evolution item-ini yalnız roll edir (sandıq açılanda EvoGrant verir). { id, n } və ya nil
+		local source, s = ...
+		s = tonumber(s)
+		local id, n = EvolutionConfig.RollEvent(weaponRng, tostring(source), s and math.clamp(s, 0, 1) or nil)
+		if not id and wrathMult(player) > 1 then id, n = EvolutionConfig.RollEvent(weaponRng, tostring(source), s and math.clamp(s, 0, 1) or nil) end
+		return id and { id = id, n = n } or nil
+	elseif method == "EvoGrant" then
+		local id, n = ...
+		id = tostring(id)
+		n = math.clamp(math.floor(tonumber(n) or 1), 1, 5)
+		if not EvolutionConfig.ItemById[id] then return false end
+		grantEvoItem(player, data, id, n)
+		pushData(player)
+		return true
+	elseif method == "AdminEvoItems" then
+		-- test: hər evolution item-indən n ədəd
+		local n = math.clamp(math.floor(tonumber((...)) or 5), 1, 100)
+		data.EvoItems = data.EvoItems or {}
+		for _, it in ipairs(EvolutionConfig.Items) do
+			data.EvoItems[it.id] = (data.EvoItems[it.id] or 0) + n
+		end
+		pushData(player)
+		return { ok = true, msg = "+" .. n .. " of every Evolution item" }
+	elseif method == "AdminEvoReady" then
+		-- test: ən güclü evolve edilə bilən fighteri tələblərə çatdırır (level + Zenkai)
+		local bestUid, bestP
+		for u, it in pairs(data.Inventory) do
+			if EvolutionConfig.ByFrom[it.id] then
+				local p = TowerConfig.ItemPower(it)
+				if not bestP or p > bestP then bestUid, bestP = u, p end
+			end
+		end
+		if not bestUid then return { ok = false, msg = "No fighter that can evolve" } end
+		local it = data.Inventory[bestUid]
+		it.level = math.max(it.level or 1, 50)
+		it.level = math.max(it.level or 1, 55)
+		it.zk = math.max(it.zk or 0, 4)
+		it.htcY = math.max(it.htcY or 0, 10)
+		local slot = slotOfUid(data, bestUid)
+		if slot then refreshSlot(player, slot) end
+		pushData(player)
+		return { ok = true, msg = Config.FighterById[it.id].name .. " -> Lv 55, Zenkai 4, 10 Time Chamber years" }
+	elseif method == "AdminGiveWeapon" then
+		local id = tostring((...))
+		if not WeaponConfig.ById[id] then return { ok = false, msg = "Unknown weapon" } end
+		grantWeapon(player, data, id, "drop")
+		pushData(player)
+		return { ok = true, msg = WeaponConfig.ById[id].name }
+	elseif method == "GetBossPower" then
+		-- Legendary boss döyüşü: yalnız ən güclü N fighter (SquadOwn = 5) döyüşə girir; gücləri (rank, Zenkai, variant, silah) × aura Power
+		local powers = {}
+		for _, uid in pairs(data.Placed) do
+			local item = data.Inventory[uid]
+			if item then table.insert(powers, TowerConfig.ItemPower(item)) end -- ItemPower silahı artıq daxil edir
+		end
+		table.sort(powers, function(a, b) return a > b end)
+		local total = 0
+		for i = 1, math.min(require(Shared:WaitForChild("LegendaryBossConfig")).SquadOwn, #powers) do
+			total += powers[i]
+		end
+		return math.floor(total * AuraConfig.Stat(data.Auras and data.Auras.Equipped, "power") * (1 + Config.UpgradeBonus("Damage", (data.Upgrades or {}).Damage or 0)) * wrathMult(player) * kaiokenMult(player))
+	elseif method == "LegendaryZenkai" then
+			-- Broly: vurduğu zərər payına görə ən güclü N fighterə Zenkai XP (ZenkaiConfig.BossXPFull × pay)
+			local share, n = ...
+			share = math.clamp(tonumber(share) or 0, 0, 1)
+			n = math.clamp(math.floor(tonumber(n) or 5), 1, 16)
+			local base = math.floor(ZenkaiConfig.BossXPFull * share)
+			if base <= 0 then return 0 end
+			local list = {}
+			for _, uid in pairs(data.Placed) do
+				local item = data.Inventory[uid]
+				if item then table.insert(list, { uid = uid, item = item, p = TowerConfig.ItemPower(item) }) end
+			end
+			table.sort(list, function(a, b) return a.p > b.p end)
+			local given = 0
+			for i = 1, math.min(n, #list) do
+				local uid, item = list[i].uid, list[i].item
+				local f = Config.FighterById[item.id]
+				local before = item.zk or 0
+				if before < ZenkaiConfig.FighterMax then
+					local xp = math.floor(base * ZenkaiConfig.XPMult(data.Zenkai.Tree) * Config.VariantXPMult(item.variant) * TraitConfig.XPMult(item.trait))
+					item.zxp = (item.zxp or 0) + xp
+					item.zk = before
+					given += 1
+					while item.zk < ZenkaiConfig.FighterMax and item.zxp >= ZenkaiConfig.XPNeed(item.zk) do
+						item.zxp -= ZenkaiConfig.XPNeed(item.zk)
+						item.zk += 1
+						if item.zk % ZenkaiConfig.FighterPointEvery == 0 then
+							data.Zenkai.Points += 1
+							data.Zenkai.Earned += 1
+						end
+					end
+					if item.zk >= ZenkaiConfig.FighterMax then item.zxp = 0 end
+					if item.zk > before then
+						notify(player, "ZENKAI! " .. (f and f.name or "Fighter") .. " reached Zenkai " .. item.zk .. " (Broly)", "success")
+						local slot = slotOfUid(data, uid)
+						if slot then refreshSlot(player, slot) end
+					end
+				end
+			end
+			pushData(player)
+			return given
+		elseif method == "GetSquad" then
+		-- ən güclü N fighter (boss döyüşündə oyunçunun yanında əsgər kimi görünür)
+		local n = math.clamp(math.floor(tonumber((...)) or 6), 1, 16)
+		local list = {}
+		for _, uid in pairs(data.Placed) do
+			local item = data.Inventory[uid]
+			if item then
+				table.insert(list, { id = item.id, level = item.level or 1, variant = item.variant or "Normal", rank = item.rank or "E",
+					zk = item.zk or 0, weapon = item.weapon, p = TowerConfig.ItemPower(item) })
+			end
+		end
+		table.sort(list, function(a, b) return a.p > b.p end)
+		for i = #list, n + 1, -1 do list[i] = nil end
+		return list
+	elseif method == "GetIncome" then
+		return incomePerSecond(player, data)
+	elseif method == "Notify" then
+		local text, kind = ...
+		notify(player, text, kind)
+		return true
+	elseif method == "Refresh" then
+		pushData(player)
+		return true
+	elseif method == "GetData" then
+		return { Coins = data.Coins, TotalEarned = data.TotalEarned, ConveyorLevel = data.ConveyorLevel or 1, Upgrades = data.Upgrades or {} }
+	elseif method == "BuyUpgrade" then
+		local result = Actions.BuyUpgrade(player, data, ...)
+		pushData(player)
+		return result
+	elseif method == "SpendKi" then
+		local amount = math.max(0, math.floor(tonumber((...)) or 0))
+		if data.Coins < amount then return false end
+		data.Coins -= amount
+		pushData(player)
+		return true
+	elseif method == "SetConveyorLevel" then
+		data.ConveyorLevel = math.max(1, math.floor(tonumber((...)) or 1))
+		return true
+	elseif method == "BuySlot" then
+		local result = Actions.BuySlot(player, data)
+		pushData(player)
+		return result
+	elseif method == "OpenCapsule" then
+		-- konveyerdən alış: kapsul inventara düşür (açılmır)
+		local capsuleId, fromConveyor = ...
+		local ok, result = pcall(openCapsule, player, data, capsuleId, fromConveyor == true)
+		if not ok then warn("[KFF] conveyor buy failed", result); return { ok = false, msg = "Something went wrong" } end
+		pushData(player)
+		return result
+	-- Admin metodları: yalnız AdminService çağırır (o da əvvəlcə isAdmin yoxlayır)
+	elseif method == "AdminHatchAll" then
+		local n = 0
+		local now = os.time()
+		for _, egg in pairs(data.Eggs) do
+			egg.readyAt = now
+			n += 1
+		end
+		tickEggs(player, data)
+		pushData(player)
+		return n
+	elseif method == "AdminGiveFighter" then
+		local fighterId, variant, rank = ...
+		local f = Config.FighterById[tostring(fighterId)]
+		if not f then return { ok = false, msg = "Unknown fighter" } end
+		variant = Config.VariantById[tostring(variant)] and tostring(variant) or "Normal"
+		rank = RankConfig.ById[tostring(rank)] and tostring(rank) or "E"
+		if countKeys(data.Inventory) >= Config.GetMaxInventory(passesOf[player]) then
+			return { ok = false, msg = "Inventory full" }
+		end
+		local uid = tostring(data.NextUid)
+		data.NextUid += 1
+		data.Inventory[uid] = { id = f.id, level = 1, variant = variant, rank = rank }
+		markDiscovered(data, f.id, variant)
+		pushData(player)
+		return { ok = true, msg = Config.DisplayName(f.id, variant) .. " [" .. rank .. "]" }
+	elseif method == "AdminGiveCapsule" then
+		local capId = tostring((...))
+		local cube = Config.CapsuleById[capId]
+		if not cube then return { ok = false, msg = "Unknown capsule" } end
+		local uid = tostring(data.NextUid)
+		data.NextUid += 1
+		data.Capsules[uid] = capId
+		pushData(player)
+		return { ok = true, msg = cube.name }
+	elseif method == "AdminGiveAura" then
+		local id = tostring((...))
+		local aura = AuraConfig.ById[id]
+		if not aura then return { ok = false, msg = "Unknown aura" } end
+		local a = data.Auras
+		a.Owned[id] = (tonumber(a.Owned[id]) or 0) + 1
+		local cur = AuraConfig.Get(a.Equipped)
+		if not cur or aura.order > cur.order then a.Equipped = id end
+		setAuraAttr(player, data)
+		pushData(player)
+		return { ok = true, msg = aura.name .. " (" .. aura.rarity .. ")" }
+	elseif method == "AdminUnlockFloor2" then
+		-- test: 1-ci mərtəbənin 8 slotu + 2-ci mərtəbə açılır (pulsuz)
+		data.UnlockedSlots = math.max(unlockedOf(data), Config.FloorSlots)
+		data.Floor2 = true
+		refreshAllSlots(player)
+		pushData(player)
+		return { ok = true, msg = "2nd floor unlocked" }
+	elseif method == "AdminSetTowerFloor" then
+		local n = math.clamp(math.floor(tonumber((...)) or 0), 0, TowerConfig.MaxFloor)
+		data.Tower.Highest = n
+		data.Tower.Best = math.max(data.Tower.Best or 0, n)
+		pushData(player)
+		return n
+	end
+	return nil
+end
+api.Parent = game:GetService("ServerStorage")
+
+-- Pad unlock prompts --------------------------------------------------------
+local function hookPadPrompts(plot: Model)
+	for _, pad in ipairs(plot.Pads:GetChildren()) do
+		if pad:IsA("BasePart") then
+			local cover = padLockParts(pad)
+			cover.UnlockPrompt.Triggered:Connect(function(player: Player)
+				if plotOf[player] ~= plot then
+					notify(player, "This isn't your base!", "error")
+					return
+				end
+				local data = sessions[player]
+				if not data then return end
+				local slotNum = tonumber(string.match(pad.Name, "%d+"))
+				if slotNum ~= unlockedOf(data) + 1 then return end
+				local result = Actions.BuySlot(player, data)
+				if result.ok then
+					notify(player, "Slot " .. result.slot .. " unlocked!", "success")
+				else
+					notify(player, result.msg, "error")
+				end
+				pushData(player)
+			end)
+		end
+	end
+end
+-- Slot üstü: "Pick Up" (F) - fighter ələ keçir; istənilən pad-a HeldPlace.client.lua ilə qoyulur.
+-- Prompt yalnız plot sahibində görünür (HeldPlace client başqalarında söndürür, "KFF_PickUp" tag-ı).
+local function hookSlotActions(plot: Model)
+	for _, pad in ipairs(plot.Pads:GetChildren()) do
+		local slotNum = tonumber(string.match(pad.Name, "%d+"))
+		if pad:IsA("BasePart") and slotNum then
+			local slot = tostring(slotNum)
+
+			local rp = Instance.new("ProximityPrompt")
+			rp.Name = "RemovePrompt"
+			rp.ActionText = "Pick Up"
+			rp.ObjectText = "Slot " .. slot
+			rp.KeyboardKeyCode = Enum.KeyCode.F
+			rp.GamepadKeyCode = Enum.KeyCode.ButtonY
+			rp.HoldDuration = 0.25
+			rp.MaxActivationDistance = 10
+			rp.RequiresLineOfSight = false
+			rp.Enabled = false
+			rp.Parent = pad
+			CollectionService:AddTag(rp, "KFF_PickUp")
+			rp.Triggered:Connect(function(player: Player)
+				if plotOf[player] ~= plot then return end
+				local data = sessions[player]
+				if not data then return end
+				local result = Actions.PickUp(player, data, slot)
+				if not result.ok then notify(player, result.msg, "error") end
+				pushData(player)
+			end)
+		end
+	end
+end
+for _, plot in ipairs(workspace.Plots:GetChildren()) do hookSlotActions(plot) end
+for _, plot in ipairs(workspace.Plots:GetChildren()) do hookPadPrompts(plot) end
+
+-- 2-ci mərtəbə lifti: Lift1 = aç / yuxarı, Lift2 = aşağı (başqa oyunçular yalnız açılmış mərtəbəyə qalxa bilər)
+local function hookLift(plot: Model)
+	local floor = plot:FindFirstChild("Floor2")
+	local lift1 = floor and floor:FindFirstChild("Lift1") :: BasePart?
+	local upper = floor and floor:FindFirstChild("Upper")
+	local lift2 = upper and upper:FindFirstChild("Lift2") :: BasePart?
+	if not lift1 or not lift2 then return end
+	local function move(player: Player, to: BasePart)
+		local char = player.Character
+		if char then char:PivotTo(CFrame.new(to.Position + Vector3.new(0, 4, 0))) end
+	end
+	local function ownerData(): any
+		for p, pl in pairs(plotOf) do
+			if pl == plot then return sessions[p] end
+		end
+		return nil
+	end
+	lift1.LiftPrompt.Triggered:Connect(function(player: Player)
+		local owner = ownerData()
+		if owner and owner.Floor2 then
+			move(player, lift2)
+			return
+		end
+		if plotOf[player] ~= plot then
+			notify(player, "This floor is locked!", "error")
+		else
+			notify(player, "Unlock all " .. Config.FloorSlots .. " slots to open the 2nd floor!", "error")
+		end
+	end)
+	lift2.LiftPrompt.Triggered:Connect(function(player: Player)
+		move(player, lift1)
+	end)
+	setFloor2(plot, false)
+	updateLift(plot, nil)
+end
+for _, plot in ipairs(workspace.Plots:GetChildren()) do hookLift(plot) end
+

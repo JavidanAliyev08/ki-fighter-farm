@@ -1,0 +1,540 @@
+-- LocalScript: StarterPlayer/StarterPlayerScripts/Flight
+-- Uçuş (Dragon Ball tərzi): F = uç / en, WASD = kameranın baxdığı tərəfə (yuxarı baxıb irəli = yuxarı uçur),
+-- Space = yuxarı, Ctrl / C = aşağı, R = Ki Boost (sürətli, bir yumruq irəlidə), Q = havada 3D atılma.
+-- Yerə yaxın aşağı enəndə avtomatik yerə düşür. Telefon: FLY, ▲, ▼, BOOST düymələri (DASH düyməsi havada da işləyir).
+-- Sərhəd: FlightConfig zonaları (arena silindri / xəritə + tavan) — kənara çıxmaq olmur, server də yoxlayır (FlightServer).
+-- Digər uçan oyunçular (Player atributu "Flying"): lokal aura + uçuş pozası.
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local ProximityPromptService = game:GetService("ProximityPromptService")
+local TweenService = game:GetService("TweenService")
+local Debris = game:GetService("Debris")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local F = require(Shared:WaitForChild("FlightConfig"))
+local VisualSettings = require(Shared:WaitForChild("VisualSettings"))
+local remote = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("Flight") :: RemoteEvent
+
+local player = Players.LocalPlayer
+local V = Vector3.new
+local RAD = math.rad
+
+local fly = nil -- uçuş vəziyyəti (aşağıda)
+local touchUp, touchDown, touchBoost = false, false, false
+local fPrompts: { [ProximityPrompt]: boolean } = {}
+
+---------------------------------------------------------------- köməkçilər
+local function character(): (Model?, Humanoid?, BasePart?)
+	local char = player.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	local root = char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if not char or not hum or not root or hum.Health <= 0 then return nil, nil, nil end
+	return char, hum, root
+end
+
+local function keyDown(k: Enum.KeyCode): boolean
+	return UserInputService:IsKeyDown(k)
+end
+
+local function anyDown(list): boolean
+	for _, k in ipairs(list) do
+		if keyDown(k) then return true end
+	end
+	return false
+end
+
+local function fxPart(color: Color3, size: Vector3, cf: CFrame, tr: number): Part
+	local p = Instance.new("Part")
+	p.Anchored = true
+	p.CanCollide = false
+	p.CanQuery = false
+	p.CanTouch = false
+	p.CastShadow = false
+	p.Material = Enum.Material.Neon
+	p.Color = color
+	p.Size = size
+	p.CFrame = cf
+	p.Transparency = tr
+	p.Parent = workspace
+	return p
+end
+
+-- halqa partlayışı (qalxma / atılma / enmə)
+local function ring(pos: Vector3, color: Color3, size: number, axis: CFrame?)
+	local p = fxPart(color, V(0.2, 2, 2), CFrame.new(pos) * (axis or CFrame.Angles(0, 0, math.pi / 2)), 0.2)
+	p.Shape = Enum.PartType.Cylinder
+	TweenService:Create(p, TweenInfo.new(0.45, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+		Size = V(0.2, size, size), Transparency = 1,
+	}):Play()
+	Debris:AddItem(p, 0.5)
+end
+
+local toastLbl: TextLabel? = nil
+local function toast(text: string)
+	if not toastLbl then
+		local gui = Instance.new("ScreenGui")
+		gui.Name = "FlightToast"
+		gui.ResetOnSpawn = false
+		gui.DisplayOrder = 30
+		gui.Parent = player:WaitForChild("PlayerGui")
+		local l = Instance.new("TextLabel")
+		l.AnchorPoint = Vector2.new(0.5, 1)
+		l.Position = UDim2.new(0.5, 0, 0.82, 0)
+		l.Size = UDim2.fromOffset(420, 34)
+		l.BackgroundTransparency = 1
+		l.Font = Enum.Font.GothamBlack
+		l.TextScaled = true
+		l.TextColor3 = F.Colors.Aura
+		l.TextTransparency = 1
+		local s = Instance.new("UIStroke")
+		s.Thickness = 2
+		s.Parent = l
+		l.Parent = gui
+		toastLbl = l
+	end
+	local l = toastLbl :: TextLabel
+	l.Text = text
+	l.TextTransparency = 0
+	TweenService:Create(l, TweenInfo.new(1.2, Enum.EasingStyle.Quad, Enum.EasingDirection.In, 0, false, 1.2), { TextTransparency = 1 }):Play()
+end
+
+---------------------------------------------------------------- uçuş pozası (R15 / R6 oynaqları)
+-- Transform bucaqları (dərəcə): hover = yerində süzülmə, fast = sürətli uçuş, boost = sağ yumruq irəlidə
+local POSE = {
+	hover = {
+		RightHip = { 18, 0, 0 }, RightKnee = { -50, 0, 0 }, LeftHip = { -4, 0, 0 }, LeftKnee = { -14, 0, 0 },
+		RightShoulder = { 4, 0, 12 }, LeftShoulder = { 4, 0, -12 }, RightElbow = { 12, 0, 0 }, LeftElbow = { 12, 0, 0 },
+		Waist = { -4, 0, 0 }, Neck = { 0, 0, 0 },
+	},
+	fast = {
+		RightHip = { -10, 0, 0 }, RightKnee = { -14, 0, 0 }, LeftHip = { -4, 0, 0 }, LeftKnee = { -26, 0, 0 },
+		RightShoulder = { -28, 0, 10 }, LeftShoulder = { -28, 0, -10 }, RightElbow = { 6, 0, 0 }, LeftElbow = { 6, 0, 0 },
+		Waist = { 4, 0, 0 }, Neck = { 38, 0, 0 },
+	},
+	boost = {
+		RightHip = { -8, 0, 0 }, RightKnee = { -10, 0, 0 }, LeftHip = { -2, 0, 0 }, LeftKnee = { -30, 0, 0 },
+		RightShoulder = { 168, 0, 0 }, LeftShoulder = { -30, 0, -8 }, RightElbow = { 0, 0, 0 }, LeftElbow = { 8, 0, 0 },
+		Waist = { 6, 0, 0 }, Neck = { 44, 0, 0 },
+	},
+}
+local R6 = { ["Right Hip"] = "RightHip", ["Left Hip"] = "LeftHip", ["Right Shoulder"] = "RightShoulder", ["Left Shoulder"] = "LeftShoulder" }
+
+local motorCache = setmetatable({}, { __mode = "k" }) -- [char] = { [key] = Motor6D }
+local function motors(char: Model)
+	local m = motorCache[char]
+	if m then return m end
+	m = {}
+	for _, d in ipairs(char:GetDescendants()) do
+		if d:IsA("Motor6D") then
+			local key = POSE.hover[d.Name] and d.Name or R6[d.Name]
+			if key then m[key] = d end
+		end
+	end
+	motorCache[char] = m
+	return m
+end
+
+local function lerp(a: number, b: number, k: number): number
+	return a + (b - a) * k
+end
+
+-- k = 0 hover .. 1 fast; boost = sürətli pozanın yerinə boost
+local function applyPose(char: Model, k: number, boost: boolean, t: number)
+	local m = motors(char)
+	local fast = boost and POSE.boost or POSE.fast
+	local bob = math.sin(t * 2.2) * 4 * (1 - k)
+	for key, motor in pairs(m) do
+		if motor.Parent then
+			local a, b = POSE.hover[key], fast[key]
+			local x = lerp(a[1], b[1], k)
+			if key == "RightKnee" or key == "LeftKnee" then x += bob end
+			motor.Transform = CFrame.Angles(RAD(x), RAD(lerp(a[2], b[2], k)), RAD(lerp(a[3], b[3], k)))
+		end
+	end
+end
+
+local function clearPose(char: Model?)
+	if not char then return end
+	local m = motorCache[char]
+	if not m then return end
+	for _, motor in pairs(m) do
+		if motor.Parent then motor.Transform = CFrame.new() end
+	end
+end
+
+---------------------------------------------------------------- aura (öz və digər oyunçular)
+local function addAura(root: BasePart): Attachment
+	local att = Instance.new("Attachment")
+	att.Name = "FlightAuraFX"
+	att.Position = V(0, -0.5, 0)
+	local pe = Instance.new("ParticleEmitter")
+	pe.Name = "Aura"
+	pe.Color = ColorSequence.new(F.Colors.Aura, Color3.new(1, 1, 1))
+	pe.LightEmission = 1
+	pe.LightInfluence = 0
+	pe.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1.6), NumberSequenceKeypoint.new(1, 0) })
+	pe.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.55), NumberSequenceKeypoint.new(1, 1) })
+	pe.Lifetime = NumberRange.new(0.35, 0.6)
+	pe.Speed = NumberRange.new(3, 7)
+	pe.SpreadAngle = Vector2.new(25, 25)
+	pe.EmissionDirection = Enum.NormalId.Top
+	pe.Rate = 30
+	pe.Parent = att
+	local boost = Instance.new("ParticleEmitter")
+	boost.Name = "Boost"
+	boost.Color = ColorSequence.new(F.Colors.Boost, Color3.new(1, 1, 1))
+	boost.LightEmission = 1
+	boost.LightInfluence = 0
+	boost.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 2.2), NumberSequenceKeypoint.new(1, 0) })
+	boost.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.3), NumberSequenceKeypoint.new(1, 1) })
+	boost.Lifetime = NumberRange.new(0.18, 0.3)
+	boost.Speed = NumberRange.new(0, 1)
+	boost.Rate = 0
+	boost.Parent = att
+	att.Parent = root
+	return att
+end
+
+---------------------------------------------------------------- uçuş
+local function zoneOk(root: BasePart): boolean
+	return F.ZoneAt(root.Position) ~= nil
+end
+
+local function blockedLocal(root: BasePart): string?
+	if player:GetAttribute("CutsceneWalk") == 0 or player:GetAttribute("LegendaryState") == "Intro" then return "Not now" end
+	if root.Anchored then return "Not now" end
+	if not zoneOk(root) then return "You can't fly here" end
+	return nil
+end
+
+local function stopFly(reason: string?, fromServer: boolean?)
+	local s = fly
+	if not s then return end
+	fly = nil
+	player:SetAttribute("FlyLocal", nil)
+	for _, inst in ipairs(s.parts) do inst:Destroy() end
+	if s.hum.Parent then
+		s.hum.PlatformStand = false
+		s.hum.AutoRotate = true
+		if s.hum.Health > 0 and not s.root.Anchored then s.hum:ChangeState(Enum.HumanoidStateType.Freefall) end
+	end
+	clearPose(s.char)
+	if not fromServer then remote:FireServer("Stop") end
+	if reason then toast(reason) end
+end
+
+local function startFly()
+	if fly then return end
+	local char, hum, root = character()
+	if not char or not hum or not root then return end
+	local why = blockedLocal(root)
+	if why then toast(why) return end
+
+	local att = Instance.new("Attachment")
+	att.Name = "FlightAtt"
+	att.Parent = root
+	local lv = Instance.new("LinearVelocity")
+	lv.Name = "FlightVelocity"
+	lv.Attachment0 = att
+	lv.RelativeTo = Enum.ActuatorRelativeTo.World
+	lv.VelocityConstraintMode = Enum.VelocityConstraintMode.Vector
+	lv.ForceLimitsEnabled = true
+	lv.MaxForce = 2e5
+	lv.VectorVelocity = Vector3.zero
+	lv.Parent = root
+	local ao = Instance.new("AlignOrientation")
+	ao.Name = "FlightOrientation"
+	ao.Mode = Enum.OrientationAlignmentMode.OneAttachment
+	ao.Attachment0 = att
+	ao.MaxTorque = 1e6
+	ao.Responsiveness = 30
+	ao.CFrame = CFrame.lookAt(Vector3.zero, V(root.CFrame.LookVector.X, 0, root.CFrame.LookVector.Z))
+	ao.Parent = root
+	local aura = addAura(root)
+
+	local onGround = hum.FloorMaterial ~= Enum.Material.Air
+	local v0 = root.AssemblyLinearVelocity
+	fly = {
+		char = char, hum = hum, root = root, lv = lv, ao = ao, aura = aura,
+		parts = { att, lv, ao, aura },
+		vel = onGround and V(v0.X, F.TakeoffImpulse, v0.Z) or v0,
+		t0 = os.clock(), dashUntil = 0, dashDir = Vector3.zero, lastDash = 0,
+		zone = nil, zoneAt = 0, ground = nil, groundAt = 0, yaw = ao.CFrame.LookVector,
+		wantDir = Vector3.zero, boosting = false, frac = 0,
+	}
+	hum.PlatformStand = true
+	hum.AutoRotate = false
+	player:SetAttribute("FlyLocal", true)
+	remote:FireServer("Start")
+	ring(root.Position - V(0, 2.8, 0), F.Colors.Aura, 12)
+end
+
+local function toggle()
+	if fly then stopFly() else startFly() end
+end
+
+-- havada 3D atılma (Q / DASH): hərəkət istiqamətinə, yoxdursa kameranın baxdığı tərəfə
+local function flyDash()
+	local s = fly
+	if not s or os.clock() - s.lastDash < F.DashCooldown then return end
+	local cam = workspace.CurrentCamera
+	local dir = s.wantDir.Magnitude > 0.1 and s.wantDir or cam.CFrame.LookVector
+	if dir.Magnitude < 0.01 then return end
+	s.lastDash = os.clock()
+	s.dashDir = dir.Unit
+	s.dashUntil = os.clock() + F.DashTime
+	ring(s.root.Position, Color3.new(1, 1, 1), 9, CFrame.lookAt(Vector3.zero, s.dashDir) * CFrame.Angles(0, math.pi / 2, 0))
+	local boost = s.aura:FindFirstChild("Boost") :: ParticleEmitter?
+	if boost then boost:Emit(18) end
+end
+
+remote.OnClientEvent:Connect(function(kind, reason)
+	if kind == "Deny" then stopFly(reason, true) end
+end)
+
+---------------------------------------------------------------- hər kadr: hərəkət
+local landParams = RaycastParams.new()
+landParams.FilterType = Enum.RaycastFilterType.Exclude
+
+RunService.Heartbeat:Connect(function(dt)
+	local s = fly
+	if not s then return end
+	local hum, root = s.hum, s.root
+	if not root.Parent or not hum.Parent or hum.Health <= 0 then stopFly() return end
+	if root.Anchored then stopFly() return end
+	if player:GetAttribute("CutsceneWalk") == 0 or player:GetAttribute("LegendaryState") == "Intro" then stopFly() return end
+	local t = os.clock()
+	local pos = root.Position
+
+	-- zona / yer (keş)
+	if t - s.zoneAt > 0.3 then
+		s.zoneAt = t
+		s.zone = F.ZoneAt(pos)
+		if not s.zone then stopFly("You can't fly here") return end
+	end
+	if t - s.groundAt > 0.2 then
+		s.groundAt = t
+		s.ground = F.GroundY(pos, { s.char })
+	end
+
+	-- istiqamət: kameranın baxdığı bucaqla (yuxarı/aşağı da)
+	local cam = workspace.CurrentCamera
+	local look = cam.CFrame.LookVector
+	local move = hum.MoveDirection
+	local flatLook = V(look.X, 0, look.Z)
+	local dir = Vector3.zero
+	if move.Magnitude > 0.05 and flatLook.Magnitude > 1e-3 then
+		local forward = move:Dot(flatLook.Unit)
+		local side = move - flatLook.Unit * forward
+		dir = look * forward + side
+	elseif move.Magnitude > 0.05 then
+		dir = move
+	end
+	local typing = UserInputService:GetFocusedTextBox() ~= nil
+	local up = not typing and (keyDown(F.UpKey) or touchUp)
+	local down = not typing and (anyDown(F.DownKeys) or touchDown)
+	local boosting = not typing and (keyDown(F.BoostKey) or touchBoost) and dir.Magnitude > 0.05
+	s.wantDir = dir
+	s.boosting = boosting
+
+	local speed = math.min(F.MaxSpeed, math.max(F.Speed, hum.WalkSpeed * F.WalkMult) * (boosting and F.BoostMult or 1))
+	local want = dir.Magnitude > 0.05 and dir.Unit * speed or Vector3.zero
+	if up then want += V(0, F.Vertical, 0) end
+	if down then want -= V(0, F.Vertical, 0) end
+
+	-- sərhəd: kənara çıxmaq olmur (xaricə doğru sürət kəsilir, içəri itələnir), tavandan yuxarı qalxmaq olmur
+	local inside, top = F.Clamp(pos, s.zone, s.ground)
+	local out = V(pos.X - inside.X, 0, pos.Z - inside.Z)
+	if out.Magnitude > 0.05 then
+		local n = out.Unit
+		local along = want:Dot(n)
+		if along > 0 then want -= n * along end
+		want -= n * math.min(40, out.Magnitude * 6)
+	end
+	if pos.Y > top then
+		want = V(want.X, math.min(want.Y, -math.min(40, (pos.Y - top) * 4)), want.Z)
+	elseif pos.Y > top - 3 and want.Y > 0 then
+		want = V(want.X, want.Y * math.max(0, (top - pos.Y) / 3), want.Z)
+	end
+
+	-- atılma
+	if t < s.dashUntil then
+		want = s.dashDir * F.DashSpeed
+		if out.Magnitude > 0.05 and want:Dot(out.Unit) > 0 then want -= out.Unit * want:Dot(out.Unit) end
+	end
+
+	-- takeoff impulsu yumşaq sönür, sonra hədəfə yaxınlaşma
+	local k = 1 - math.exp(-F.Accel * dt)
+	if t - s.t0 < 0.25 and not down then
+		s.vel = s.vel:Lerp(V(want.X, math.max(want.Y, s.vel.Y), want.Z), k)
+	else
+		s.vel = s.vel:Lerp(want, t < s.dashUntil and 1 or k)
+	end
+	s.lv.VectorVelocity = s.vel
+
+	-- bədən: hərəkət istiqamətinə dönür, sürətlə irəli əyilir
+	local hv = V(s.vel.X, 0, s.vel.Z)
+	local frac = math.clamp(hv.Magnitude / math.max(1, speed / (boosting and F.BoostMult or 1)), 0, 1)
+	if hv.Magnitude > 4 then
+		s.yaw = hv.Unit
+	elseif flatLook.Magnitude > 1e-3 then
+		s.yaw = s.yaw:Lerp(flatLook.Unit, math.min(1, dt * 4))
+	end
+	local tilt = RAD(boosting and F.BoostTilt or F.Tilt) * frac
+	if s.vel.Y < -10 and frac < 0.3 then tilt -= RAD(10) end
+	s.ao.CFrame = CFrame.lookAt(Vector3.zero, s.yaw.Magnitude > 1e-3 and s.yaw or V(0, 0, -1)) * CFrame.Angles(-tilt, 0, 0)
+	s.frac = frac
+
+	-- aura
+	local aura = s.aura:FindFirstChild("Aura") :: ParticleEmitter?
+	local bst = s.aura:FindFirstChild("Boost") :: ParticleEmitter?
+	if aura then aura.Rate = boosting and 60 or 30 end
+	if bst then bst.Rate = (boosting or t < s.dashUntil) and 80 or 0 end
+
+	-- avtomatik enmə: aşağı düyməsi ilə və ya əsasən şaquli enərkən yerə yaxın (yerə yaxın irəli süzülmə enmir)
+	local descending = down or (s.vel.Y < -8 and hv.Magnitude < math.abs(s.vel.Y))
+	if t - s.t0 > 0.5 and s.vel.Y < -2 and descending and not up then
+		landParams.FilterDescendantsInstances = { s.char }
+		local hit = workspace:Raycast(pos, V(0, -(3 + F.LandDistance), 0), landParams)
+		if hit and hit.Instance.CanCollide then
+			ring(hit.Position + V(0, 0.2, 0), Color3.fromRGB(230, 220, 200), 10)
+			stopFly()
+		end
+	end
+end)
+
+---------------------------------------------------------------- pozalar + digər oyunçuların aurası
+local others: { [Player]: { char: Model, att: Attachment? } } = {}
+
+RunService.Stepped:Connect(function()
+	local t = os.clock()
+	if fly and fly.char.Parent then
+		applyPose(fly.char, fly.frac or 0, fly.boosting == true, t)
+	end
+	for _, p in ipairs(Players:GetPlayers()) do
+		if p ~= player then
+			local char = p.Character
+			local root = char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
+			local on = p:GetAttribute("Flying") == true and root ~= nil
+			local o = others[p]
+			if on then
+				if not o or o.char ~= char then
+					if o and o.att then o.att:Destroy() end
+					o = { char = char :: Model, att = nil }
+					others[p] = o
+				end
+				local showAura = VisualSettings.Get("PlayerAuras")
+				if showAura and not o.att then
+					o.att = addAura(root :: BasePart)
+				elseif not showAura and o.att then
+					o.att:Destroy()
+					o.att = nil
+				end
+				local hv = (root :: BasePart).AssemblyLinearVelocity
+				local hs = V(hv.X, 0, hv.Z).Magnitude
+				applyPose(char :: Model, math.clamp(hs / F.Speed, 0, 1), hs > F.Speed * 1.4, t)
+			elseif o then
+				if o.att then o.att:Destroy() end
+				clearPose(o.char)
+				others[p] = nil
+			end
+		end
+	end
+end)
+
+Players.PlayerRemoving:Connect(function(p)
+	others[p] = nil
+end)
+
+---------------------------------------------------------------- giriş
+ProximityPromptService.PromptShown:Connect(function(prompt)
+	if prompt.KeyboardKeyCode == F.ToggleKey then fPrompts[prompt] = true end
+end)
+ProximityPromptService.PromptHidden:Connect(function(prompt)
+	fPrompts[prompt] = nil
+end)
+
+UserInputService.InputBegan:Connect(function(input, processed)
+	if processed then return end
+	if input.KeyCode == F.ToggleKey then
+		if next(fPrompts) ~= nil then return end -- F ilə açılan prompt görünür
+		toggle()
+	elseif input.KeyCode == F.DashKey and fly then
+		flyDash()
+	end
+end)
+
+player.CharacterAdded:Connect(function()
+	if fly then stopFly() end
+end)
+
+---------------------------------------------------------------- telefon düymələri
+if UserInputService.TouchEnabled then
+	task.spawn(function()
+		local gui = Instance.new("ScreenGui")
+		gui.Name = "FlightTouch"
+		gui.ResetOnSpawn = false
+		gui.IgnoreGuiInset = true
+		gui.DisplayOrder = 15
+		gui.Parent = player:WaitForChild("PlayerGui")
+
+		local function btn(text: string, pos: UDim2, size: number): TextButton
+			local b = Instance.new("TextButton")
+			b.AnchorPoint = Vector2.new(1, 1)
+			b.Position = pos
+			b.Size = UDim2.fromOffset(size, size)
+			b.BackgroundColor3 = Color3.fromRGB(30, 40, 60)
+			b.BackgroundTransparency = 0.2
+			b.AutoButtonColor = false
+			b.Font = Enum.Font.GothamBold
+			b.TextScaled = true
+			b.TextColor3 = F.Colors.Aura
+			b.Text = text
+			b.Parent = gui
+			Instance.new("UICorner", b).CornerRadius = UDim.new(0.5, 0)
+			local st = Instance.new("UIStroke")
+			st.Color = F.Colors.Aura
+			st.Thickness = 2
+			st.Parent = b
+			return b
+		end
+		local function hold(b: TextButton, set: (boolean) -> ())
+			b.InputBegan:Connect(function(i)
+				if i.UserInputType == Enum.UserInputType.Touch then set(true) end
+			end)
+			b.InputEnded:Connect(function(i)
+				if i.UserInputType == Enum.UserInputType.Touch then set(false) end
+			end)
+		end
+
+		-- jump (sağ alt, ən böyük ekranda y -140..-20) və DASH (x -234..-150, y -112..-28) düymələrinin üstündə bir sıra
+		local flyBtn = btn("FLY", UDim2.new(1, -130, 1, -150), 64)
+		local boostBtn = btn("BOOST", UDim2.new(1, -200, 1, -150), 64)
+		local downBtn = btn("▼", UDim2.new(1, -60, 1, -150), 60)
+		local upBtn = btn("▲", UDim2.new(1, -60, 1, -216), 60)
+		hold(upBtn, function(v) touchUp = v end)
+		hold(downBtn, function(v) touchDown = v end)
+		hold(boostBtn, function(v) touchBoost = v end)
+		flyBtn.Activated:Connect(toggle)
+
+		-- Dash.client-in DASH düyməsi uçarkən havada atılma edir
+		task.spawn(function()
+			local dg = player.PlayerGui:WaitForChild("DashTouch", 30)
+			local db = dg and dg:WaitForChild("DashButton", 10)
+			if db then
+				(db :: TextButton).Activated:Connect(function()
+					if fly then flyDash() end
+				end)
+			end
+		end)
+
+		RunService.RenderStepped:Connect(function()
+			local on = fly ~= nil
+			flyBtn.Text = on and "LAND" or "FLY"
+			upBtn.Visible, downBtn.Visible, boostBtn.Visible = on, on, on
+			if not on then touchUp, touchDown, touchBoost = false, false, false end
+		end)
+	end)
+end
