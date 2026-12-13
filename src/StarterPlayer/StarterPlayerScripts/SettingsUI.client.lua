@@ -84,9 +84,11 @@ local function track(m: Instance)
 	end)
 end
 
-for _, m in ipairs(CollectionService:GetTagged("KFF_Fighter")) do track(m) end
-CollectionService:GetInstanceAddedSignal("KFF_Fighter"):Connect(track)
-CollectionService:GetInstanceRemovedSignal("KFF_Fighter"):Connect(function(m) tracked[m] = nil end)
+for _, tag in ipairs({ "KFF_Fighter", "KFF_Squad" }) do
+	for _, m in ipairs(CollectionService:GetTagged(tag)) do track(m) end
+	CollectionService:GetInstanceAddedSignal(tag):Connect(track)
+	CollectionService:GetInstanceRemovedSignal(tag):Connect(function(m) tracked[m] = nil end)
+end
 
 VS.Changed:Connect(function()
 	for m in pairs(tracked) do
@@ -128,6 +130,15 @@ gui.Parent = player:WaitForChild("PlayerGui")
 local gear = button(gui, "⚙️", UDim2.fromOffset(56, 56), UDim2.new(1, -10, 1, -70), ACCENT)
 gear.Name = "SettingsButton"
 gear.AnchorPoint = Vector2.new(1, 0)
+-- sağ aşağıda telefon DASH / tullanma düymələri ilə toqquşurdu: ✨ Extras sırasına (ExtrasUI "ExtrasTray") köçür
+task.spawn(function()
+	local ui = player.PlayerGui:WaitForChild("ExtrasUI", 30)
+	local tray = ui and ui:WaitForChild("ExtrasTray", 10)
+	if not tray then return end
+	gear.Size = UDim2.fromOffset(60, 60)
+	gear.LayoutOrder = 10
+	gear.Parent = tray
+end)
 
 local win = Instance.new("Frame")
 win.AnchorPoint = Vector2.new(0.5, 0.5)

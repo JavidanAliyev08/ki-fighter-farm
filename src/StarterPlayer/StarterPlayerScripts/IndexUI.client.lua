@@ -155,7 +155,7 @@ local function newViewport(parent)
 	return vp, cam
 end
 
-local SHORT = { Normal = "Nor", Shiny = "Shi", Golden = "Gol", Corrupted = "Cor", Cosmic = "Cos" }
+local SHORT = {} -- tam ad (TextScaled kiçildir); "Nor"/"Cor" kimi qısaltmalar testerləri çaşdırırdı
 
 -- Lore pəncərəsi (Index-in üstündə) ------------------------------------------------
 local lore = frame(win, UDim2.fromOffset(460, 250), UDim2.fromScale(0.5, 0.55), Color3.fromRGB(20, 18, 32))
@@ -284,7 +284,7 @@ local function refreshEntry(e)
 		local chip = e.chips[v.id]
 		local on = variantUnlocked(f.id, v.id)
 		chip.BackgroundColor3 = on and v.color or BLACK
-		chip.Text = on and (SHORT[v.id] or string.sub(v.id, 1, 3)) or "?"
+		chip.Text = on and (SHORT[v.id] or v.id) or "?"
 		chip.TextColor3 = on and DARK_TEXT or LOCK_TEXT
 	end
 	e.wantSig = any and "on" or "off"
@@ -367,6 +367,11 @@ task.spawn(function()
 		sideButtons:GetAttributeChangedSignal("ActiveSeq"):Connect(function()
 			if sideButtons:GetAttribute("ActiveButton") ~= "IndexButton" then win.Visible = false end
 		end)
+		-- bottom dock (ClientUI) asks to toggle Index: DockOpen = "Index", DockSeq += 1
+		sideButtons:GetAttributeChangedSignal("DockSeq"):Connect(function()
+			if sideButtons:GetAttribute("DockOpen") ~= "Index" then return end
+			if win.Visible then win.Visible = false else openWin() end
+		end)
 	else
 		warn("[IndexUI] IndexButton tapılmadı")
 	end
@@ -374,10 +379,72 @@ end)
 
 for _, e in ipairs(entries) do refreshEntry(e) end
 
+-- Completion rewards strip: one chip per rarity (progress, CLAIM when complete) --------------
+local IndexReward = require(Shared:WaitForChild("IndexRewardConfig"))
+local RequestFn = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("Request")
+local UIFx = require(Shared:WaitForChild("UIFx"))
+local STRIP_H = 54
+body.Position = UDim2.new(0, 12, 0, 96 + STRIP_H + 6)
+body.Size = UDim2.new(1, -24, 1, -(108 + STRIP_H + 6))
+local strip = Instance.new("Frame")
+strip.Name = "Rewards"
+strip.BackgroundTransparency = 1
+strip.Position = UDim2.new(0, 12, 0, 94)
+strip.Size = UDim2.new(1, -24, 0, STRIP_H)
+strip.Parent = win
+local stripList = Instance.new("UIListLayout")
+stripList.FillDirection = Enum.FillDirection.Horizontal
+stripList.Padding = UDim.new(0, 6)
+stripList.SortOrder = Enum.SortOrder.LayoutOrder
+stripList.Parent = strip
+local chips = {}
+local claimed = {}
+for i, r in ipairs(Config.Rarities) do
+	local chip = button(strip, "", UDim2.new(1 / #Config.Rarities, -6, 1, 0), nil, Color3.fromRGB(60, 56, 78))
+	chip.LayoutOrder = i
+	chip.RichText = true
+	local face = chip:FindFirstChild("Face")
+	local lab = face and face:FindFirstChild("Label")
+	if lab then lab.RichText = true end -- ButtonStyle copies RichText only at apply time
+	chips[r.id] = { b = chip, r = r }
+	chip.MouseButton1Click:Connect(function()
+		local ok, res = pcall(RequestFn.InvokeServer, RequestFn, "IndexClaim", r.id)
+		if ok and type(res) == "table" and res.ok then
+			UIFx.burst(win, r.color, 22, UDim2.new(0, chip.AbsolutePosition.X - win.AbsolutePosition.X + chip.AbsoluteSize.X / 2, 0, 120), 30)
+			UIFx.sound("reveal", 1.2)
+		end
+	end)
+end
+local function refreshRewards()
+	local ready = 0
+	for _, c in pairs(chips) do
+		local have, total = IndexReward.Progress(Config, c.r.id, state.Discovered, state.DiscoveredVariants)
+		local hex = c.r.rainbow and "FF8CF0" or c.r.color:ToHex()
+		if claimed[c.r.id] then
+			c.b.Text = string.format('<font color="#%s">%s</font>\n✔ Claimed', hex, c.r.id)
+			c.b.BackgroundColor3 = Color3.fromRGB(50, 70, 60)
+		elseif total > 0 and have >= total then
+			ready += 1
+			c.b.Text = string.format("%s\n🎁 CLAIM!", c.r.id)
+			c.b.BackgroundColor3 = c.r.rainbow and Color3.fromRGB(230, 120, 220) or c.r.color
+		else
+			c.b.Text = string.format('<font color="#%s">%s</font>\n%d/%d', hex, c.r.id, have, total)
+			c.b.BackgroundColor3 = Color3.fromRGB(60, 56, 78)
+		end
+	end
+	-- dock badge in ClientUI
+	local hud = player.PlayerGui:FindFirstChild("KiFighterFarmUI")
+	local dock = hud and hud:FindFirstChild("BottomDock")
+	if dock then dock:SetAttribute("IndexBadge", ready) end
+end
+win:GetPropertyChangedSignal("Visible"):Connect(function() if win.Visible then refreshRewards() end end)
+
 DataEvent.OnClientEvent:Connect(function(d)
 	if type(d) ~= "table" then return end
 	if type(d.Discovered) == "table" then state.Discovered = d.Discovered end
 	if type(d.DiscoveredVariants) == "table" then state.DiscoveredVariants = d.DiscoveredVariants end
+	if type(d.IndexClaimed) == "table" then claimed = d.IndexClaimed end
+	refreshRewards()
 	for _, e in ipairs(entries) do refreshEntry(e) end
 	if win.Visible then
 		refreshSummary()

@@ -187,7 +187,7 @@ function TowerConfig.ItemPower(item, boss: boolean?): number
 	local mult = (ok and type(vm) == "number") and vm or 1
 	return math.floor(f.power * (1 + 0.25 * ((item.level or 1) - 1)) * mult * RankConfig.Mult(item.rank) * ZenkaiConfig.FighterPowerMult(item.zk)
 		* WeaponConfig.PowerMult(item.weapon) * TraitConfig.PowerMult(item.trait, boss) * (tonumber(item.evoP) or 1) -- evoP: King Kai Evolution
-		* ExtrasConfig.FusionPowerMult(item)) -- Fusion Dance: host x2.5, partner 0
+		* ExtrasConfig.FusionPowerMult(item)) -- Fusion Dance: host x3, partner 0
 end
 
 -- Dövr (cycle): 200-ü bitirəndən sonra mərtəbələr 1-dən təkrar başlayır, düşmənlər hər dövrdə CycleMult dəfə güclü olur

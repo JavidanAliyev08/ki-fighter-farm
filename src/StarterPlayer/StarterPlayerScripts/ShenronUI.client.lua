@@ -64,18 +64,7 @@ local summonBtn = button(gui, "🐉 Summon Shenron", UDim2.new(0, 190, 0, 44), U
 summonBtn.Visible = false
 stroke(summonBtn, GOLD, 2.5)
 
-local function placeSummon(inv: GuiObject)
-	local rel = inv.AbsolutePosition - gui.AbsolutePosition
-	summonBtn.Position = UDim2.fromOffset(rel.X, rel.Y + inv.AbsoluteSize.Y + 10)
-end
-task.spawn(function()
-	local ui = player.PlayerGui:WaitForChild("InventoryButtonUI", 30)
-	local inv = ui and ui:WaitForChild("InventoryButton", 10)
-	if not (inv and inv:IsA("GuiObject")) then return end
-	placeSummon(inv)
-	inv:GetPropertyChangedSignal("AbsolutePosition"):Connect(function() placeSummon(inv) end)
-	inv:GetPropertyChangedSignal("AbsoluteSize"):Connect(function() placeSummon(inv) end)
-end)
+require(Shared:WaitForChild("HudColumn")).Bind(summonBtn, 4) -- sol sütun: ✨ Extras-ın altında
 
 -- Arzu pəncərəsi
 local win = Instance.new("Frame")

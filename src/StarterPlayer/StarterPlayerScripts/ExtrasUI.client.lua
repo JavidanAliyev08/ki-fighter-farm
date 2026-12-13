@@ -71,8 +71,8 @@ gui:GetPropertyChangedSignal("IgnoreGuiInset"):Connect(function() panelGui.Ignor
 gui:GetPropertyChangedSignal("Enabled"):Connect(function() panelGui.Enabled = gui.Enabled end)
 
 -- toast (düymələrin üstündə qısa mesaj)
-local toast = label(gui, "", UDim2.fromOffset(360, 26), UDim2.new(0, 14, 1, -260), Color3.fromRGB(255, 130, 120))
-toast.TextXAlignment = Enum.TextXAlignment.Left
+local toast = label(gui, "", UDim2.fromOffset(420, 26), UDim2.fromScale(0.5, 0.7), Color3.fromRGB(255, 130, 120))
+toast.AnchorPoint = Vector2.new(0.5, 0.5) -- ekranın ortasında (sol sütunla toqquşmasın)
 toast.Visible = false
 local function say(text, good)
 	toast.Text = text or ""
@@ -87,14 +87,55 @@ local function request(action, ...)
 	return res
 end
 
--- Sol-aşağı düymə sırası ------------------------------------------------------
+-- ✨ Extras düyməsi (sol HUD sütunu, slot 3) + yanında açılan sıra "ExtrasTray":
+-- Radar / Kaioken / Nimbus burada; Scouter.client.lua və SettingsUI.client.lua öz düymələrini bu sıraya qoyur.
+local HudColumn = require(Shared:WaitForChild("HudColumn"))
+local extrasBtn = Instance.new("TextButton")
+extrasBtn.Name = "ExtrasButton"
+extrasBtn.Size = UDim2.fromOffset(84, 64)
+extrasBtn.BackgroundColor3 = Color3.fromRGB(120, 80, 210)
+extrasBtn.Text = ""
+extrasBtn.Parent = gui
+corner(extrasBtn, 14)
+stroke(extrasBtn, Color3.fromRGB(20, 18, 30), 2.5)
+label(extrasBtn, "✨", UDim2.new(1, -8, 0, 32), UDim2.fromOffset(4, 4))
+label(extrasBtn, "Extras", UDim2.new(1, -8, 0, 20), UDim2.new(0, 4, 1, -23), Color3.fromRGB(255, 250, 230))
+HudColumn.Bind(extrasBtn, 3)
+
 local row = Instance.new("Frame")
+row.Name = "ExtrasTray"
 row.BackgroundTransparency = 1
-row.AnchorPoint = Vector2.new(0, 1)
-row.Position = UDim2.new(0, 14, 1, -168)
-row.Size = UDim2.fromOffset(196, 60)
+row.AutomaticSize = Enum.AutomaticSize.X
+row.Size = UDim2.fromOffset(0, 60)
+row.Visible = false
 row.Parent = gui
-do local l = Instance.new("UIListLayout"); l.FillDirection = Enum.FillDirection.Horizontal; l.Padding = UDim.new(0, 8); l.Parent = row end
+do local l = Instance.new("UIListLayout"); l.FillDirection = Enum.FillDirection.Horizontal; l.SortOrder = Enum.SortOrder.LayoutOrder; l.Padding = UDim.new(0, 8); l.Parent = row end
+local rowScale = Instance.new("UIScale")
+rowScale.Parent = row
+HudColumn.OnChange(gui, function(scale, ys)
+	rowScale.Scale = scale
+	row.Position = UDim2.fromOffset(HudColumn.Right(scale), ys[3] + 2 * scale)
+end)
+-- ☰ Menu paneli ilə eyni yerdədir: biri açılanda o biri bağlanır
+local sideRef = nil
+task.spawn(function()
+	local ui = player.PlayerGui:WaitForChild("KiFighterFarmUI", 30)
+	sideRef = ui and ui:WaitForChild("SideButtons", 10)
+	if sideRef then
+		sideRef:GetPropertyChangedSignal("Visible"):Connect(function()
+			if sideRef.Visible then row.Visible = false end
+		end)
+	end
+end)
+local function setTray(open: boolean)
+	row.Visible = open
+	extrasBtn.BackgroundColor3 = open and Color3.fromRGB(160, 110, 255) or Color3.fromRGB(120, 80, 210)
+	if open and sideRef and sideRef.Visible then sideRef.Visible = false end
+end
+row:GetPropertyChangedSignal("Visible"):Connect(function()
+	extrasBtn.BackgroundColor3 = row.Visible and Color3.fromRGB(160, 110, 255) or Color3.fromRGB(120, 80, 210)
+end)
+extrasBtn.MouseButton1Click:Connect(function() setTray(not row.Visible) end)
 
 local function iconButton(icon, key, color)
 	local b = Instance.new("TextButton")
@@ -112,6 +153,7 @@ end
 local radarBtn, radarIcon, radarSub = iconButton("📡", "Radar", Color3.fromRGB(70, 140, 220))
 local kaiokenBtn, kaiokenIcon, kaiokenSub = iconButton("🔥", "Kaioken", Color3.fromRGB(200, 50, 45))
 local nimbusBtn, nimbusIcon, nimbusSub = iconButton("☁️", "Nimbus [N]", Color3.fromRGB(235, 185, 50))
+radarBtn.LayoutOrder, kaiokenBtn.LayoutOrder, nimbusBtn.LayoutOrder = 1, 2, 3 -- Scouter 4, Settings 10
 
 -- Dragon Radar -----------------------------------------------------------------
 local arrow = label(radarBtn, "▲", UDim2.fromOffset(30, 30), UDim2.fromOffset(15, 6), Color3.fromRGB(255, 160, 40))
@@ -162,8 +204,8 @@ end)
 
 -- Kaioken paneli ------------------------------------------------------------------
 local kPanel = Instance.new("Frame")
-kPanel.AnchorPoint = Vector2.new(0, 1)
-kPanel.Position = UDim2.new(0, 14, 1, -236)
+kPanel.AnchorPoint = Vector2.new(0.5, 0.5)
+kPanel.Position = UDim2.fromScale(0.5, 0.5)
 kPanel.Size = UDim2.fromOffset(360, 270)
 kPanel.BackgroundColor3 = PANEL
 kPanel.Visible = false
@@ -306,9 +348,8 @@ local function startFlight(char: Model)
 			vel += Vector3.new(math.clamp(pos.X, -h, h) - pos.X, 0, math.clamp(pos.Z, -h, h) - pos.Z) * 4
 		end
 		local g = FC.GroundY(pos, { char }) or 0
-		local top = g + FC.Map.maxAlt
-		if g < FC.Map.ceiling then top = math.min(top, FC.Map.ceiling) end
-		if pos.Y >= top and vel.Y > 0 then vel = Vector3.new(vel.X, 0, vel.Z) end
+		local _, top = FC.Clamp(pos, FC.ZoneAt(pos) or { kind = "map" }, g)
+				if pos.Y >= top and vel.Y > 0 then vel = Vector3.new(vel.X, 0, vel.Z) end
 		lv.VectorVelocity = vel + Vector3.new(0, math.sin(os.clock() * 2) * 0.6, 0)
 	end)
 end

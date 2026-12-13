@@ -21,7 +21,10 @@ local HAND_R = V(1.33, 2.3, -0.1)
 local SCALE = 0.8
 local OWN_MAX, OTHER_MAX = 6, 3
 local OTHER_RANGE = 220
-local FIGHT_RANGE = 45
+local FIGHT_RANGE = (function()
+	local ok, E = pcall(require, Shared:WaitForChild("EventConfig"))
+	return ok and E.Invasion and E.Invasion.squadRange or 90
+end)()
 -- formasiya (sahibin lokal fəzası: +Z = arxa)
 local SLOTS = { V(-3.5, 0, 5), V(3.5, 0, 5), V(-7.5, 0, 8.5), V(7.5, 0, 8.5), V(-2.5, 0, 11), V(2.5, 0, 11) }
 local rng = Random.new()
@@ -105,6 +108,7 @@ local function buildSoldier(e)
 	local ok, m = pcall(Builder.Build, e.id, e.level, CFrame.new(), e.variant, e.rank, e.zk, e.weapon)
 	if not ok or not m then return nil end
 	CollectionService:RemoveTag(m, "KFF_Fighter")
+	CollectionService:AddTag(m, "KFF_Squad") -- Settings effektləri bu əsgərlərə də tətbiq etsin (KFF_Fighter-dən kənar qalır)
 	local info = m:FindFirstChild("Info")
 	if info then info:Destroy() end
 	m:ScaleTo(m:GetScale() * SCALE)

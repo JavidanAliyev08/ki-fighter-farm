@@ -308,26 +308,32 @@ UserInputService.InputBegan:Connect(function(input, processed)
 	if input.KeyCode == KEY then scan() end
 end)
 
--- telefon düyməsi
-if UserInputService.TouchEnabled then
-	local tg = Instance.new("ScreenGui")
-	tg.Name = "ScouterTouch"
-	tg.ResetOnSpawn = false
-	tg.DisplayOrder = 15
-	tg.Parent = player:WaitForChild("PlayerGui")
+-- düymə: ✨ Extras sırasında (ExtrasUI "ExtrasTray"), yalnız Scouter alınıbsa
+task.spawn(function()
+	local ui = player:WaitForChild("PlayerGui"):WaitForChild("ExtrasUI", 30)
+	local tray = ui and ui:WaitForChild("ExtrasTray", 10)
+	if not tray then return end
 	local b = Instance.new("TextButton")
-	b.AnchorPoint = Vector2.new(0, 1)
-	b.Position = UDim2.new(0, 282, 1, -215) -- sol altda Radar / Kaioken / Nimbus sırasının yanında
-	b.Size = UDim2.fromOffset(64, 64)
-	b.BackgroundColor3 = Color3.fromRGB(30, 60, 40)
-	b.BackgroundTransparency = 0.2
-	b.Font = Enum.Font.Code
-	b.TextScaled = true
-	b.TextColor3 = GREEN
-	b.Text = "📡"
-	b.Visible = player:GetAttribute("HasScouter") == true
-	player:GetAttributeChangedSignal("HasScouter"):Connect(function() b.Visible = player:GetAttribute("HasScouter") == true end)
-	b.Parent = tg
-	Instance.new("UICorner", b).CornerRadius = UDim.new(0.5, 0)
+	b.Name = "ScouterButton"
+	b.LayoutOrder = 4
+	b.Size = UDim2.fromOffset(60, 60)
+	b.BackgroundColor3 = Color3.fromRGB(30, 90, 50)
+	b.Text = ""
+	Instance.new("UICorner", b).CornerRadius = UDim.new(0, 14)
+	do local s = Instance.new("UIStroke"); s.Color = Color3.fromRGB(20, 18, 30); s.Thickness = 2.5; s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border; s.Parent = b end
+	for _, t in ipairs({ { "🥽", UDim2.new(1, -8, 0, 34), UDim2.fromOffset(4, 4), Color3.new(1, 1, 1) },
+		{ UserInputService.KeyboardEnabled and "Scouter [T]" or "Scouter", UDim2.new(1, -6, 0, 16), UDim2.new(0, 3, 1, -19), GREEN } }) do
+		local l = Instance.new("TextLabel")
+		l.BackgroundTransparency = 1
+		l.Font = Enum.Font.FredokaOne
+		l.TextScaled = true
+		l.Text, l.Size, l.Position, l.TextColor3 = t[1], t[2], t[3], t[4]
+		local s = Instance.new("UIStroke"); s.Thickness = 1.5; s.Parent = l
+		l.Parent = b
+	end
+	local function vis() b.Visible = player:GetAttribute("HasScouter") == true end
+	vis()
+	player:GetAttributeChangedSignal("HasScouter"):Connect(vis)
+	b.Parent = tray
 	b.Activated:Connect(scan)
-end
+end)

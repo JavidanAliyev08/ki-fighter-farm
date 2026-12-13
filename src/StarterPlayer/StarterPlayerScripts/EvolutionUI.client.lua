@@ -272,6 +272,15 @@ local function partnerAvailable(partnerId: string, exceptUid: string): boolean
 	return false
 end
 
+-- yalnız əldə olan fighterlərin yolları: füzyon yolu partnyor nüsxəsi varsa görünür
+local function evosOf(uid, item)
+	local out = {}
+	for _, e in ipairs(EvolutionConfig.ByFrom[item.id] or {}) do
+		if not e.partner or partnerAvailable(e.partner, uid) then table.insert(out, e) end
+	end
+	return #out > 0 and out or nil
+end
+
 -- { {text, ok}, ... } + hamısı ödənirmi
 local function requirements(uid, item, evo)
 	local toDef = Config.FighterById[evo.to]
@@ -307,7 +316,7 @@ local function requirements(uid, item, evo)
 end
 
 local function anyReady(uid, item): boolean
-	for _, evo in ipairs(EvolutionConfig.ByFrom[item.id] or {}) do
+	for _, evo in ipairs(evosOf(uid, item) or {}) do
 		local _, all = requirements(uid, item, evo)
 		if all then return true end
 	end
@@ -377,7 +386,7 @@ end
 
 local function renderCard(pop: boolean?)
 	local item = selectedUid and state.inventory[selectedUid]
-	local evos = item and EvolutionConfig.ByFrom[item.id]
+	local evos = item and evosOf(selectedUid, item)
 	for _, c in ipairs(paths:GetChildren()) do
 		if c:IsA("GuiButton") then c:Destroy() end
 	end
@@ -455,7 +464,7 @@ buildList = function(force: boolean?)
 	for _, uid in pairs(state.placed) do placed[uid] = true end
 	local entries = {}
 	for uid, item in pairs(state.inventory) do
-		if EvolutionConfig.ByFrom[item.id] then
+		if evosOf(uid, item) then
 			table.insert(entries, { uid = uid, item = item, ready = anyReady(uid, item), placed = placed[uid] == true,
 				order = Config.RarityById[Config.FighterById[item.id].rarity].order, income = incomeOf(item) })
 		end
@@ -466,7 +475,7 @@ buildList = function(force: boolean?)
 		if a.income ~= b.income then return a.income > b.income end
 		return (tonumber(a.uid) or 0) < (tonumber(b.uid) or 0)
 	end)
-	if selectedUid and not (state.inventory[selectedUid] and EvolutionConfig.ByFrom[state.inventory[selectedUid].id]) then selectedUid = nil end
+	if selectedUid and not (state.inventory[selectedUid] and evosOf(selectedUid, state.inventory[selectedUid])) then selectedUid = nil end
 	if not selectedUid and entries[1] then selectedUid = entries[1].uid end
 	local sig = tostring(selectedUid)
 	for _, e in ipairs(entries) do sig ..= "|" .. e.uid .. e.item.id .. tostring(e.ready) .. (e.item.level or 1) end
@@ -476,7 +485,7 @@ buildList = function(force: boolean?)
 		if c:IsA("GuiButton") or c:IsA("TextLabel") then c:Destroy() end
 	end
 	if #entries == 0 then
-		local hint = label(list, "No fighter can evolve yet.\nGet Goku, Vegeta, Gohan, Piccolo, Frieza, Buu or Goten & Trunks!", UDim2.new(1, 0, 0, 90), nil, Color3.fromRGB(200, 210, 240))
+		local hint = label(list, "None of your fighters can evolve yet.", UDim2.new(1, 0, 0, 90), nil, Color3.fromRGB(200, 210, 240))
 		hint.TextWrapped = true
 	end
 	for i, e in ipairs(entries) do

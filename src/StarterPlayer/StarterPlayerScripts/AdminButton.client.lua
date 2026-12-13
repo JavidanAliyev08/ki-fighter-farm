@@ -57,6 +57,13 @@ openBtn.TextScaled = true
 openBtn.TextColor3 = Color3.new(1, 1, 1)
 openBtn.Text = "Admin"
 openBtn.Parent = gui
+-- sol HUD sütununun (HudColumn) sağında, yuxarıda: Menu / Inventory ilə üst-üstə düşməsin
+do
+	local HudColumn = require(Shared:WaitForChild("HudColumn"))
+	HudColumn.OnChange(gui, function(scale, _, top)
+		openBtn.Position = UDim2.fromOffset(HudColumn.Right(scale), top)
+	end)
+end
 round(openBtn, 10)
 outline(openBtn)
 
@@ -358,7 +365,7 @@ do
 	-- Phase 1-də: Rose cutscene -> Phase 2 (tam can); Phase 2-də: qələbə
 	button(r5, "Kill boss", Color3.fromRGB(60, 170, 90), 1 / 4, function() act("BlackGokuKill") end)
 	local r6 = row(30)
-	button(r6, "🌸 Rose (HP < 300B)", Color3.fromRGB(255, 115, 190), 1 / 3, function() act("BlackGokuRose") end)
+	button(r6, "🌸 Rose (HP < 250B)", Color3.fromRGB(255, 115, 190), 1 / 3, function() act("BlackGokuRose") end)
 	button(r6, "Grab me (Clash)", Color3.fromRGB(70, 140, 255), 1 / 3, function() act("BlackGokuGrab") end)
 	button(r6, "✈ Boss fly / land", Color3.fromRGB(90, 170, 230), 1 / 3, function() act("BlackGokuAir") end)
 	-- Beerus (Plaza)
@@ -367,6 +374,13 @@ do
 	button(rbee, "😋 Feed", Color3.fromRGB(220, 170, 80), 1 / 4, function() act("BeerusTest", "feed") end)
 	button(rbee, "💥 Hakai", Color3.fromRGB(150, 60, 200), 1 / 4, function() act("BeerusTest", "hakai") end)
 	button(rbee, "Clear buff", Color3.fromRGB(110, 100, 120), 1 / 4, function() act("BeerusTest", "clear") end)
+	-- Sky events (server-wide Ki boost)
+	local rsky = row(30)
+	button(rsky, "🌩 Ki Storm", Color3.fromRGB(130, 100, 240), 1 / 5, function() act("SkyTest", "KiStorm") end)
+	button(rsky, "🌕 Full Moon", Color3.fromRGB(170, 170, 200), 1 / 5, function() act("SkyTest", "FullMoon") end)
+	button(rsky, "☀ Namek Suns", Color3.fromRGB(80, 190, 110), 1 / 5, function() act("SkyTest", "NamekSun") end)
+	button(rsky, "☄ Meteors", Color3.fromRGB(230, 120, 50), 1 / 5, function() act("SkyTest", "MeteorShower") end)
+	button(rsky, "Sky: end", Color3.fromRGB(110, 100, 120), 1 / 5, function() act("SkyTest", "end") end)
 	-- Frieza Force Invasion (Plaza)
 	local rinv = row(30)
 	button(rinv, "🛸 Invasion: start", Color3.fromRGB(170, 80, 220), 1 / 3, function() act("InvasionTest", "start") end)
@@ -444,6 +458,14 @@ do
 	button(r, "Offline 1h", OFF, 1 / 3, function() act("Offline", 1) end).TextColor3 = Color3.fromRGB(15, 15, 25)
 	button(r, "Offline 3h", OFF, 1 / 3, function() act("Offline", 3) end).TextColor3 = Color3.fromRGB(15, 15, 25)
 	button(r, "Offline 6h", OFF, 1 / 3, function() act("Offline", 6) end).TextColor3 = Color3.fromRGB(15, 15, 25)
+end
+
+-- Index rewards -----------------------------------------------------------
+header("Index rewards")
+do
+	local r = row(30)
+	button(r, "📖 Discover all", Color3.fromRGB(70, 200, 170), 1 / 2, function() act("IndexTest", "all") end)
+	button(r, "Reset claims", Color3.fromRGB(110, 100, 120), 1 / 2, function() act("IndexTest", "reset") end)
 end
 
 -- Traits ------------------------------------------------------------------

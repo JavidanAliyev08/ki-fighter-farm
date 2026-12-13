@@ -16,6 +16,7 @@ local WeaponConfig = require(Shared:WaitForChild("WeaponConfig"))
 local TraitConfig = require(Shared:WaitForChild("TraitConfig"))
 local ZenkaiConfig = require(Shared:WaitForChild("ZenkaiConfig"))
 local ConfirmDialog = require(Shared:WaitForChild("ConfirmDialog"))
+local HudColumn = require(Shared:WaitForChild("HudColumn")) -- sol sütun: Menu / Inventory / Extras / Shenron
 local FighterBuilder = require(Shared:WaitForChild("FighterBuilder"))
 local CollectionService = game:GetService("CollectionService")
 local Remotes = ReplicatedStorage:WaitForChild("Remotes")
@@ -54,6 +55,22 @@ local function label(parent, text, size, pos, color)
 end
 local ButtonStyle = require(Shared:WaitForChild("ButtonStyle"))
 local PanelStyle = require(Shared:WaitForChild("PanelStyle"))
+local UIFx = require(Shared:WaitForChild("UIFx"))
+-- cards cascade in when a window opens (reuses the card's own UIScale so hover still works)
+local function cascade(body)
+	local items = {}
+	for _, c in ipairs(body:GetChildren()) do
+		if c:IsA("GuiObject") and c.Visible then table.insert(items, c) end
+	end
+	table.sort(items, function(a, b) return a.LayoutOrder < b.LayoutOrder end)
+	for i, c in ipairs(items) do
+		if i > 18 then break end
+		local sc = c:FindFirstChildOfClass("UIScale")
+		if not sc then sc = Instance.new("UIScale"); sc.Name = "HoverScale"; sc.Parent = c end
+		sc.Scale = 0.55
+		TweenService:Create(sc, TweenInfo.new(0.32, Enum.EasingStyle.Back, Enum.EasingDirection.Out, 0, false, 0.06 + i * 0.03), { Scale = 1 }):Play()
+	end
+end
 local function button(parent, text, size, pos, color)
 	local b = Instance.new("TextButton")
 	b.AutoButtonColor = true; b.Font = FONT; b.TextScaled = true
@@ -140,15 +157,24 @@ local coinsLabel = label(top, "0 " .. CUR, UDim2.new(1, -100, 0.6, 0), UDim2.new
 coinsLabel.TextXAlignment = Enum.TextXAlignment.Left
 local incomeLabel = label(top, "+0 " .. CUR .. "/s", UDim2.new(1, -100, 0.3, 0), UDim2.new(0, 96, 0.66, 0), Color3.fromRGB(140, 255, 150))
 incomeLabel.TextXAlignment = Enum.TextXAlignment.Left
--- the coin wiggles when your Ki changes
-do
-	local lastText = ""
-	coinsLabel:GetPropertyChangedSignal("Text"):Connect(function()
-		if coinsLabel.Text == lastText then return end
-		lastText = coinsLabel.Text
+-- Ki rolls smoothly to its new value; the coin wiggles; big jumps float a "+X" / "-X"
+local setCoins = UIFx.counter(coinsLabel, function(v) return fmt(math.floor(v + 0.5)) .. " " .. CUR end, 0.75)
+local lastCoins: number? = nil
+local function showCoins(value, income)
+	if lastCoins and value ~= lastCoins then
 		coin.Rotation = -14
 		TweenService:Create(coin, TweenInfo.new(0.35, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Rotation = 0 }):Play()
-	end)
+		local diff = value - lastCoins
+		local passive = math.max(income or 0, 1) * 2.5
+		if diff > passive then
+			UIFx.floatText(top, "+" .. fmt(diff), Color3.fromRGB(255, 225, 90), UDim2.new(0, 96, 0.3, 0))
+			UIFx.punch(coinsLabel, 0.15)
+		elseif diff < 0 then
+			UIFx.floatText(top, "-" .. fmt(-diff), Color3.fromRGB(255, 110, 110), UDim2.new(0, 96, 0.3, 0))
+		end
+	end
+	lastCoins = value
+	setCoins(value)
 end
 
 -- Side buttons --------------------------------------------------------------
@@ -204,7 +230,7 @@ side.Position = UDim2.new(0, 10 + MENU_SIZE + 10, 0.5, 0)
 side.Visible = false
 local menuBtn = button(gui, "☰\nMenu", UDim2.fromOffset(MENU_SIZE, MENU_SIZE), UDim2.new(0, 10, 0.5, 0), Color3.fromRGB(150, 95, 60))
 menuBtn.Name = "MenuButton"
-menuBtn.AnchorPoint = Vector2.new(0, 0.5)
+HudColumn.Bind(menuBtn, 1)
 ButtonStyle.addShine(menuBtn)
 -- sağ alt küncdə "E" nişanı (yalnız klaviatura varsa)
 local keyBadge = Instance.new("TextLabel")
@@ -230,7 +256,10 @@ sideScale.Parent = side
 local sideFitSize: UDim2? = nil
 -- Alçaq ekranda (telefon) sütun sayı artırılır (2..5) ki, sıra azalsın və düymələr çox kiçilməsin.
 local function fitSide()
-	local W, H = gui.AbsoluteSize.X, gui.AbsoluteSize.Y
+	-- gui-nin öz UIScale-i (Studio MobileUIScale) varsa offset vahidinə çevir
+	local gs = gui:FindFirstChildOfClass("UIScale")
+	local k = (gs and gs.Scale > 0) and gs.Scale or 1
+	local W, H = gui.AbsoluteSize.X / k, gui.AbsoluteSize.Y / k
 	if H <= 0 then return end
 	local n = 0
 	for _, c in ipairs(side:GetChildren()) do
@@ -238,11 +267,14 @@ local function fitSide()
 	end
 	n = math.max(n, 1)
 	-- yuxarı-sol boşdur; Admin düyməsi (x 12..152) varsa panel onun sağından başlayır ki, üst-üstə düşməsin
-	local x = 10 + MENU_SIZE + 10
+	-- sol sütunun (HudColumn) sağında, Roblox topbar-ının altı ilə Ki yazısının üstü arasında
+	local colScale, _, colTop, colBottom = HudColumn.Layout(gui)
+	local x = HudColumn.Right(colScale)
+	local top = colTop
+	-- Admin düyməsi (AdminButton) sütunun sağında yuxarıdadır: panel onun altından başlayır
 	local adm = player.PlayerGui:FindFirstChild("AdminPanelButton", true)
-	if adm and adm:IsA("GuiObject") and adm.Visible then x = math.max(x, 12 + 140 + 10) end
-	local top = 10
-	local bottom = H - 168 - 60 - 10 -- ExtrasUI sol-alt sırasının üstü
+	if adm and adm:IsA("GuiObject") and adm.Visible then top += 42 + 8 end
+	local bottom = colBottom
 	local band = math.max(bottom - top, 120)
 	local bestS, bestCols, bestH = -1, 2, 0
 	for cols = 2, 5 do
@@ -262,6 +294,7 @@ local function fitSide()
 	side.Position = UDim2.new(0, x, 0, y)
 end
 gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(fitSide)
+game:GetService("GuiService"):GetPropertyChangedSignal("TopbarInset"):Connect(fitSide)
 -- başqa skriptlər (DailyUI və s.) ölçünü 2 sütuna qaytaranda yenidən sığdır
 side:GetPropertyChangedSignal("Size"):Connect(function()
 	if side.Size ~= sideFitSize then task.defer(fitSide) end
@@ -327,6 +360,9 @@ local function makeWindow(title, accent)
 	grid.CellPadding = UDim2.fromOffset(10, 10)
 	grid.SortOrder = Enum.SortOrder.LayoutOrder
 	grid.Parent = body
+	w:GetPropertyChangedSignal("Visible"):Connect(function()
+		if w.Visible then task.defer(cascade, body) end
+	end)
 	return w, body, grid
 end
 
@@ -505,6 +541,28 @@ local function toast(text, kind)
 	l.TextXAlignment = Enum.TextXAlignment.Left
 	local sc = Instance.new("UIScale"); sc.Scale = 0.7; sc.Parent = f
 	TweenService:Create(sc, TweenInfo.new(0.25, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1 }):Play()
+	-- time-left bar along the bottom
+	local timer = Instance.new("Frame")
+	timer.AnchorPoint = Vector2.new(0, 1)
+	timer.Position = UDim2.new(0, 10, 1, -3)
+	timer.Size = UDim2.new(1, -20, 0, 3)
+	timer.BackgroundColor3 = PanelStyle.lighter(col, 0.35)
+	timer.BorderSizePixel = 0
+	timer.Parent = f
+	PanelStyle.corner(timer, 2)
+	TweenService:Create(timer, TweenInfo.new(3.2, Enum.EasingStyle.Linear), { Size = UDim2.new(0, 0, 0, 3) }):Play()
+	if kind == "error" then
+		-- error: quick side-to-side shake + low buzz
+		UIFx.sound("error")
+		task.spawn(function()
+			for _, dx in ipairs({ 10, -9, 7, -5, 3, 0 }) do
+				if not f.Parent then break end
+				bar.Position = UDim2.fromOffset(5 + dx, 5)
+				l.Position = UDim2.fromOffset(54 + dx, 6)
+				task.wait(0.035)
+			end
+		end)
+	end
 	task.delay(3.2, function()
 		TweenService:Create(sc, TweenInfo.new(0.3, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { Scale = 0.6 }):Play()
 		TweenService:Create(f, TweenInfo.new(0.3), { BackgroundTransparency = 1 }):Play()
@@ -602,6 +660,7 @@ newBadge.BackgroundColor3 = Color3.fromRGB(230, 50, 80)
 newBadge.Rotation = 12
 corner(newBadge, 8)
 newBadge.Visible = false
+UIFx.pulse(newBadge, 0.12, 0.4)
 for _, d in ipairs(revealCard:GetDescendants()) do if d:IsA("GuiObject") then d.ZIndex = 52 end end
 local flash = Instance.new("Frame")
 flash.Size = UDim2.fromScale(1, 1)
@@ -614,7 +673,17 @@ local function playReveal(cube, result)
 	local fighter = Config.FighterById[result.fighterId]
 	local rarity = Config.RarityById[fighter.rarity]
 	local variant = Config.VariantById[result.variant or "Normal"]
+	overlay.BackgroundTransparency = 1
 	overlay.Visible = true
+	TweenService:Create(overlay, TweenInfo.new(0.25), { BackgroundTransparency = 0.35 }):Play()
+	for _, ray in ipairs(rays:GetChildren()) do ray.BackgroundTransparency = 0 end
+	rays.Size = UDim2.fromOffset(500, 500)
+	TweenService:Create(rays, TweenInfo.new(0.6, Enum.EasingStyle.Quart), { Size = UDim2.fromOffset(760, 760) }):Play()
+	local popIn = revealCard:FindFirstChild("PopScale")
+	if popIn then
+		popIn.Scale = 0.6
+		TweenService:Create(popIn, TweenInfo.new(0.35, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1 }):Play()
+	end
 	revealHint.Text = ""
 	revealInfo.Text = ""
 	revealVariant.Text = ""
@@ -633,8 +702,15 @@ local function playReveal(cube, result)
 		revealName.Text = f.name
 		paintRarity(revealName, r)
 		revealStroke.Color = r.color
+		UIFx.sound("tick", 0.85 + (i / steps) * 0.6)
 		task.wait(0.03 + (i / steps) ^ 2 * 0.15)
 	end
+	-- the reveal hit: sound, shockwave, sparks; bigger rarities shake the screen
+	UIFx.sound("reveal", rarity.order >= 6 and 0.9 or 1.1)
+	local burstCol = (variant.id ~= "Normal") and variant.color or rarity.color
+	UIFx.ring(overlay, burstCol, UDim2.fromScale(0.5, 0.5), 300 + rarity.order * 60, 53)
+	if rarity.order >= 3 then UIFx.burst(overlay, burstCol, 10 + rarity.order * 4, UDim2.fromScale(0.5, 0.5), 53) end
+	if rarity.order >= 6 then UIFx.shake(1 + (rarity.order - 6) * 0.4, 0.6) end
 	-- big flash for Mythic and above
 	if rarity.order >= 6 then
 		flash.BackgroundColor3 = rarity.color
@@ -658,6 +734,13 @@ local function playReveal(cube, result)
 	local hold = (state.Owned and state.Owned.FastOpen) and 1 or 1.8
 	if rarity.order >= 6 or variant.mult >= 4 then hold += 1 end
 	task.wait(hold)
+	-- outro: card shrinks away, dim + rays fade
+	local pop = revealCard:FindFirstChild("PopScale")
+	local outInfo = TweenInfo.new(0.22, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+	if pop then TweenService:Create(pop, outInfo, { Scale = 0.6 }):Play() end
+	TweenService:Create(overlay, outInfo, { BackgroundTransparency = 1 }):Play()
+	for _, ray in ipairs(rays:GetChildren()) do TweenService:Create(ray, outInfo, { BackgroundTransparency = 1 }):Play() end
+	task.wait(0.23)
 	overlay.Visible = false
 end
 
@@ -709,6 +792,152 @@ for i, cube in ipairs(Config.Capsules) do
 		end
 	end)
 end
+
+-- Shop hero banner + filter tabs (own function scope: near the 200-locals limit) ---------------
+-- Featured = the best capsule you can buy right now. Tabs filter the cards (card.LayoutOrder = Config.Capsules index).
+local shopHero = {}
+;(function()
+	local HERO_H, TAB_H = 104, 34
+	local TOP = 68
+	local hero = Instance.new("Frame")
+	hero.Name = "Hero"
+	hero.Position = UDim2.new(0, 12, 0, TOP)
+	hero.Size = UDim2.new(1, -24, 0, HERO_H)
+	hero.ClipsDescendants = true
+	hero.Parent = shopWin
+	-- slow light sweep behind the banner
+	local sweepF = Instance.new("Frame")
+	sweepF.Size = UDim2.fromScale(1, 1)
+	sweepF.BackgroundColor3 = Color3.new(1, 1, 1)
+	sweepF.BorderSizePixel = 0
+	sweepF.Parent = hero
+	local sweep = Instance.new("UIGradient")
+	sweep.Rotation = 25
+	sweep.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.45, 1), NumberSequenceKeypoint.new(0.5, 0.85), NumberSequenceKeypoint.new(0.55, 1), NumberSequenceKeypoint.new(1, 1) })
+	sweep.Offset = Vector2.new(-1, 0)
+	sweep.Parent = sweepF
+	TweenService:Create(sweep, TweenInfo.new(3.5, Enum.EasingStyle.Linear, Enum.EasingDirection.In, -1), { Offset = Vector2.new(1, 0) }):Play()
+	local icon = Instance.new("Frame")
+	icon.Size = UDim2.fromOffset(84, 84)
+	icon.Position = UDim2.fromOffset(16, 10)
+	icon.Parent = hero
+	local tag = label(hero, "⭐ FEATURED", UDim2.fromOffset(130, 20), UDim2.fromOffset(112, 8), Color3.fromRGB(255, 220, 90))
+	tag.TextXAlignment = Enum.TextXAlignment.Left
+	local name = label(hero, "", UDim2.new(1, -300, 0, 36), UDim2.fromOffset(112, 28))
+	name.TextXAlignment = Enum.TextXAlignment.Left
+	local info = label(hero, "", UDim2.new(1, -300, 0, 22), UDim2.fromOffset(112, 70), Color3.fromRGB(230, 230, 245))
+	info.TextXAlignment = Enum.TextXAlignment.Left
+	info.RichText = true
+	local buy = button(hero, "Buy", UDim2.fromOffset(170, 58), UDim2.new(1, -184, 0.5, -29), Color3.fromRGB(60, 170, 90))
+	ButtonStyle.addShine(buy)
+	local featured = nil
+	buy.MouseButton1Click:Connect(function()
+		if not featured then return end
+		local r = request("OpenCapsule", featured.id)
+		if r and r.ok then UIFx.burst(hero, featured.color, 14, UDim2.new(1, -100, 0.5, 0)) end
+	end)
+
+	-- tabs
+	local tabs = Instance.new("Frame")
+	tabs.BackgroundTransparency = 1
+	tabs.Position = UDim2.new(0, 12, 0, TOP + HERO_H + 10)
+	tabs.Size = UDim2.new(1, -24, 0, TAB_H)
+	tabs.Parent = shopWin
+	local tl = Instance.new("UIListLayout")
+	tl.FillDirection = Enum.FillDirection.Horizontal
+	tl.Padding = UDim.new(0, 8)
+	tl.SortOrder = Enum.SortOrder.LayoutOrder
+	tl.Parent = tabs
+	-- short windows (phones): drop the banner, keep the tabs
+	local function layoutShop()
+		local h = shopWin.AbsoluteSize.Y
+		local pop = shopWin:FindFirstChild("PopScale")
+		if pop and pop.Scale > 0 then h /= pop.Scale end
+		local showHero = h >= 430
+		hero.Visible = showHero
+		local heroH = showHero and (HERO_H + 10) or 0
+		tabs.Position = UDim2.new(0, 12, 0, TOP + heroH)
+		shopBody.Position = UDim2.new(0, 12, 0, TOP + heroH + TAB_H + 8)
+		shopBody.Size = UDim2.new(1, -24, 1, -(80 + heroH + TAB_H + 8))
+	end
+	shopWin:GetPropertyChangedSignal("AbsoluteSize"):Connect(layoutShop)
+	task.defer(layoutShop)
+	local TABS = {
+		{ "All", "All" },
+		{ "Open", "🔓 Unlocked" },
+		{ "Limited", "📦 Limited" },
+		{ "Locked", "🔒 Locked" },
+	}
+	local current = "All"
+	local tabBtns = {}
+	local ON, OFF = Color3.fromRGB(255, 170, 50), Color3.fromRGB(80, 74, 100)
+
+	local function unlocked(cube) return (state.TotalEarned or 0) >= cube.unlockEarned end
+	local function inStock(cube)
+		local cs = state.CapStock
+		if not (cs and CapsuleStock.IsLimited(cube.id)) then return true end
+		return (cs.Stock[cube.id] or 0) - ((cs.Bought or {})[cube.id] or 0) > 0
+	end
+	local FILTER = {
+		All = function() return true end,
+		Open = unlocked,
+		Limited = function(c) return CapsuleStock.IsLimited(c.id) end,
+		Locked = function(c) return not unlocked(c) end,
+	}
+
+	local function applyFilter(animate)
+		for _, card in ipairs(shopBody:GetChildren()) do
+			if card:IsA("GuiObject") then
+				local cube = Config.Capsules[card.LayoutOrder]
+				if cube then card.Visible = FILTER[current](cube) end
+			end
+		end
+		for key, b in pairs(tabBtns) do b.BackgroundColor3 = key == current and ON or OFF end
+		if animate then cascade(shopBody) end
+	end
+
+	for i, t in ipairs(TABS) do
+		local b = button(tabs, t[2], UDim2.new(0.25, -6, 1, 0), nil, OFF)
+		b.LayoutOrder = i
+		tabBtns[t[1]] = b
+		b.MouseButton1Click:Connect(function()
+			current = t[1]
+			applyFilter(true)
+		end)
+	end
+
+	local function bestOdds(cube)
+		local best
+		for _, r in ipairs(Config.Rarities) do
+			local w = cube.weights[r.id]
+			if w and w > 0 then best = r end
+		end
+		if not best then return "" end
+		local hex = best.rainbow and "FF8CF0" or best.color:ToHex()
+		return string.format('Up to <font color="#%s">%s</font> (%s%%)', hex, best.id, string.format("%g", cube.weights[best.id]))
+	end
+
+	function shopHero.refresh()
+		local pick = nil
+		for _, cube in ipairs(Config.Capsules) do
+			if unlocked(cube) and inStock(cube) then pick = cube end
+		end
+		pick = pick or Config.Capsules[1]
+		if pick ~= featured then
+			featured = pick
+			PanelStyle.card(hero, pick.color, 3)
+			PanelStyle.capsuleIcon(icon, pick.color, pick.accent)
+			name.Text = pick.name
+			name.TextColor3 = pick.color
+			sweepF.BackgroundColor3 = PanelStyle.lighter(pick.color, 0.5)
+		end
+		local stock = CapsuleStock.IsLimited(pick.id) and state.CapStock and ((state.CapStock.Stock[pick.id] or 0) - ((state.CapStock.Bought or {})[pick.id] or 0)) or nil
+		info.Text = bestOdds(pick) .. (stock and ("   •   📦 " .. stock .. " left") or "")
+		buy.Text = "Buy  " .. fmt(pick.price) .. " " .. CUR
+		buy.BackgroundColor3 = (state.Coins or 0) >= pick.price and Color3.fromRGB(60, 170, 90) or Color3.fromRGB(90, 90, 100)
+		applyFilter(false)
+	end
+end)()
 
 -- Game pass cards -----------------------------------------------------------
 local passButtons = {}
@@ -1135,6 +1364,7 @@ local function refreshShopAffordability()
 			b.BackgroundColor3 = state.Coins >= price and Color3.fromRGB(60, 170, 90) or Color3.fromRGB(90, 90, 100)
 		end
 	end
+	if shopHero.refresh then shopHero.refresh() end
 end
 
 -- Stok pəncərəsi bitəndə yeni stoku almaq üçün (Sync: boş əməliyyat, server məlumatı göndərir); hər saniyə geri sayım
@@ -1687,7 +1917,7 @@ DataEvent.OnClientEvent:Connect(function(data)
 	state.EggsAt = os.clock()
 	state.Capsules = state.Capsules or {}
 	state.Eggs = state.Eggs or {}
-	coinsLabel.Text = fmt(data.Coins) .. " " .. CUR
+	showCoins(data.Coins, data.Income)
 	incomeLabel.Text = "+" .. fmt(data.Income) .. " " .. CUR .. "/s"
 	state.Owned = state.Owned or {}
 	refreshShopAffordability()
@@ -1731,3 +1961,136 @@ for _, info in pairs(upgCards) do
 	end)
 end
 refreshUpgrades()
+
+-- Bottom dock ------------------------------------------------------------------
+-- Big quick buttons along the bottom centre with red badge dots. They open the same windows as the side menu;
+-- Index is opened through SideButtons attrs DockOpen/DockSeq (IndexUI listens). IndexUI sets dock attr IndexBadge.
+-- (own function scope: this script is close to Luau's 200-locals limit)
+;(function()
+local dock = Instance.new("Frame")
+dock.Name = "BottomDock"
+dock.AnchorPoint = Vector2.new(0.5, 1)
+dock.Position = UDim2.new(0.5, 0, 1, -10)
+dock.BackgroundTransparency = 1
+dock.Parent = gui
+local dockScale = Instance.new("UIScale")
+dockScale.Parent = dock
+local dockList = Instance.new("UIListLayout")
+dockList.FillDirection = Enum.FillDirection.Horizontal
+dockList.HorizontalAlignment = Enum.HorizontalAlignment.Center
+dockList.VerticalAlignment = Enum.VerticalAlignment.Bottom
+dockList.Padding = UDim.new(0, 8)
+dockList.SortOrder = Enum.SortOrder.LayoutOrder
+dockList.Parent = dock
+
+local DOCK_SIZE = 70
+local dockBadges = {}
+local function dockButton(order, key, text, color, onClick)
+	-- text = "icon\nName": the name goes to the button label (bottom), the icon gets its own big label
+	local icon, word = string.match(text, "^(.-)\n(.*)$")
+	local b = button(dock, word or text, UDim2.fromOffset(DOCK_SIZE, DOCK_SIZE), nil, color)
+	b.Name = "Dock" .. key
+	b.LayoutOrder = order
+	ButtonStyle.addShine(b)
+	local face = b:FindFirstChild("Face")
+	local lab = face and face:FindFirstChild("Label")
+	if lab and icon then
+		lab.AnchorPoint = Vector2.new(0, 1)
+		lab.Position = UDim2.fromScale(0, 1)
+		lab.Size = UDim2.fromScale(1, 0.36)
+		local ic = Instance.new("TextLabel")
+		ic.Name = "Icon"
+		ic.BackgroundTransparency = 1
+		ic.Position = UDim2.fromScale(0.15, 0.04)
+		ic.Size = UDim2.fromScale(0.7, 0.58)
+		ic.Font = FONT
+		ic.TextScaled = true
+		ic.Text = icon
+		ic.ZIndex = lab.ZIndex
+		ic.Parent = face
+	end
+	local badge = Instance.new("TextLabel")
+	badge.Name = "Badge"
+	badge.AnchorPoint = Vector2.new(0.5, 0.5)
+	badge.Position = UDim2.new(1, -6, 0, 6)
+	badge.Size = UDim2.fromOffset(26, 26)
+	badge.BackgroundColor3 = Color3.fromRGB(235, 50, 60)
+	badge.Font = FONT
+	badge.TextScaled = true
+	badge.TextColor3 = Color3.new(1, 1, 1)
+	badge.ZIndex = b.ZIndex + 10
+	badge.Visible = false
+	badge.Parent = b
+	corner(badge, 13)
+	stroke(badge, Color3.new(1, 1, 1), 2)
+	UIFx.pulse(badge, 0.12, 0.5)
+	dockBadges[key] = badge
+	b.MouseButton1Click:Connect(onClick)
+	return b
+end
+local function dockSignal(activeName)
+	side:SetAttribute("ActiveButton", activeName)
+	side:SetAttribute("ActiveSeq", (side:GetAttribute("ActiveSeq") or 0) + 1)
+	setMenu(false)
+end
+dockButton(1, "Shop", "🎁\nShop", Color3.fromRGB(255, 160, 40), function() dockSignal("DockShop"); toggle(shopWin) end)
+dockButton(2, "Fighters", "🥋\nFighters", Color3.fromRGB(80, 170, 255), function() dockSignal("DockFighters"); toggle(invWin) end)
+dockButton(3, "Index", "📖\nIndex", Color3.fromRGB(70, 200, 170), function()
+	dockSignal("IndexButton")
+	for _, w in ipairs({ rankWin, shopWin, capWin, invWin, passWin, upgWin }) do w.Visible = false end
+	side:SetAttribute("DockOpen", "Index")
+	side:SetAttribute("DockSeq", (side:GetAttribute("DockSeq") or 0) + 1)
+end)
+dockButton(4, "Upgrades", "⬆\nUpgrade", Color3.fromRGB(60, 160, 230), function() dockSignal("DockUpgrades"); toggle(upgWin) end)
+dockButton(5, "Best", "⭐\nBest", Color3.fromRGB(255, 200, 60), function()
+	local res = request("PlaceBest")
+	if res and res.ok then toast("Best fighters equipped!", "success") end
+end)
+dockButton(6, "More", "📜\nMore", Color3.fromRGB(150, 95, 60), function() setMenu(not side.Visible) end)
+dock.Size = UDim2.fromOffset(6 * DOCK_SIZE + 5 * 8, DOCK_SIZE)
+
+local function setBadge(key, n)
+	local b = dockBadges[key]
+	if not b then return end
+	n = tonumber(n) or 0
+	b.Visible = n > 0
+	b.Text = n > 9 and "9+" or tostring(n)
+end
+
+local function count(t)
+	local n = 0
+	for _ in pairs(t or {}) do n += 1 end
+	return n
+end
+local function refreshDock()
+	-- Fighters: idle fighters that could go on a free pad
+	local free = (state.UnlockedSlots or 0) - count(state.Placed) - count(state.Eggs)
+	local idle = count(state.Inventory) - count(state.Placed)
+	setBadge("Fighters", math.max(0, math.min(free, idle)))
+	-- Upgrades: how many you can afford right now
+	local afford = 0
+	for _, u in ipairs(Config.Upgrades) do
+		local cost = Config.UpgradeCost(u.key, (state.Upgrades or {})[u.key] or 0)
+		if cost and (state.Coins or 0) >= cost then afford += 1 end
+	end
+	setBadge("Upgrades", afford)
+	setBadge("Index", dock:GetAttribute("IndexBadge") or 0)
+end
+dock:GetAttributeChangedSignal("IndexBadge"):Connect(refreshDock)
+DataEvent.OnClientEvent:Connect(function() task.defer(refreshDock) end)
+refreshDock()
+
+-- fit: shrink on narrow screens, keep clear of the bottom-left Extras row and right-side buttons
+local function fitDock()
+	local gs = gui:FindFirstChildOfClass("UIScale")
+	local k = (gs and gs.Scale > 0) and gs.Scale or 1
+	local W = gui.AbsoluteSize.X / k
+	if W <= 0 then return end
+	local need = dock.Size.X.Offset
+	dockScale.Scale = math.clamp((W - 2 * 230) / need, 0.55, 1)
+end
+gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(fitDock)
+fitDock()
+-- toasts sit above the dock
+toastHolder.Position = UDim2.new(0.5, 0, 1, -(DOCK_SIZE + 24))
+end)()

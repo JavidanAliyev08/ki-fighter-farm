@@ -48,7 +48,8 @@ C.Gravity = {
 C.Fusion = {
 	duration = 1800, -- 30 dəqiqə (lore)
 	cooldown = 7200, -- bitəndən sonra yenidən 2 saat
-	powerMult = 2.5,
+	powerMult = 3,
+	incomeMult = 3, -- host-un Ki gəliri (partner 0 verir, cəmi yenə də artır)
 	minLevel = 10, -- hər iki fighter ən azı bu səviyyədə (rəqs öyrənmək üçün güc lazımdır)
 	-- Kami's Lookout-da Piccolo öyrədir (data.FusionLearned), Fusion yalnız onun yanında edilir
 	learnCost = 2_000_000,
@@ -80,7 +81,9 @@ end
 
 function C.FusionIncomeMult(item): number
 	local t = item and tonumber(item.fuseUntil)
-	if t and os.time() < t and item.fuseRole == "part" then return 0 end
+	if not t or os.time() >= t then return 1 end
+	if item.fuseRole == "host" then return C.Fusion.incomeMult or 1 end
+	if item.fuseRole == "part" then return 0 end
 	return 1
 end
 

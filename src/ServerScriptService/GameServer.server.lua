@@ -14,6 +14,8 @@ local CapsuleTimers = require(Shared:WaitForChild("CapsuleTimers"))
 local RankConfig = require(Shared:WaitForChild("RankConfig"))
 local Quests = require(Shared:WaitForChild("QuestConfig")) -- Kaz Varro kontraktları (QuestUI client-də)
 local TowerConfig = require(Shared:WaitForChild("TowerConfig")) -- Infinity Tower (TowerUI client-də)
+local SkyEventConfig = require(Shared:WaitForChild("SkyEventConfig")) -- server-wide sky events (SkyEvents.server.lua)
+local IndexRewardConfig = require(Shared:WaitForChild("IndexRewardConfig")) -- Index completion rewards (Action IndexClaim)
 local AuraConfig = require(Shared:WaitForChild("AuraConfig")) -- Aura Shop (AuraUI client-də)
 local ZenkaiConfig = require(Shared:WaitForChild("ZenkaiConfig")) -- Zenkai bar / boost / skill tree (ZenkaiUI client-də)
 local WeaponConfig = require(Shared:WaitForChild("WeaponConfig")) -- Weapon Shop / silahlar (WeaponUI client-də)
@@ -338,6 +340,8 @@ local function globalIncomeMult(player: Player, data): number
 	if os.time() < (tonumber(player:GetAttribute("BeerusUntil")) or 0) then
 		zenkaiMult *= tonumber(player:GetAttribute("BeerusMult")) or 1
 	end
+	-- Sky events (SkyEvents.server.lua): server-wide Ki boost while active
+	zenkaiMult *= SkyEventConfig.Mult()
 	return Config.IncomeScale * Config.GetIncomeMultiplier(passesOf[player]) * Config.GetRebirthMultiplier(data.Rebirths) * eventIncomeMult(player) * upgradeMult * auraMult * zenkaiMult * wrathMult(player) * indexMult
 end
 
@@ -728,6 +732,7 @@ local function pushData(player: Player)
 		Rebirths = data.Rebirths,
 		Discovered = data.Discovered,
 		DiscoveredVariants = data.DiscoveredVariants or {},
+		IndexClaimed = data.IndexClaimed or {},
 		Inventory = data.Inventory,
 		Placed = data.Placed,
 		Capsules = data.Capsules,
@@ -1327,7 +1332,7 @@ local function hatch(player: Player, data, slot: string)
 	data.Eggs[slot] = nil
 	data.Placed[slot] = uid
 	refreshSlot(player, slot)
-	RevealEvent:FireClient(player, egg.cap, { ok = true, fighterId = f.id, variant = variant, uid = uid, placed = true, isNew = isNew })
+	RevealEvent:FireClient(player, egg.cap, { ok = true, fighterId = f.id, variant = variant, uid = uid, placed = true, isNew = isNew, slot = slot })
 end
 
 -- Vaxtı çatmış yumurtaları açır; qalanların taymer yazısını yeniləyir
@@ -2182,6 +2187,35 @@ function Actions.OfflineClaim(player, data)
 	return { ok = true, msg = "+" .. Config.FormatNumber(ki) .. " " .. Config.CurrencyName .. " (offline earnings)" }
 end
 
+-- Index completion reward: all fighters of a rarity discovered -> one claim (IndexRewardConfig)
+function Actions.IndexClaim(player, data, rarityId)
+	rarityId = tostring(rarityId)
+	local reward = IndexRewardConfig.Rewards[rarityId]
+	if not reward then return { ok = false, msg = "Unknown rarity" } end
+	data.IndexClaimed = type(data.IndexClaimed) == "table" and data.IndexClaimed or {}
+	if data.IndexClaimed[rarityId] then return { ok = false, msg = "Already claimed" } end
+	local have, total = IndexRewardConfig.Progress(Config, rarityId, data.Discovered, data.DiscoveredVariants)
+	if total == 0 or have < total then return { ok = false, msg = ("Discover all %s fighters first (%d/%d)"):format(rarityId, have, total) } end
+	data.IndexClaimed[rarityId] = true
+	local ki = IndexRewardConfig.KiAmount(rarityId, incomePerSecond(player, data))
+	data.Coins += ki
+	data.TotalEarned += ki
+	local parts = { "+" .. Config.FormatNumber(ki) .. " " .. Config.CurrencyName }
+	if reward.shards > 0 then
+		data.Traits.Shards += reward.shards
+		table.insert(parts, "+" .. reward.shards .. " Trait Shards")
+	end
+	if reward.db > 0 then
+		data.DragonBalls = (data.DragonBalls or 0) + reward.db
+		table.insert(parts, "+" .. reward.db .. " Dragon Balls")
+	end
+	if reward.senzu > 0 then
+		data.Senzu = math.min(TowerConfig.Senzu.max, (data.Senzu or 0) + reward.senzu)
+		table.insert(parts, "+" .. reward.senzu .. " Senzu")
+	end
+	return { ok = true, msg = "📖 " .. rarityId .. " Index complete! " .. table.concat(parts, ", ") }
+end
+
 function Actions.SaveSettings(player, data, t)
 	if type(t) ~= "table" then return { ok = false, msg = "Bad settings" } end
 	local VisualSettings = require(Shared:WaitForChild("VisualSettings"))
@@ -2597,9 +2631,26 @@ function Actions.NimbusToggle(player, data)
 		return { ok = false, msg = "Only the pure of heart can ride the Flying Nimbus! Finish " .. (ExtrasConfig.Nimbus.questIndex - 1) .. " of Kaz Varro's contracts." }
 	end
 	if player:GetAttribute("InTimeChamber") then return { ok = false, msg = "The Nimbus can't fly in the Time Chamber" } end
+	if player:GetAttribute("LegendaryState") or player:GetAttribute("BlackGokuState") then
+		return { ok = false, msg = "The Nimbus can't be used during a boss fight" }
+	end
 	makeNimbus(root).Parent = char
 	return { ok = true, on = true }
 end
+
+-- Boss döyüşü başlayanda (Legendary Intro/Fight, Black Goku Fight) açıq Nimbus avtomatik silinir
+task.spawn(function()
+	while true do
+		task.wait(1)
+		for _, p in ipairs(Players:GetPlayers()) do
+			local char = p.Character
+			local nb = char and char:FindFirstChild("Nimbus")
+			if nb and (p:GetAttribute("LegendaryState") or p:GetAttribute("BlackGokuState")) then
+				nb:Destroy()
+			end
+		end
+	end
+end)
 
 -- Fusion Dance (Metamoran): host + partner (eyni rarity, Lv minLevel+) ExtrasConfig.Fusion.duration saniyə birləşir
 local function fusionNames(data, f)
@@ -3591,6 +3642,17 @@ api.OnInvoke = function(method: string, player: Player, ...)
 		data.Traits.Shards += amount
 		pushData(player)
 		return { ok = true, msg = "+" .. amount .. " Trait Shards (" .. data.Traits.Shards .. ")" }
+	elseif method == "AdminIndex" then
+		-- mode "all" = discover every fighter (Normal), "reset" = clear Index reward claims
+		local mode = tostring((...))
+		if mode == "reset" then
+			data.IndexClaimed = {}
+			pushData(player)
+			return { ok = true, msg = "Index rewards reset" }
+		end
+		for _, f in ipairs(Config.Fighters) do markDiscovered(data, f.id, "Normal") end
+		pushData(player)
+		return { ok = true, msg = "All fighters discovered" }
 	elseif method == "AdminTraitPity" then
 		-- bütün fighterlərin trait pity-sini doldurur
 		for _, item in pairs(data.Inventory) do

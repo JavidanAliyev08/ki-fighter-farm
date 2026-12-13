@@ -84,7 +84,7 @@ header.BackgroundColor3 = ACCENT
 header.Parent = win
 local title = label(header, "🎒 Inventory", UDim2.new(1, -120, 0, 34), UDim2.new(0, 14, 0, 7))
 title.TextXAlignment = Enum.TextXAlignment.Left
-local closeBtn = button(header, "X", UDim2.fromOffset(40, 36), UDim2.new(1, -46, 0, 6), Color3.fromRGB(230, 70, 70))
+local closeBtn = button(header, "X", UDim2.fromOffset(40, 36), UDim2.new(1, -56, 0, 6), Color3.fromRGB(230, 70, 70))
 
 local tabsRow = Instance.new("Frame")
 tabsRow.BackgroundTransparency = 1
@@ -164,6 +164,13 @@ btnGui.DisplayOrder = gui.DisplayOrder + 1
 btnGui.Parent = gui.Parent
 local openBtn = button(btnGui, "🎒\nInventory", UDim2.fromOffset(84, 84), UDim2.new(0, 10, 0.5, 52), Color3.fromRGB(255, 120, 200))
 openBtn.Name = "InventoryButton"
+local HudColumn = require(Shared:WaitForChild("HudColumn"))
+HudColumn.Bind(openBtn, 2) -- sol sütun: Menu-nun altında
+-- Inventory açıq olanda sol sütundakı Inventory düyməsi gizlənir (alış / xanaların üstünə düşməsin).
+-- Bağlamaq: kompüterdə E, telefonda başlıqdakı X.
+win:GetPropertyChangedSignal("Visible"):Connect(function()
+	openBtn.Visible = not win.Visible
+end)
 openBtn.ZIndex = 50
 for _, d in ipairs(openBtn:GetDescendants()) do
 	if d:IsA("GuiObject") then d.ZIndex = math.max(d.ZIndex, 50) end
@@ -180,6 +187,16 @@ if UserInputService.KeyboardEnabled then
 	kb.Parent = openBtn
 	corner(kb, 8)
 	stroke(kb, Color3.new(1, 1, 1), 2)
+end
+
+-- boş siyahı yazısı: grid xanası 170x170 olduğu üçün TextScaled nəhəng olurdu -> ölçü məhdudlaşdırılır
+local function emptyNote(text: string)
+	local l = label(body, text, UDim2.fromOffset(300, 30))
+	l.TextWrapped = true
+	l.TextColor3 = Color3.fromRGB(200, 195, 220)
+	local c = Instance.new("UITextSizeConstraint")
+	c.MaxTextSize = 22
+	c.Parent = l
 end
 
 -- data helpers ---------------------------------------------------------------
@@ -437,7 +454,7 @@ function refresh()
 				setStatus("Placed " .. n .. " capsule(s)!", n == 0)
 			end)
 		end
-		if empty then label(body, "No capsules yet.", UDim2.fromOffset(300, 30)) end
+		if empty then emptyNote("No capsules yet. Buy them at the Capsule Market!") end
 	else
 		for i, row in ipairs(weaponRows()) do
 			empty = false
@@ -452,7 +469,7 @@ function refresh()
 			eq.MouseButton1Click:Connect(function() openPicker(row) end)
 			pick.MouseButton1Click:Connect(function() pickPad("W" .. row.id .. "#1", row.w.name) end)
 		end
-		if empty then label(body, "No free weapons yet.", UDim2.fromOffset(300, 30)) end
+		if empty then emptyNote("No free weapons yet. Visit the Weapon Shop!") end
 	end
 end
 

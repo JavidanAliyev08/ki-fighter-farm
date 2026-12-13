@@ -78,6 +78,107 @@ UserInputService.InputBegan:Connect(function(input, processed)
 	if input.UserInputType == Enum.UserInputType.MouseButton1 and player:GetAttribute("ToP") ~= "Fight" then punch() end
 end)
 
+---------------------------------------------------------------- refleks düymələri (kompüter)
+-- Düşmənə yaxın olanda ekranın təsadüfi yerində kiçilən halqalı düymə çıxır; vaxtında kliklənsə server "Reflex" = güclü zərbə.
+local reflexLayer = Instance.new("Frame")
+reflexLayer.BackgroundTransparency = 1
+reflexLayer.Size = UDim2.fromScale(1, 1)
+reflexLayer.Parent = gui
+local reflexLive = 0
+local reflexFinish = {} -- [button] = finish()
+local nextReflex = 0
+local reflexRng = Random.new()
+
+local function popText(pos: UDim2, txt: string, color: Color3)
+	local t = Instance.new("TextLabel")
+	t.AnchorPoint = Vector2.new(0.5, 0.5)
+	t.Position = pos
+	t.Size = UDim2.fromOffset(160, 40)
+	t.BackgroundTransparency = 1
+	t.Font = FONT
+	t.TextScaled = true
+	t.Text = txt
+	t.TextColor3 = color
+	t.TextStrokeTransparency = 0.3
+	t.Parent = reflexLayer
+	TweenService:Create(t, TweenInfo.new(0.6), { Position = pos - UDim2.fromOffset(0, 50), TextTransparency = 1, TextStrokeTransparency = 1 }):Play()
+	Debris:AddItem(t, 0.65)
+end
+
+local function spawnReflex()
+	local size = 74
+	local pos = UDim2.fromScale(reflexRng:NextNumber(0.2, 0.8), reflexRng:NextNumber(0.28, 0.72))
+	local b = Instance.new("TextButton")
+	b.AnchorPoint = Vector2.new(0.5, 0.5)
+	b.Position = pos
+	b.Size = UDim2.fromOffset(size, size)
+	b.BackgroundColor3 = Color3.fromRGB(150, 60, 210)
+	b.Font = FONT
+	b.TextScaled = true
+	b.TextColor3 = Color3.new(1, 1, 1)
+	b.Text = "👊"
+	b.AutoButtonColor = false
+	b.Parent = reflexLayer
+	Instance.new("UICorner", b).CornerRadius = UDim.new(0.5, 0)
+	local st = Instance.new("UIStroke"); st.Color = Color3.fromRGB(255, 220, 120); st.Thickness = 3; st.Parent = b
+	-- vaxt halqası: kiçilir, düymənin ölçüsünə çatanda düymə yox olur
+	local ring = Instance.new("Frame")
+	ring.AnchorPoint = Vector2.new(0.5, 0.5)
+	ring.Position = UDim2.fromScale(0.5, 0.5)
+	ring.Size = UDim2.fromScale(2.2, 2.2)
+	ring.BackgroundTransparency = 1
+	ring.Parent = b
+	Instance.new("UICorner", ring).CornerRadius = UDim.new(0.5, 0)
+	local rs = Instance.new("UIStroke"); rs.Color = Color3.fromRGB(255, 240, 200); rs.Thickness = 3; rs.Parent = ring
+	local life = E.reflexLife or 1.3
+	TweenService:Create(ring, TweenInfo.new(life, Enum.EasingStyle.Linear), { Size = UDim2.fromScale(1, 1) }):Play()
+	b.Size = UDim2.fromOffset(10, 10)
+	TweenService:Create(b, TweenInfo.new(0.12, Enum.EasingStyle.Back), { Size = UDim2.fromOffset(size, size) }):Play()
+	reflexLive += 1
+	local done = false
+	local finish
+	finish = function()
+		if done then return end
+		done = true
+		reflexLive -= 1
+		reflexFinish[b] = nil
+		b:Destroy()
+	end
+	reflexFinish[b] = finish
+	b.Activated:Connect(function()
+		if done then return end
+		finish()
+		punchUntil = os.clock() + 0.25
+		remote:FireServer("Reflex")
+		popText(pos, ("x%d!"):format(E.reflexMult or 4), Color3.fromRGB(255, 220, 90))
+	end)
+	task.delay(life, function()
+		if not done then
+			finish()
+			popText(pos, "Miss", Color3.fromRGB(200, 200, 210))
+		end
+	end)
+end
+
+local function clearReflex()
+	for _, f in pairs(reflexFinish) do f() end
+end
+
+RunService.Heartbeat:Connect(function()
+	local t = os.clock()
+	local on = active() and not UserInputService.TouchEnabled and nearEnemy()
+		and player:GetAttribute("LegendaryState") == nil and player:GetAttribute("BlackGokuState") == nil
+	if not on then
+		if reflexLive > 0 and not active() then clearReflex() end
+		nextReflex = math.max(nextReflex, t + 0.4)
+		return
+	end
+	if t >= nextReflex and reflexLive < (E.reflexMax or 3) then
+		nextReflex = t + reflexRng:NextNumber(E.reflexEveryMin or 0.7, E.reflexEveryMax or 1.5)
+		spawnReflex()
+	end
+end)
+
 RunService.Stepped:Connect(function()
 	local char = player.Character
 	local m = char and (char:FindFirstChild("RightShoulder", true) or char:FindFirstChild("Right Shoulder", true))
