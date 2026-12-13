@@ -2046,8 +2046,11 @@ dockButton(5, "Best", "⭐\nBest", Color3.fromRGB(255, 200, 60), function()
 	local res = request("PlaceBest")
 	if res and res.ok then toast("Best fighters equipped!", "success") end
 end)
-dockButton(6, "More", "📜\nMore", Color3.fromRGB(150, 95, 60), function() setMenu(not side.Visible) end)
-dock.Size = UDim2.fromOffset(6 * DOCK_SIZE + 5 * 8, DOCK_SIZE)
+dock.Size = UDim2.fromOffset(5 * DOCK_SIZE + 4 * 8, DOCK_SIZE)
+-- one place per button: what the dock has is hidden in the side menu (the ☰ Menu keeps the rest).
+-- Hidden, not destroyed: IndexUI and other scripts still hook these buttons by name.
+for _, b in ipairs({ shopBtn, invBtn, indexBtn, upgBtn, equipBestBtn }) do b.Visible = false end
+task.defer(fitSide)
 
 local function setBadge(key, n)
 	local b = dockBadges[key]

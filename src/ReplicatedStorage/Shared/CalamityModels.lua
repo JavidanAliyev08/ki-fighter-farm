@@ -156,7 +156,8 @@ local function humanoid(spec: Spec): Model
 	P("Neck", V(0.66, 0.62, 0.62), at(0, 5.2, 0) * A(0, 0, PI / 2), skin, CYL)
 	if spec.tunic then
 		-- Kai tunikası: hündür yaxalıq, çiyin hissəsi, ön zolaq
-		P("Collar", V(0.62, 1.1, 1.1), at(0, 5.2, 0) * A(0, 0, PI / 2), trim, with(CYL, FAB))
+		-- low, dark collar: a tall white one under the chin read as a beard
+		P("Collar", V(0.32, 0.92, 0.92), at(0, 5.02, 0) * A(0, 0, PI / 2), under, with(CYL, FAB))
 		P("Yoke", V(2.42, 0.3, 1.2), at(0, 5.08, 0), trim, FAB)
 		P("ChestStripe", V(0.2, 1.55, 0.06), at(0, 4.3, -0.59), trim, FAB)
 		for _, sx in ipairs({ -1, 1 }) do
@@ -214,7 +215,8 @@ local function humanoid(spec: Spec): Model
 		P("Brow", V(0.4, 0.09, 0.08), hc(0.26 * sx, 0.18, -0.61) * yaw * A(0, 0, 0.38 * sx), spec.brow)
 		P("Cheek", V(0.3, 0.12, 0.06), hc(0.36 * sx, -0.2, -0.57) * yaw * A(0, 0, -0.5 * sx), skin:Lerp(DARK, 0.12))
 		if spec.elfEars then
-			SP("Ear", alongY(HC + V(0.64 * sx, 0.02, 0.06), V(0.85 * sx, 0.6, 0.35)), 0.46, 1.05, skin, "F")
+			-- Kai ears: shorter, swept up and back (long sideways ones looked like horns)
+			SP("Ear", alongY(HC + V(0.64 * sx, 0.02, 0.06), V(0.6 * sx, 0.75, 0.45)), 0.4, 0.72, skin, "F")
 		else
 			P("EarSide", V(0.14, 0.38, 0.24), hc(0.68 * sx, -0.05, 0.02), skin)
 		end
@@ -265,7 +267,7 @@ end
 
 local ZAMASU: Spec = {
 	name = "Zamasu",
-	skin = RGB(150, 206, 132), top = RGB(66, 62, 92), trim = RGB(228, 228, 236), under = RGB(34, 32, 44),
+	skin = RGB(112, 190, 98), top = RGB(66, 62, 92), trim = RGB(228, 228, 236), under = RGB(34, 32, 44),
 	sash = RGB(160, 34, 46), pants = RGB(212, 212, 226), boot = RGB(40, 38, 52), bootTrim = RGB(228, 228, 236),
 	hair = RGB(246, 246, 250), brow = RGB(225, 228, 232), iris = RGB(118, 118, 132),
 	tunic = true, elfEars = true, smirk = false, hairStyle = "Mohawk",

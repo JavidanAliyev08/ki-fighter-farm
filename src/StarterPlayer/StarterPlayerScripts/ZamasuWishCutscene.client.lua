@@ -224,7 +224,7 @@ local function play(info)
 		l.Parent = m.PrimaryPart
 		return l
 	end
-	keyLight(zam, RGB(255, 240, 220), 18, 1.4)
+	keyLight(zam, RGB(235, 255, 235), 14, 0.55) -- soft: a strong warm light washed his green skin to pale
 	local blkLight = keyLight(blk, RGB(255, 170, 225), 20, 0)
 	local dragon = Models.SuperShenron(O, zc + V(0, 1.5, 0))
 	dragon.model.Parent = folder
