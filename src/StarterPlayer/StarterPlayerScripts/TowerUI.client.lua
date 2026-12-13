@@ -510,7 +510,7 @@ local bAutoBtn = button(bGui, "Auto: Off", UDim2.fromScale(0.13, 0.075), UDim2.f
 -- Arxa plan nişanı: FLOOR N
 local badge = Instance.new("TextButton")
 badge.AnchorPoint = Vector2.new(0.5, 1)
-badge.Position = UDim2.new(0.5, 0, 1, -24)
+badge.Position = UDim2.new(0.5, 0, 1, -96) -- above the ClientUI bottom dock
 badge.Size = UDim2.fromOffset(104, 104)
 badge.BackgroundColor3 = Color3.fromRGB(40, 55, 75)
 badge.BackgroundTransparency = 0.15

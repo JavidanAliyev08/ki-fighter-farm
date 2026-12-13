@@ -12,6 +12,7 @@ local player = Players.LocalPlayer
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Rig = require(Shared:WaitForChild("LegendaryBossRig"))
 local C = require(Shared:WaitForChild("LegendaryBossConfig"))
+local CombatFx = require(Shared:WaitForChild("CombatFx"))
 local FX = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("LegendaryFX")
 -- Broly Rage cutscene (Phase 1 ölümü): cutscene gedəndə boss görünüşü gizlənir, Phase 2-də kosmik səma
 -- (modul tapılmasa döyüş görüntüsü bloklanmır)
@@ -386,6 +387,7 @@ local function stepBoss(anchor: BasePart, dt: number)
 	local groundCF = anchor.CFrame * CFrame.new(0, -7, 0)
 	if not boss then
 		local rig = Rig.new(folder, groundCF, { noArmor = true, name = "LegendaryBossView" })
+		CombatFx.setBossModel(rig.model)
 		rig:SetPose(copyPose(BERSERK))
 		rig:SetState({ s = 1.35, b = 1.3, hair = 1, eyeOpen = 1, eyeGlow = 1, mouth = 0.08, aura = 1 })
 		boss = { rig = rig, cf = groundCF, cur = copyPose(BERSERK), phase = "Fight", phaseT = t, raging = false, blink = anchor:GetAttribute("Blink") or 0 }

@@ -7,8 +7,19 @@ local Lighting = game:GetService("Lighting")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 
+local UserInputService = game:GetService("UserInputService")
+
 local player = Players.LocalPlayer
 local GRAVITY_MULT = 2.2
+-- Roblox hotbar-ı (əldəki item / fighter Tool-ları) ekranın altını tutur (telefonda da, kompüterdə də) -> panellər onun üstünə qaldırılır
+local LIFT = UserInputService.TouchEnabled and 78 or 70
+
+-- əldə Tool varkən telefonda toxunuş Tool-a gedir və hotbar düymələri örtür -> seçimdən əvvəl əli boşalt
+local function unequip()
+	local hum = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
+	if hum then hum:UnequipTools() end
+	player:SetAttribute("InvHeld", nil)
+end
 
 local gui = Instance.new("ScreenGui")
 gui.Name = "TimeChamberHUD"
@@ -19,7 +30,7 @@ gui.Parent = player:WaitForChild("PlayerGui")
 
 local bar = Instance.new("Frame")
 bar.AnchorPoint = Vector2.new(0.5, 1)
-bar.Position = UDim2.new(0.5, 0, 1, -164) -- məşq panelinin üstündə (yuxarıda tutorial / HUD ilə üst-üstə düşməsin)
+bar.Position = UDim2.new(0.5, 0, 1, -164 - LIFT) -- məşq panelinin üstündə (yuxarıda tutorial / HUD ilə üst-üstə düşməsin)
 bar.Size = UDim2.fromOffset(470, 58)
 bar.BackgroundColor3 = Color3.fromRGB(255, 250, 235)
 bar.BackgroundTransparency = 0.15
@@ -46,6 +57,7 @@ local cc, saved
 local function apply(on: boolean)
 	gui.Enabled = on
 	if on then
+		unequip()
 		if saved then return end
 		saved = { gravity = workspace.Gravity, fogEnd = Lighting.FogEnd, fogStart = Lighting.FogStart, fogColor = Lighting.FogColor }
 		local atm = Lighting:FindFirstChildOfClass("Atmosphere")
@@ -127,7 +139,7 @@ end
 
 local trainPanel = Instance.new("Frame")
 trainPanel.AnchorPoint = Vector2.new(0.5, 1)
-trainPanel.Position = UDim2.new(0.5, 0, 1, -24)
+trainPanel.Position = UDim2.new(0.5, 0, 1, -24 - LIFT)
 trainPanel.Size = UDim2.fromOffset(470, 132)
 trainPanel.BackgroundColor3 = Color3.fromRGB(255, 250, 235)
 trainPanel.BackgroundTransparency = 0.1
@@ -169,7 +181,7 @@ end
 -- seçim siyahısı (panelin üstündə)
 local picker = Instance.new("ScrollingFrame")
 picker.AnchorPoint = Vector2.new(0.5, 1)
-picker.Position = UDim2.new(0.5, 0, 1, -230)
+picker.Position = UDim2.new(0.5, 0, 1, -230 - LIFT)
 picker.Size = UDim2.fromOffset(470, 260)
 picker.BackgroundColor3 = Color3.fromRGB(255, 250, 235)
 picker.ScrollBarThickness = 6
@@ -221,7 +233,7 @@ local function openPicker(index)
 		local st = Instance.new("UIStroke"); st.Thickness = 1; st.Parent = n
 		local s = lbl(b, ("Lv %d • Zenkai %d • %d yrs"):format(e.item.level or 1, e.item.zk or 0, e.item.htcY or 0), UDim2.new(0.45, -8, 1, -10), UDim2.new(0.55, 0, 0, 5), Color3.fromRGB(150, 110, 40))
 		s.TextXAlignment = Enum.TextXAlignment.Right
-		b.MouseButton1Click:Connect(function()
+		b.Activated:Connect(function()
 			picker.Visible = false
 			request(pickIndex, e.uid)
 			renderSlots()
@@ -251,10 +263,11 @@ renderSlots = function()
 	end
 end
 for i, ui in ipairs(slotUI) do
-	ui.pick.MouseButton1Click:Connect(function()
+	ui.pick.Activated:Connect(function()
+		unequip()
 		if picker.Visible and pickIndex == i then picker.Visible = false else openPicker(i) end
 	end)
-	ui.clear.MouseButton1Click:Connect(function()
+	ui.clear.Activated:Connect(function()
 		request(i, nil)
 		data.chamber[tostring(i)] = nil
 		renderSlots()

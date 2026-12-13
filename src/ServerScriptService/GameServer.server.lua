@@ -4,6 +4,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local DataStoreService = game:GetService("DataStoreService")
 local RunService = game:GetService("RunService")
+local HttpService = game:GetService("HttpService")
 local MarketplaceService = game:GetService("MarketplaceService")
 local CollectionService = game:GetService("CollectionService")
 
@@ -14,6 +15,8 @@ local CapsuleTimers = require(Shared:WaitForChild("CapsuleTimers"))
 local RankConfig = require(Shared:WaitForChild("RankConfig"))
 local Quests = require(Shared:WaitForChild("QuestConfig")) -- Kaz Varro kontraktları (QuestUI client-də)
 local TowerConfig = require(Shared:WaitForChild("TowerConfig")) -- Infinity Tower (TowerUI client-də)
+local SkyEventConfig = require(Shared:WaitForChild("SkyEventConfig")) -- server-wide sky events (SkyEvents.server.lua)
+local IndexRewardConfig = require(Shared:WaitForChild("IndexRewardConfig")) -- Index completion rewards (Action IndexClaim)
 local AuraConfig = require(Shared:WaitForChild("AuraConfig")) -- Aura Shop (AuraUI client-də)
 local ZenkaiConfig = require(Shared:WaitForChild("ZenkaiConfig")) -- Zenkai bar / boost / skill tree (ZenkaiUI client-də)
 local WeaponConfig = require(Shared:WaitForChild("WeaponConfig")) -- Weapon Shop / silahlar (WeaponUI client-də)
@@ -68,6 +71,13 @@ local lastRequest: { [Player]: { [string]: number } } = {} -- [Player][action] =
 local passesOf: { [Player]: { [string]: boolean } } = {}
 local noSave: { [Player]: boolean } = {} -- yükləmə alınmayıbsa saxlama YOX (boş data real saxlanışın üstünə yazılmasın)
 
+-- Session lock: data._Lock = { job, t }. Başqa server kilidi tutubsa gözləyirik (o, çıxışda saxlayıb buraxır),
+-- STEAL_TRIES-dən sonra kilidi götürürük; köhnə server artıq kilidin sahibi olmadığı üçün üstünə yaza bilmir.
+local SERVER_ID = game.JobId ~= "" and game.JobId or ("studio-" .. HttpService:GenerateGUID(false))
+local LOCK_TTL = 300 -- autosave (90s) kilidi yeniləyir; bundan köhnə kilid ölü serverindir
+local LOCK_TRIES, LOCK_WAIT = 10, 4
+local STEAL_TRIES = RunService:IsStudio() and 2 or 7 -- Studio crash-dan qalan kilidi tez götür
+
 do
 	local problems = Config.Validate()
 	for _, p in ipairs(problems) do warn("[KFF] Config problem: " .. p) end
@@ -111,18 +121,37 @@ end
 local function loadData(player: Player)
 	local data
 	if store then
-		local loaded = false
-		for attempt = 1, 3 do
-			local ok, result = pcall(function()
-				return store:GetAsync("u_" .. player.UserId)
+		local loaded, errors = false, 0
+		for attempt = 1, LOCK_TRIES do
+			if not player.Parent then break end
+			local locked, got = false, nil
+			local ok, err = pcall(function()
+				store:UpdateAsync("u_" .. player.UserId, function(old)
+					local lock = type(old) == "table" and old._Lock
+					if type(lock) == "table" and lock.job ~= SERVER_ID
+						and os.time() - (tonumber(lock.t) or 0) < LOCK_TTL and attempt < STEAL_TRIES then
+						locked = true
+						return nil -- yazma: başqa server hələ saxlayır
+					end
+					locked = false
+					local v = type(old) == "table" and old or {}
+					v._Lock = { job = SERVER_ID, t = os.time() }
+					got = v
+					return v
+				end)
 			end)
-			if ok then
-				data = result
+			if ok and not locked then
+				data = got
 				loaded = true
+				if attempt >= STEAL_TRIES then warn("[KFF] " .. player.Name .. ": köhnə session kilidi götürüldü") end
 				break
 			end
-			warn("[KFF] Load failed for", player.Name, "(attempt " .. attempt .. ")", result)
-			if attempt < 3 then task.wait(1.5) end
+			if not ok then
+				errors += 1
+				warn("[KFF] Load failed for", player.Name, "(attempt " .. errors .. ")", err)
+				if errors >= 3 then break end
+			end
+			if attempt < LOCK_TRIES then task.wait(ok and LOCK_WAIT or 1.5) end
 		end
 		if not loaded then
 			-- boş data ilə oynamaq olar, amma çıxanda real saxlanışın üstünə yazılmamalıdır
@@ -136,6 +165,7 @@ local function loadData(player: Player)
 	if type(data) == "table" then
 		for k, v in pairs(data) do d[k] = v end
 	end
+	d._Lock = nil
 	if type(d.Capsules) ~= "table" then d.Capsules = {} end
 	if type(d.Eggs) ~= "table" then d.Eggs = {} end
 	if type(d.RankPity) ~= "table" then d.RankPity = {} end
@@ -287,13 +317,44 @@ local function loadData(player: Player)
 	return d
 end
 
-local function saveData(player: Player)
-	local data = sessions[player]
-	if not data or not store or noSave[player] then return end
+-- release = true: çıxışda kilidi burax. Kilid başqa serverə keçibsə yazmırıq (dupe/rollback olmasın).
+-- data verilməsə yalnız kilid buraxılır (yükləmə vaxtı çıxan oyunçu).
+local function writeData(player: Player, data, release: boolean?)
+	if not store or noSave[player] then return end
+	local lost = false
 	local ok, err = pcall(function()
-		store:SetAsync("u_" .. player.UserId, data)
+		store:UpdateAsync("u_" .. player.UserId, function(old)
+			local lock = type(old) == "table" and old._Lock
+			if type(lock) == "table" and lock.job ~= SERVER_ID then
+				lost = true
+				return nil
+			end
+			lost = false
+			local v = data and table.clone(data) or (type(old) == "table" and old) or {}
+			v._Lock = (not release) and { job = SERVER_ID, t = os.time() } or nil
+			return v
+		end)
 	end)
-	if not ok then warn("[KFF] Save failed for", player.Name, err) end
+	if not ok then warn("[KFF] Save failed for", player.Name, err) return end
+	if lost then
+		noSave[player] = true
+		warn("[KFF] " .. player.Name .. ": session kilidi başqa serverdədir, saxlama dayandırıldı")
+		if not release and player.Parent then
+			task.defer(function()
+				player:Kick("Your data was opened in another server. Please rejoin.")
+			end)
+		end
+	end
+end
+
+local function saveData(player: Player, release: boolean?)
+	local data = sessions[player]
+	if not data then return end
+	writeData(player, data, release)
+end
+
+local function releaseLock(player: Player)
+	writeData(player, nil, true)
 end
 
 -- Helpers -------------------------------------------------------------------
@@ -338,6 +399,8 @@ local function globalIncomeMult(player: Player, data): number
 	if os.time() < (tonumber(player:GetAttribute("BeerusUntil")) or 0) then
 		zenkaiMult *= tonumber(player:GetAttribute("BeerusMult")) or 1
 	end
+	-- Sky events (SkyEvents.server.lua): server-wide Ki boost while active
+	zenkaiMult *= SkyEventConfig.Mult()
 	return Config.IncomeScale * Config.GetIncomeMultiplier(passesOf[player]) * Config.GetRebirthMultiplier(data.Rebirths) * eventIncomeMult(player) * upgradeMult * auraMult * zenkaiMult * wrathMult(player) * indexMult
 end
 
@@ -728,6 +791,7 @@ local function pushData(player: Player)
 		Rebirths = data.Rebirths,
 		Discovered = data.Discovered,
 		DiscoveredVariants = data.DiscoveredVariants or {},
+		IndexClaimed = data.IndexClaimed or {},
 		Inventory = data.Inventory,
 		Placed = data.Placed,
 		Capsules = data.Capsules,
@@ -1327,7 +1391,7 @@ local function hatch(player: Player, data, slot: string)
 	data.Eggs[slot] = nil
 	data.Placed[slot] = uid
 	refreshSlot(player, slot)
-	RevealEvent:FireClient(player, egg.cap, { ok = true, fighterId = f.id, variant = variant, uid = uid, placed = true, isNew = isNew })
+	RevealEvent:FireClient(player, egg.cap, { ok = true, fighterId = f.id, variant = variant, uid = uid, placed = true, isNew = isNew, slot = slot })
 end
 
 -- Vaxtı çatmış yumurtaları açır; qalanların taymer yazısını yeniləyir
@@ -1709,6 +1773,9 @@ function Actions.GiftFighter(player, data, uid, targetId)
 	local def = Config.FighterById[item.id]
 	local name = def and def.name or item.id
 	notify(target, player.DisplayName .. " gifted you " .. name .. "!", "success")
+	-- hər iki tərəf dərhal saxlanır: rejoin ilə fighter qayıtmasın / itməsin
+	task.spawn(saveData, player)
+	task.spawn(saveData, target)
 	return { ok = true, msg = name .. " gifted to " .. target.DisplayName }
 end
 
@@ -2182,6 +2249,35 @@ function Actions.OfflineClaim(player, data)
 	return { ok = true, msg = "+" .. Config.FormatNumber(ki) .. " " .. Config.CurrencyName .. " (offline earnings)" }
 end
 
+-- Index completion reward: all fighters of a rarity discovered -> one claim (IndexRewardConfig)
+function Actions.IndexClaim(player, data, rarityId)
+	rarityId = tostring(rarityId)
+	local reward = IndexRewardConfig.Rewards[rarityId]
+	if not reward then return { ok = false, msg = "Unknown rarity" } end
+	data.IndexClaimed = type(data.IndexClaimed) == "table" and data.IndexClaimed or {}
+	if data.IndexClaimed[rarityId] then return { ok = false, msg = "Already claimed" } end
+	local have, total = IndexRewardConfig.Progress(Config, rarityId, data.Discovered, data.DiscoveredVariants)
+	if total == 0 or have < total then return { ok = false, msg = ("Discover all %s fighters first (%d/%d)"):format(rarityId, have, total) } end
+	data.IndexClaimed[rarityId] = true
+	local ki = IndexRewardConfig.KiAmount(rarityId, incomePerSecond(player, data))
+	data.Coins += ki
+	data.TotalEarned += ki
+	local parts = { "+" .. Config.FormatNumber(ki) .. " " .. Config.CurrencyName }
+	if reward.shards > 0 then
+		data.Traits.Shards += reward.shards
+		table.insert(parts, "+" .. reward.shards .. " Trait Shards")
+	end
+	if reward.db > 0 then
+		data.DragonBalls = (data.DragonBalls or 0) + reward.db
+		table.insert(parts, "+" .. reward.db .. " Dragon Balls")
+	end
+	if reward.senzu > 0 then
+		data.Senzu = math.min(TowerConfig.Senzu.max, (data.Senzu or 0) + reward.senzu)
+		table.insert(parts, "+" .. reward.senzu .. " Senzu")
+	end
+	return { ok = true, msg = "📖 " .. rarityId .. " Index complete! " .. table.concat(parts, ", ") }
+end
+
 function Actions.SaveSettings(player, data, t)
 	if type(t) ~= "table" then return { ok = false, msg = "Bad settings" } end
 	local VisualSettings = require(Shared:WaitForChild("VisualSettings"))
@@ -2597,9 +2693,26 @@ function Actions.NimbusToggle(player, data)
 		return { ok = false, msg = "Only the pure of heart can ride the Flying Nimbus! Finish " .. (ExtrasConfig.Nimbus.questIndex - 1) .. " of Kaz Varro's contracts." }
 	end
 	if player:GetAttribute("InTimeChamber") then return { ok = false, msg = "The Nimbus can't fly in the Time Chamber" } end
+	if player:GetAttribute("LegendaryState") or player:GetAttribute("BlackGokuState") then
+		return { ok = false, msg = "The Nimbus can't be used during a boss fight" }
+	end
 	makeNimbus(root).Parent = char
 	return { ok = true, on = true }
 end
+
+-- Boss döyüşü başlayanda (Legendary Intro/Fight, Black Goku Fight) açıq Nimbus avtomatik silinir
+task.spawn(function()
+	while true do
+		task.wait(1)
+		for _, p in ipairs(Players:GetPlayers()) do
+			local char = p.Character
+			local nb = char and char:FindFirstChild("Nimbus")
+			if nb and (p:GetAttribute("LegendaryState") or p:GetAttribute("BlackGokuState")) then
+				nb:Destroy()
+			end
+		end
+	end
+end)
 
 -- Fusion Dance (Metamoran): host + partner (eyni rarity, Lv minLevel+) ExtrasConfig.Fusion.duration saniyə birləşir
 local function fusionNames(data, f)
@@ -3133,7 +3246,11 @@ local function onPlayerAdded(player: Player)
 	ls.Parent = player
 
 	local data = loadData(player)
-	if not player.Parent then return end
+	if not player.Parent then
+		releaseLock(player)
+		noSave[player] = nil
+		return
+	end
 	sessions[player] = data
 	player:SetAttribute("Aura", data.Auras.Equipped)
 	passesOf[player] = {}
@@ -3225,7 +3342,7 @@ local function onPlayerRemoving(player: Player)
 		sd.LastIncome = math.floor(incomePerSecond(player, sd) / (eventIncomeMult(player) * wrathMult(player)))
 		sd.LastLeave = os.time()
 	end
-	saveData(player)
+	saveData(player, true)
 	local plot = plotOf[player]
 	if plot then clearPlot(plot) end
 	sessions[player] = nil
@@ -3245,10 +3362,16 @@ for _, p in ipairs(Players:GetPlayers()) do task.spawn(onPlayerAdded, p) end
 
 game:BindToClose(function()
 	if RunService:IsStudio() and not store then return end
+	local pending = 0
 	for _, p in ipairs(Players:GetPlayers()) do
-		task.spawn(saveData, p)
+		pending += 1
+		task.spawn(function()
+			saveData(p, true)
+			pending -= 1
+		end)
 	end
-	task.wait(2)
+	local t0 = os.clock()
+	while pending > 0 and os.clock() - t0 < 25 do task.wait(0.2) end
 end)
 
 -- Pad-lardakı Ki avtomatik götürülür (hər saniyə, gəlir döngüsündə)
@@ -3591,6 +3714,17 @@ api.OnInvoke = function(method: string, player: Player, ...)
 		data.Traits.Shards += amount
 		pushData(player)
 		return { ok = true, msg = "+" .. amount .. " Trait Shards (" .. data.Traits.Shards .. ")" }
+	elseif method == "AdminIndex" then
+		-- mode "all" = discover every fighter (Normal), "reset" = clear Index reward claims
+		local mode = tostring((...))
+		if mode == "reset" then
+			data.IndexClaimed = {}
+			pushData(player)
+			return { ok = true, msg = "Index rewards reset" }
+		end
+		for _, f in ipairs(Config.Fighters) do markDiscovered(data, f.id, "Normal") end
+		pushData(player)
+		return { ok = true, msg = "All fighters discovered" }
 	elseif method == "AdminTraitPity" then
 		-- bütün fighterlərin trait pity-sini doldurur
 		for _, item in pairs(data.Inventory) do

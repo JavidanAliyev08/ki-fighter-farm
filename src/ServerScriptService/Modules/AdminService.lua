@@ -147,6 +147,13 @@ function Actions.TraitShards(player: Player, amount)
 	return res
 end
 
+-- Index rewards test: "all" = discover every fighter, "reset" = clear claimed rewards
+function Actions.IndexTest(player: Player, mode)
+	local ok, res = callApi("AdminIndex", player, tostring(mode))
+	if not ok or type(res) ~= "table" then return { ok = false, msg = "Failed" } end
+	return res
+end
+
 function Actions.TraitPity(player: Player)
 	local ok, res = callApi("AdminTraitPity", player)
 	if not ok or type(res) ~= "table" then return { ok = false, msg = "Failed" } end
@@ -370,6 +377,13 @@ end
 function Actions.BeerusTest(player: Player, mode)
 	local bf = game:GetService("ServerStorage"):FindFirstChild("BeerusAdmin")
 	if not bf then return { ok = false, msg = "Beerus script is not running" } end
+	local ok, msg = bf:Invoke(player, tostring(mode))
+	return { ok = ok, msg = msg }
+end
+-- Sky event testi (SkyEvents.server.lua): "<eventId>" | "random" | "end"
+function Actions.SkyTest(player: Player, mode)
+	local bf = game:GetService("ServerStorage"):FindFirstChild("SkyAdmin")
+	if not bf then return { ok = false, msg = "SkyEvents script is not running" } end
 	local ok, msg = bf:Invoke(player, tostring(mode))
 	return { ok = ok, msg = msg }
 end

@@ -31,7 +31,24 @@ do local s = Instance.new("UIStroke"); s.Color = PURPLE; s.Thickness = 2.5; s.Pa
 local title = Instance.new("TextLabel")
 title.BackgroundTransparency = 1
 title.Position = UDim2.fromOffset(10, 4)
-title.Size = UDim2.new(1, -20, 0, 24)
+title.Size = UDim2.new(1, -120, 0, 24)
+
+-- Beerus-a teleport (server: Beerus.server.lua "Teleport")
+local tpBtn = Instance.new("TextButton")
+tpBtn.Name = "TeleportButton"
+tpBtn.AnchorPoint = Vector2.new(1, 0)
+tpBtn.Position = UDim2.new(1, -8, 0, 4)
+tpBtn.Size = UDim2.fromOffset(100, 24)
+tpBtn.BackgroundColor3 = Color3.fromRGB(140, 80, 200)
+tpBtn.Font = FONT
+tpBtn.TextScaled = true
+tpBtn.TextColor3 = Color3.new(1, 1, 1)
+tpBtn.Text = "🌀 Teleport"
+tpBtn.Parent = meter
+Instance.new("UICorner", tpBtn).CornerRadius = UDim.new(0, 8)
+tpBtn.Activated:Connect(function()
+	remote:FireServer("Teleport")
+end)
 title.Font = FONT
 title.TextScaled = true
 title.TextColor3 = Color3.new(1, 1, 1)

@@ -15,6 +15,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Builder = require(Shared:WaitForChild("FighterBuilder"))
 local FRig = require(Shared:WaitForChild("FighterRig"))
 local C = require(Shared:WaitForChild("LegendaryBossConfig"))
+local CombatFx = require(Shared:WaitForChild("CombatFx"))
 
 local V = Vector3.new
 local HAND_R = V(1.33, 2.3, -0.1)
@@ -76,6 +77,9 @@ end
 
 -- bossa dəyən zərbənin parıltısı (rage-də ağ/qırmızı "immune" qığılcımı)
 local function hitFlash(pos: Vector3, color: Color3, immune: boolean)
+	-- sparks + camera-facing ring (immune: few dull grey sparks)
+	CombatFx.sparks(pos, immune and Color3.fromRGB(150, 150, 160) or color, immune and 3 or 7)
+	if not immune then CombatFx.impactRing(pos, color, 4.5) end
 	local p = fxPart(immune and Color3.fromRGB(255, 230, 230) or color, V(1, 1, 1), CFrame.new(pos))
 	p.Transparency = 0.1
 	local t0 = os.clock()
@@ -243,7 +247,9 @@ local function stepSoldier(s, target: CFrame, bossPos: Vector3, groundY: number,
 		if u >= 0.25 and not s.fired then
 			s.fired = true
 			local from = handWorld(s, "R")
-			table.insert(shots, { part = fxPart(s.ki, V(0.9, 0.9, 0.9), CFrame.new(from)), from = from, to = chest + V(rng:NextNumber(-2, 2), rng:NextNumber(-2, 3), rng:NextNumber(-2, 2)), t0 = t, dur = 0.35, color = s.ki })
+			local ball = fxPart(s.ki, V(0.9, 0.9, 0.9), CFrame.new(from))
+			CombatFx.kiTrail(ball, s.ki, 0.9)
+			table.insert(shots, { part = ball, from = from, to = chest + V(rng:NextNumber(-2, 2), rng:NextNumber(-2, 3), rng:NextNumber(-2, 2)), t0 = t, dur = 0.35, color = s.ki })
 		end
 		if u >= 0.75 then s.act = nil end
 	elseif act == "Rush" then

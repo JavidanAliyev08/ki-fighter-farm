@@ -11,6 +11,7 @@ local Zenkai = require(script.Parent:WaitForChild("ZenkaiConfig"))
 local WeaponConfig = require(script.Parent:WaitForChild("WeaponConfig"))
 local TraitConfig = require(script.Parent:WaitForChild("TraitConfig"))
 local WeaponModels = require(script.Parent:WaitForChild("WeaponModels"))
+local Accessories = require(script.Parent:WaitForChild("FighterAccessories"))
 
 local FighterBuilder = {}
 local V = Vector3.new
@@ -275,6 +276,10 @@ function FighterBuilder.Build(id: string, level: number?, cframe: CFrame?, varia
 		end
 	end
 
+	-- Signature accessories (cape, armor, tail, scouter, halo ...) from FighterAccessories
+	Accessories.Apply(m, id, { body = body, skin = skin, trim = trim, aura = f.aura and accent or nil, hasWeapon = weaponDef ~= nil,
+		tailColor = (id == "PerfectHexis" or id == "EgoVexar") and body or nil })
+
 	-- Məlumat paneli: başın üstündə, divardan keçərək görünür (GameServer ilə eyni düsturlar)
 	local lv = math.max(1, math.floor(tonumber(level) or 1))
 	local okV, vm = pcall(Config.VariantMult, variant)
@@ -394,8 +399,29 @@ function FighterBuilder.Build(id: string, level: number?, cframe: CFrame?, varia
 		end
 	end
 
-	-- Səviyyə: hər level +0.5% ölçü (maks. ~1.25x)
-	local s = 1 + math.clamp((tonumber(level) or 1) - 1, 0, 49) * 0.005
+	-- Rarity glow ring on the ground (Rare+): outer soft disc + bright edge; Secret is white
+	local rInfo = Config.RarityById[f.rarity]
+	local rOrder = rInfo and rInfo.order or 1
+	if rOrder >= Accessories.RingFrom then
+		local rc = rInfo.rainbow and Color3.fromRGB(255, 255, 255) or rarityColor
+		local d = 4.6 + (rOrder - 3) * 0.35
+		local ring = newPart(m, "RarityRing", Vector3.new(0.06, d, d), at(0, 0.05, 0) * CFrame.Angles(0, 0, math.pi / 2), rc, {
+			Shape = Enum.PartType.Cylinder, Material = Enum.Material.Neon, Transparency = 0.84, CastShadow = false,
+		})
+		ring:SetAttribute("RarityOrder", rOrder)
+		if rOrder >= 5 then
+			local l = Instance.new("PointLight")
+			l.Name = "RarityGlow"
+			l.Color = rc
+			l.Range = 7 + rOrder
+			l.Brightness = 0.6
+			l.Shadows = false
+			l.Parent = ring
+		end
+	end
+
+	-- Səviyyə: hər level +0.5% ölçü (maks. ~1.25x); rarity Legendary+ adds presence (FighterAccessories.RarityScale)
+	local s = (1 + math.clamp((tonumber(level) or 1) - 1, 0, 49) * 0.005) * (Accessories.RarityScale[rOrder] or 1)
 	-- Zenkai: hər səviyyə +5% ölçü (maks +50%) + qızılı parıltı
 	local zs = 1 + math.min(zkLv, 10) * 0.05
 	-- Variant: hər pillə +4% ölçü (Shiny 1.04 ... Cosmic 1.16)

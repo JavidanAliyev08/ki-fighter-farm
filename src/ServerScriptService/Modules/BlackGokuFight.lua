@@ -17,6 +17,7 @@ local Chests = require(script.Parent:WaitForChild("LegendaryChests"))
 -- hava döyüşü: shape müstəviləri (ys), havadakı hədəflər, boss uçuşu (S.hover)
 local AirCombat = require(ReplicatedStorage.Shared:WaitForChild("AirCombat"))
 local AirCfg = require(ReplicatedStorage.Shared:WaitForChild("FlightConfig")).Air
+local HOVER_ENABLED = false -- Goku Black havaya qalxmır (yalnız yerdə döyüşür)
 
 local Fight = {}
 
@@ -640,6 +641,8 @@ local function endClash(win: boolean?)
 		if root then
 			local out = flat(root.Position - S.cf.Position, 0)
 			out = out.Magnitude > 0.1 and out.Unit or -S.cf.LookVector
+			local rel = flat(root.Position - S.center, 0)
+			if rel.Magnitude > C.KnockEdge and out:Dot(rel.Unit) > 0 then out = -rel.Unit end -- kənardadırsa içəriyə
 			root.AssemblyLinearVelocity = out * C.Clash.escapeKnock + Vector3.new(0, 45, 0)
 		end
 		S.nextSkill = now() + C.Clash.winStun
@@ -987,8 +990,15 @@ local function loop()
 		for _, p in ipairs(Players:GetPlayers()) do
 			if p:GetAttribute("BlackGokuState") == "Fight" then
 				local root = rootOf(p)
-				if not root or (flat(root.Position, 0) - flat(S.center, 0)).Magnitude > C.LeaveRange then
+				local rel = root and (flat(root.Position, 0) - flat(S.center, 0))
+				if not root or rel.Magnitude > C.LeaveRange then
 					clearPlayer(p)
+				elseif not root.Anchored and (rel.Magnitude > C.RescueRadius or root.Position.Y < S.center.Y - C.RescueDepth) then
+					-- knockback / fizika kraterdən çölə atıb (və ya döşəmədən aşağı düşüb): döşəmənin içinə qaytar
+					local dir = rel.Magnitude > 0.5 and rel.Unit or -S.cf.LookVector
+					local pos = Vector3.new(S.center.X, S.center.Y + 4, S.center.Z) + flat(dir, 0) * math.min(rel.Magnitude, C.ArenaRadius - 25)
+					p.Character:PivotTo(CFrame.lookAt(pos, Vector3.new(S.center.X, pos.Y, S.center.Z)))
+					root.AssemblyLinearVelocity = Vector3.zero
 				end
 			end
 		end
@@ -1121,7 +1131,7 @@ local function loop()
 			if S.hover then
 				S.hover = nil
 				S.airCheckAt = t + rng:NextNumber(AirCfg.hoverEvery[1], AirCfg.hoverEvery[2])
-			elseif rng:NextNumber() < AirCfg.hoverChance then
+			elseif HOVER_ENABLED and rng:NextNumber() < AirCfg.hoverChance then
 				S.hover = rng:NextNumber(AirCfg.hover[1], AirCfg.hover[2])
 				S.airCheckAt = t + rng:NextNumber(AirCfg.hoverTime[1], AirCfg.hoverTime[2])
 				if rng:NextNumber() < 0.4 then quote("Blink") end
@@ -1264,7 +1274,7 @@ function Fight.ForceRage(): boolean
 	enterRage()
 	return true
 end
--- Admin: canı 300B-dən aşağı salır -> Super Saiyan Rose cutscene-i (növbəti tick-də)
+-- Admin: canı 250B-dən aşağı salır -> Super Saiyan Rose cutscene-i (növbəti tick-də)
 function Fight.ForceRose(): boolean
 	if not S or S.stage ~= 1 or S.transforming then return false end
 	S.hp = math.min(S.hp, C.Phase2.triggerHp - 1)
@@ -1309,6 +1319,7 @@ end
 -- Admin: boss havaya qalxır / enir (növbəti air-check-ə qədər)
 function Fight.ToggleAir(): (boolean, string)
 	if not S or S.phase ~= "Fight" or S.transforming then return false, "No active fight" end
+	if not HOVER_ENABLED then return false, "Goku Black can't fly" end
 	S.hover = (not S.hover) and AirCfg.hover[2] or nil
 	S.airCheckAt = now() + AirCfg.hoverTime[2]
 	S.anchor:SetAttribute("Air", S.hover ~= nil)

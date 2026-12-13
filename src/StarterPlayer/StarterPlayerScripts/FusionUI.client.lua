@@ -41,7 +41,8 @@ gui.DisplayOrder = 6
 gui.Parent = player:WaitForChild("PlayerGui")
 
 ---------------------------------------------------------------- aktiv fusion taymeri (sol aşağı, kiçik; düymə yoxdur — pəncərə Piccolo-da açılır)
-local timer = label(gui, "", UDim2.fromOffset(260, 24), UDim2.new(0, 140, 1, -176), TEAL)
+local timer = label(gui, "", UDim2.fromOffset(260, 24), UDim2.new(0, 140, 1, -180), TEAL)
+timer.AnchorPoint = Vector2.new(0, 1) -- BeerusUI bonus yazısının (1,-150) üstündə
 timer.TextXAlignment = Enum.TextXAlignment.Left
 timer.Visible = false
 
@@ -129,7 +130,7 @@ local function render()
 	if not state.learned then
 		hint.Text = "Piccolo: \"Want to learn the Fusion Dance? Prove your dedication first.\" (" .. fmt(FC.learnCost) .. " Ki)"
 		fuseBtn.Text = "LEARN (" .. fmt(FC.learnCost) .. ")"
-		result.Text = "Fusion = two fighters of the same rarity become one: x" .. FC.powerMult .. " Power for " .. FC.duration // 60 .. " min"
+		result.Text = "Fusion = two fighters of the same rarity become one: x" .. FC.powerMult .. " Power & x" .. (FC.incomeMult or 1) .. " Ki for " .. FC.duration // 60 .. " min"
 		return
 	end
 	fuseBtn.Text = "FU-SION-HA!"
@@ -137,7 +138,7 @@ local function render()
 	if cd > 0 then
 		hint.Text = ("Your fighters are worn out. Next fusion in %d min."):format(math.ceil(cd / 60))
 	elseif not pickHost then
-		hint.Text = "1) Pick the fighter who leads the fusion (Lv " .. FC.minLevel .. "+). Fusion = x" .. FC.powerMult .. " Power for " .. FC.duration // 60 .. " min."
+		hint.Text = "1) Pick the fighter who leads the fusion (Lv " .. FC.minLevel .. "+). Fusion = x" .. FC.powerMult .. " Power & x" .. (FC.incomeMult or 1) .. " Ki for " .. FC.duration // 60 .. " min."
 	else
 		hint.Text = "2) Pick a partner of the SAME rarity (" .. rarityOf(state.inventory[pickHost]) .. "). The partner hides inside the fusion."
 	end

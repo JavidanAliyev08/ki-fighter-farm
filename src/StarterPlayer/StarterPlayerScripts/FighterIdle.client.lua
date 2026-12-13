@@ -191,6 +191,28 @@ FX.Shock = function(info)
 	return step, cleanup
 end
 
+-- Meditate: soft ki glow under the floating fighter
+FX.Calm = function(info)
+	local col = info.ki
+	local s = info.cap.scale
+	local glow = fxPart(Enum.PartType.Cylinder, col, V(0.08, 0.1, 0.1), info.cap.base * CFrame.new(0, 0.08, 0) * CFrame.Angles(0, 0, math.pi / 2), 1)
+	local light = Instance.new("PointLight")
+	light.Color = col
+	light.Range = 9
+	light.Brightness = 0
+	light.Parent = glow
+	local function step(u: number)
+		local k = math.clamp(u / 0.8, 0, 1) * (1 - math.clamp((u - 3.9) / 0.7, 0, 1))
+		local d = (3 + math.sin(u * 2.2) * 0.3) * s * k + 0.1
+		glow.Size = V(0.08, d, d)
+		glow.Transparency = 1 - k * 0.55
+		light.Brightness = 1.5 * k
+		return u < 4.6
+	end
+	local function cleanup() glow:Destroy() end
+	return step, cleanup
+end
+
 ---------------------------------------------------------------------------
 -- Hərəkətlər (u = hərəkətin başlanğıcından keçən saniyə)
 ---------------------------------------------------------------------------
@@ -256,13 +278,78 @@ local ACTIONS = {
 		p.head += V(-0.05, w * 0.65, 0)
 		p.chest += V(0, w * 0.15, 0)
 	end },
+	-- floats up cross-legged, hands on knees, slow bob
+	{ name = "Meditate", weight = 12, dur = 4.6, speed = 6, fx = "Calm", pose = function(p, u)
+		local k = ease(u / 0.6) * (1 - ease((u - 3.9) / 0.7))
+		local lift = 1.1 + math.sin(u * 2.2) * 0.12
+		p.pel = p.pel:Lerp(V(0, lift, 0), k)
+		p.pelR = p.pelR:Lerp(Vector3.zero, k)
+		p.chest = p.chest:Lerp(V(0.04, 0, 0), k)
+		p.head = p.head:Lerp(V(0.18, 0, 0), k)
+		p.uaR = p.uaR:Lerp(V(0.55, 0, 0.42), k)
+		p.laR = p.laR:Lerp(V(0.55, 0, -0.1), k)
+		p.uaL = p.uaL:Lerp(V(0.55, 0, -0.42), k)
+		p.laL = p.laL:Lerp(V(0.55, 0, 0.1), k)
+		p.fR = p.fR:Lerp(V(-0.32, lift + 2.05, -0.55), k)
+		p.fL = p.fL:Lerp(V(0.32, lift + 1.95, -0.5), k)
+		p.frR = p.frR:Lerp(V(0, 0, 0.6), k)
+		p.frL = p.frL:Lerp(V(0, 0, -0.6), k)
+	end },
+	-- both arms overhead, lean back, side bend
+	{ name = "Stretch", weight = 8, dur = 2.4, speed = 10, pose = function(p, u)
+		local k = ease(u / 0.45) * (1 - ease((u - 1.9) / 0.5))
+		local bend = math.sin(u * 2.6) * 0.22
+		p.pel = p.pel:Lerp(V(0, 0.05, 0), k)
+		p.pelR = p.pelR:Lerp(Vector3.zero, k)
+		p.chest = p.chest:Lerp(V(-0.22, 0, bend), k)
+		p.head = p.head:Lerp(V(-0.25, 0, bend * 0.5), k)
+		p.uaR = p.uaR:Lerp(V(2.85, 0, 0.22), k)
+		p.laR = p.laR:Lerp(V(0.15, 0, 0), k)
+		p.uaL = p.uaL:Lerp(V(2.85, 0, -0.22), k)
+		p.laL = p.laL:Lerp(V(0.15, 0, 0), k)
+		p.fR = p.fR:Lerp(V(0.55, 0.65, 0), k)
+		p.fL = p.fL:Lerp(V(-0.55, 0.65, 0), k)
+	end },
+	-- jab, jab, cross, uppercut with a bounce
+	{ name = "Shadowbox", weight = 14, dur = 1.7, speed = 32, pose = function(p, u)
+		p.pel += V(0, math.abs(math.sin(u * 9)) * 0.1, 0)
+		punchL(p, pulse(u, 0.0, 0.22))
+		punchL(p, pulse(u, 0.22, 0.44))
+		punchR(p, pulse(u, 0.44, 0.78))
+		local up = pulse(u, 0.85, 1.4)
+		p.uaR = p.uaR:Lerp(V(2.3, 0, -0.15), up)
+		p.laR = p.laR:Lerp(V(1.1, 0, 0), up)
+		p.pel += V(0, 0.18 * up, 0)
+		p.chest += V(-0.18 * up, 0.35 * up, 0)
+	end },
+	-- palm out, fingers "come here"
+	{ name = "Taunt", weight = 6, dur = 2.0, speed = 12, pose = function(p, u)
+		local k = ease(u / 0.3) * (1 - ease((u - 1.6) / 0.4))
+		p.uaR = p.uaR:Lerp(V(1.25, 0, -0.15), k)
+		p.laR = p.laR:Lerp(V(0.45 + math.max(0, math.sin(u * 11)) * 0.9, 0, 0), k)
+		p.uaL = p.uaL:Lerp(V(0.2, 0, -0.25), k)
+		p.laL = p.laL:Lerp(V(0.4, 0, 0), k)
+		p.head = p.head:Lerp(V(-0.08, 0, 0.18), k)
+		p.chest += V(-0.06 * k, -0.15 * k, 0)
+	end },
 }
 local TOTAL_WEIGHT = 0
 for _, a in ipairs(ACTIONS) do
 	TOTAL_WEIGHT += a.weight
 end
 
-local function pickAction()
+local ACTION_BY_NAME = {}
+for _, a in ipairs(ACTIONS) do
+	ACTION_BY_NAME[a.name] = a
+end
+
+-- only = "Combo,Kick,KiWave" (model attr TrainAct, Training Yard): yalnız bu hərəkətlər seçilir
+local function pickAction(only: string?)
+	if only and only ~= "" then
+		local list = string.split(only, ",")
+		local a = ACTION_BY_NAME[list[rng:NextInteger(1, #list)]]
+		if a then return a end
+	end
 	local r = rng:NextNumber() * TOTAL_WEIGHT
 	for _, a in ipairs(ACTIONS) do
 		r -= a.weight
@@ -356,9 +443,10 @@ local function stepRig(info, t: number, dt: number)
 			speed = act.speed
 		end
 	elseif t >= info.nextAt then
-		act = pickAction()
+		act = pickAction(info.m:GetAttribute("TrainAct"))
 		info.action = act
 		info.actStart = t
+			if info.m:GetAttribute("TrainAct") then info.m:SetAttribute("TrainHit", t) end -- Training Yard: dummy-yə zərbə siqnalı
 		if act.fx and FX[act.fx] and VisualSettings.FxAllowed(info.m) then -- Settings: hücum effektləri
 			info.fxStep, info.fxEnd = FX[act.fx](info)
 		end

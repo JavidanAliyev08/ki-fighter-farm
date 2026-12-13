@@ -136,6 +136,7 @@ local state = "Idle"
 local enemies: { [Model]: { hp: number, max: number, frieza: boolean, nextShot: number } } = {}
 local damage: { [Player]: number } = {}
 local lastHit: { [Player]: number } = {}
+local lastReflex: { [Player]: number } = {}
 local endsAt = 0
 
 local function setState(s: string, at: number?)
@@ -257,10 +258,18 @@ local function damageEnemy(m: Model, amount: number, by: Player?)
 end
 
 remote.OnServerEvent:Connect(function(p: Player, kind)
-	if kind ~= "Hit" or state == "Idle" then return end
+	if (kind ~= "Hit" and kind ~= "Reflex") or state == "Idle" then return end
 	local t = os.clock()
-	if t - (lastHit[p] or 0) < E.hitCooldown then return end
-	lastHit[p] = t
+	local mult = 1
+	if kind == "Reflex" then
+		-- refleks düyməsi (InvasionUI): ayrıca cooldown, zərbə x reflexMult
+		if t - (lastReflex[p] or 0) < (E.reflexCooldown or 0.5) then return end
+		lastReflex[p] = t
+		mult = E.reflexMult or 4
+	else
+		if t - (lastHit[p] or 0) < E.hitCooldown then return end
+		lastHit[p] = t
+	end
 	local root = rootOf(p)
 	if not root then return end
 	local best, bd
@@ -268,19 +277,20 @@ remote.OnServerEvent:Connect(function(p: Player, kind)
 		local r = m:FindFirstChild("HumanoidRootPart") :: BasePart?
 		if r then
 			local d = (r.Position - root.Position).Magnitude
-			local reach = E.hitRange + (enemies[m].frieza and 6 or 0)
+			local reach = E.hitRange + (enemies[m].frieza and 6 or 0) + (kind == "Reflex" and 10 or 0)
 			if d <= reach and (not bd or d < bd) then best, bd = m, d end
 		end
 	end
 	if best then
 		local r = best:FindFirstChild("HumanoidRootPart") :: BasePart
 		remote:FireAllClients("Hit", r.Position)
-		damageEnemy(best, hitOf(p), p)
+		damageEnemy(best, hitOf(p) * mult, p)
 	end
 end)
 
 Players.PlayerRemoving:Connect(function(p)
 	lastHit[p] = nil
+	lastReflex[p] = nil
 end)
 
 -- Follow squad (SquadFollow): sahibin fighterləri yaxındakı düşmənə avtomatik zərər vurur (saniyədə 1 dəfə)

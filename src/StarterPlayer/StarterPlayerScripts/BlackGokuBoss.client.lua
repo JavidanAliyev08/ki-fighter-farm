@@ -16,6 +16,7 @@ local player = Players.LocalPlayer
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local C = require(Shared:WaitForChild("BlackGokuBossConfig"))
 local Models = require(Shared:WaitForChild("CalamityModels"))
+local CombatFx = require(Shared:WaitForChild("CombatFx"))
 local Rig = require(Shared:WaitForChild("FighterRig"))
 local FX = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("BlackGokuFX") :: RemoteEvent
 
@@ -342,6 +343,7 @@ local function buildBoss(cf: CFrame, blink: number, stage: number)
 	light.Brightness = 1.6
 	light.Shadows = false
 	light.Parent = root
+	CombatFx.setBossModel(m)
 	boss = {
 		model = m, poser = poser, root = root, blades = blades, palms = palms, cf = cf, blink = blink,
 		aura = aura, auraRage = auraRage, light = light, cur = table.clone(P.Idle), action = nil,
@@ -925,7 +927,19 @@ local function knock(c: Vector3, r: number, force: number)
 	local out = V(rr.Position.X - c.X, 0, rr.Position.Z - c.Z)
 	if out.Magnitude > r then return end
 	out = out.Magnitude > 0.1 and out.Unit or V(0, 0, 1)
-	rr.AssemblyLinearVelocity = out * force + V(0, 40, 0)
+	-- kraterin kənarındadırsa çölə deyil, içəriyə itələ (xəritədən atılmasın)
+	local fz = workspace:FindFirstChild("BlackGokuArena")
+	fz = fz and fz:FindFirstChild("FightZone")
+	local org = fz and fz:FindFirstChild("FightOrigin") :: BasePart?
+	local up = player:GetAttribute("Flying") and 0 or 40
+	if org then
+		local rel = V(rr.Position.X - org.Position.X, 0, rr.Position.Z - org.Position.Z)
+		if rel.Magnitude > (C.KnockEdge or 170) and out:Dot(rel.Unit) > 0 then
+			out = (out - rel.Unit * 2 * out:Dot(rel.Unit)).Unit
+			force *= 0.6
+		end
+	end
+	rr.AssemblyLinearVelocity = out * force + V(0, up, 0)
 end
 
 ---------------------------------------------------------------- ULTİ: Divine Scythe (Rose)

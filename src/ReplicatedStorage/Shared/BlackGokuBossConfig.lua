@@ -24,7 +24,10 @@ C.TimeLimit = 900         -- 15 dəqiqə; vaxt bitsə Black gedir (məğlubiyyə
 C.Tick = 0.4              -- server zərər / qərar addımı
 C.ArenaRadius = 198       -- boss krater mərkəzindən bu radiusdan kənara çıxmır (döşəmə r=200). Kənardakı oyunçulara da skill və blink bu sərhədə qədər çatır
 C.FightRange = 290        -- oyunçu krater mərkəzindən bu qədər uzaqdırsa döyüşdə sayılmır
-C.LeaveRange = 380        -- bundan uzaqlaşan (və ya ölən) oyunçu döyüşdən çıxır (qurbangahdan yenidən qoşula bilər)
+C.RescueRadius = 235      -- knockback-lə bundan kənara (yamac/çöl) atılan oyunçu döşəmənin içinə qaytarılır
+C.RescueDepth = 20        -- döşəmədən bu qədər aşağı düşən də qaytarılır
+C.KnockEdge = 170         -- client knockback: bu radiusdan kənarda itələmə içəriyə yönəlir
+C.LeaveRange = 380       -- bundan uzaqlaşan (və ya ölən) oyunçu döyüşdən çıxır (qurbangahdan yenidən qoşula bilər)
 C.PlayerHpBonus = { players = 2, bonus = 0.15 }
 C.KillHeal = 0.04         -- hər öldürmədə maks. canın 4%-i bərpa (əvvəl 6.5%)
 -- hər öldürmə: ölçü +10%, skill zərəri +5%, AoE ölçüsü +6%, AoE skill-lərin seçilmə şansı +25%
@@ -34,11 +37,11 @@ C.EndDelay = 45           -- qələbədən sonra krater bu qədər saniyəyə ba
 C.EscapeDelay = 8         -- məğlubiyyətdən (vaxt bitdi) sonra
 C.ModelScale = 3.2        -- client modelinin ölçüsü (~21 stud hündürlük; öldürdükcə böyüyür)
 
--- Phase 2: can triggerHp-yə (100B) düşəndə cutscene (BlackGokuRoseCutscene.client.lua): oyunçular rush edir, Black onları
+-- Phase 2: can triggerHp-yə (250B) düşəndə cutscene (BlackGokuRoseCutscene.client.lua): oyunçular rush edir, Black onları
 -- spiritual pressure ilə itələyir, "Enough!", qışqırıb havaya qalxır və Super Saiyan Rose formunda yerə enir.
 -- Sonra canı tam dolur (MaxHP) və adı "SUPER SAIYAN ROSE" olur. Hamı ölüb boss sıfırlansa Phase 1-ə qayıdır.
 C.Phase2 = {
-	triggerHp = 1e11,        -- 100B
+	triggerHp = 2.5e11,      -- 250B
 	cutsceneTime = 48,      -- cutscene uzunluğu (server bu qədər gözləyir, boss ölümsüzdür); sonunda scythe slash + yarıq
 	riftHeight = 60,
 	rageMult = 1.8,          -- Rose-da Divine Wrath bu qədər tez dolur

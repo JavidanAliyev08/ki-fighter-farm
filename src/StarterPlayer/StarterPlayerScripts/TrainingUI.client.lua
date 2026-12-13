@@ -379,8 +379,57 @@ local function clearPlot(plot)
 	if not ps then return end
 	for _, cur in pairs(ps.models) do
 		if cur.model then cur.model:Destroy() end
+		if cur.dummy then cur.dummy:Destroy() end
 	end
 	ps.models = {}
+end
+
+-- Plotun öz dummy-si (BaseDecor: DummyBody/Head/Arm/Post, hər mat-ın qarşısında): trainee ona vurur,
+-- dummy yalnız bu client-də geri atılır və orijinal yerinə qayıdır. :Destroy() = yerinə qaytar (map hissəsi silinmir).
+local function knock(dm)
+	if dm.busy or not dm.Parent then return end
+	dm.busy = true
+	local t0 = os.clock()
+	task.spawn(function()
+		while dm.Parent and os.clock() - t0 < 0.7 do
+			local off = math.sin((os.clock() - t0) / 0.7 * math.pi) * 1.4
+			for p, cf in pairs(dm.parts) do
+				if p.Parent then p.CFrame = cf + dm.dir * off end
+			end
+			task.wait()
+		end
+		for p, cf in pairs(dm.parts) do
+			if p.Parent then p.CFrame = cf end
+		end
+		dm.busy = false
+	end)
+end
+
+local function makeDummy(plot: Instance, spot: CFrame)
+	local body, best = nil, 14
+	for _, p in ipairs(plot:GetDescendants()) do
+		if p:IsA("BasePart") and p.Name == "DummyBody" then
+			local d = Vector3.new(p.Position.X - spot.X, 0, p.Position.Z - spot.Z).Magnitude
+			if d < best then body, best = p, d end
+		end
+	end
+	if not body then return nil end
+	local dm = { parts = {}, Parent = true, busy = false }
+	for _, p in ipairs(body.Parent:GetChildren()) do
+		if p:IsA("BasePart") and p.Name:sub(1, 5) == "Dummy"
+			and Vector3.new(p.Position.X - body.Position.X, 0, p.Position.Z - body.Position.Z).Magnitude < 4 then
+			dm.parts[p] = p.CFrame
+		end
+	end
+	local flat = Vector3.new(body.Position.X - spot.X, 0, body.Position.Z - spot.Z)
+	dm.dir = flat.Magnitude > 0.1 and flat.Unit or spot.LookVector
+	function dm:Destroy()
+		self.Parent = nil
+		for p, cf in pairs(self.parts) do
+			if p.Parent then p.CFrame = cf end
+		end
+	end
+	return dm
 end
 
 local function refreshPlot(plot: Instance)
@@ -413,7 +462,8 @@ local function refreshPlot(plot: Instance)
 		local cur = ps.models[i]
 		if not cur or cur.sig ~= sig then
 			if cur and cur.model then cur.model:Destroy() end
-			local m, bar
+			if cur and cur.dummy then cur.dummy:Destroy() end
+			local m, bar, dummy
 			if item and ps.spots[i] then
 				local ok, built = pcall(Builder.Build, item.id, item.level, ps.spots[i], item.variant, item.rank, item.zk, item.weapon, nil, item.trait)
 				if ok and built then
@@ -425,9 +475,16 @@ local function refreshPlot(plot: Instance)
 					built.Parent = folder
 					m = built
 					bar = makeBar(built)
+					dummy = makeDummy(plot, ps.spots[i])
+					if dummy then
+						built:GetAttributeChangedSignal("TrainHit"):Connect(function()
+							task.delay(0.25, function() if dummy.Parent then knock(dummy) end end)
+						end)
+					end
+					built:SetAttribute("TrainAct", "Combo,Kick,KiWave") -- FighterIdle: məşq hərəkətləri (dummy-yə)
 				end
 			end
-			cur = { sig = sig, model = m, bar = bar }
+			cur = { sig = sig, model = m, bar = bar, dummy = dummy }
 			ps.models[i] = cur
 		end
 		if item then updateBar(cur.bar, item) end

@@ -36,6 +36,53 @@ banner.Position = UDim2.new(0.5, 0, 0, 70)
 banner.Size = UDim2.fromOffset(560, 92)
 banner.BackgroundColor3 = RGB(30, 28, 48)
 banner.Parent = gui
+
+-- yuxarı-ortadakı zolaqlar (Blessing / Invasion / Beerus) görünəndə banner onların altına enir (üst-üstə düşməsin)
+local TOP_BARS = { "BlessingUI", "InvasionUI", "BeerusUI" }
+task.spawn(function()
+	local pg = player:WaitForChild("PlayerGui")
+	while true do
+		task.wait(0.3)
+		if gui.Enabled then
+			local us = gui:FindFirstChildOfClass("UIScale")
+			local k = (us and us.Scale > 0) and us.Scale or 1
+			local cx = gui.AbsoluteSize.X / 2
+			local bottom = 0
+			for _, n in ipairs(TOP_BARS) do
+				local sg = pg:FindFirstChild(n)
+				if sg and sg:IsA("ScreenGui") and sg.Enabled then
+					for _, c in ipairs(sg:GetChildren()) do
+						local shown = c:IsA("GuiObject") and c.Visible
+						if shown and (c:IsA("TextLabel") or c:IsA("TextButton")) then
+							shown = (c :: TextLabel).Text ~= "" and (c :: TextLabel).TextTransparency < 0.9
+						elseif shown and c:IsA("Frame") then
+							shown = (c :: Frame).BackgroundTransparency < 0.9
+						end
+						if shown and c.AbsoluteSize.Y < 160 and c.AbsolutePosition.Y < 180
+							and c.AbsolutePosition.X < cx + 280 * k and c.AbsolutePosition.X + c.AbsoluteSize.X > cx - 280 * k then
+							bottom = math.max(bottom, c.AbsolutePosition.Y + c.AbsoluteSize.Y)
+						end
+					end
+				end
+			end
+			local y = 70
+			if bottom > 0 then
+				y = math.max(70, (bottom - gui.AbsolutePosition.Y) / k + 8)
+			end
+			-- sol tərəfdə açıq side menyu (ClientUI SideButtons) varsa banner onun sağına sürüşür (Index/Fighters örtülməsin)
+			local dx = 0
+			local main = pg:FindFirstChild("KiFighterFarmUI")
+			local side = main and main:FindFirstChild("SideButtons")
+			if side and side:IsA("GuiObject") and side.Visible and main.Enabled then
+				local left = gui.AbsolutePosition.X + cx - banner.AbsoluteSize.X / 2 -- mərkəzlənmiş sol kənar
+				local need = side.AbsolutePosition.X + side.AbsoluteSize.X + 8 - left
+				local room = (gui.AbsolutePosition.X + gui.AbsoluteSize.X - 8) - (left + banner.AbsoluteSize.X)
+				if need > 0 then dx = math.min(need, math.max(0, room)) / k end
+			end
+			banner.Position = UDim2.new(0.5, dx, 0, y)
+		end
+	end
+end)
 do
 	local c = Instance.new("UICorner"); c.CornerRadius = UDim.new(0, 16); c.Parent = banner
 	local s = Instance.new("UIStroke"); s.Color = PINK; s.Thickness = 3; s.Parent = banner

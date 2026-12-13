@@ -87,7 +87,7 @@ E.Invasion = {
 	friezaHitsPerPlayer = 45,
 	hitFraction = 0.02,
 	minHit = 25,
-	hitRange = 14,
+	hitRange = 22,            -- klik zərbəsinin məsafəsi (Frieza +6)
 	hitCooldown = 0.35,
 	shootEvery = 2.2,        -- əsgər Ki atəşi
 	shootRange = 70,
@@ -100,7 +100,15 @@ E.Invasion = {
 	minKi = 800,
 	-- Follow squad (SquadFollow / FollowSquad.client.lua): sahibin squad-ı bu radiusda olan ən yaxın düşmənə
 	-- saniyədə squadHitsPerSec × (oyunçunun bir zərbəsi) zərər vurur (zərər payı sahibə yazılır)
-	squadRange = 45,
+	squadRange = 90,          -- əsgərlərin atəş məsafəsindən (70) böyük: squad uzaqdan atanlara da çatır
+	-- Refleks düymələri (InvasionUI, kompüterdə): düşmənə yaxın olanda ekranın təsadüfi yerində müddətli düymə çıxır,
+	-- vaxtında kliklənsə zərbə x reflexMult
+	reflexEveryMin = 0.7,
+	reflexEveryMax = 1.5,
+	reflexLife = 1.3,       -- düymə bu qədər saniyə ekranda qalır
+	reflexMax = 3,          -- eyni anda maksimum düymə
+	reflexMult = 4,
+	reflexCooldown = 0.25,
 	squadHitsPerSec = 1.5,
 }
 

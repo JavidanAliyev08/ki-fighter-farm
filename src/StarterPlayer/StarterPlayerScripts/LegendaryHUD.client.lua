@@ -15,6 +15,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local C = require(Shared:WaitForChild("LegendaryBossConfig"))
 local BC = require(Shared:WaitForChild("BlackGokuBossConfig"))
 local Config = require(Shared:WaitForChild("GameConfig"))
+local CombatFx = require(Shared:WaitForChild("CombatFx"))
 local FX = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("LegendaryFX")
 -- Eyni HUD Goku Black döyüşündə də işləyir (BlackGokuState == "Fight"): profil dəyişir (ad, rənglər, anchor, atributlar)
 local FX2 = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("BlackGokuFX")
@@ -295,6 +296,11 @@ local function updateBoardText(a: BasePart)
 	boardLbl.Text = table.concat(lines, "\n")
 end
 
+local dmgPending, nextDmgAt = 0, 0
+CombatFx.watchHurt(function()
+	return player:GetAttribute("LegendaryState") == "Fight" or player:GetAttribute("BlackGokuState") == "Fight"
+end)
+
 RunService.RenderStepped:Connect(function(dt)
 	local want = PROFILES.Broly
 	if player:GetAttribute("BlackGokuState") == "Fight" then
@@ -327,6 +333,8 @@ RunService.RenderStepped:Connect(function(dt)
 	-- zərbə: trail gecikir, ağ parıltı, böyük zərbədə titrəmə
 	if lastHp and hp < lastHp then
 		local chunk = (lastHp - hp) / maxHp
+		dmgPending += lastHp - hp
+		CombatFx.bossHit(0.35 + chunk * 60)
 		trailHoldUntil = t + 0.45
 		hitFlash.BackgroundTransparency = math.max(0.55, 1 - chunk * 40)
 		if chunk > 0.004 then
@@ -334,6 +342,17 @@ RunService.RenderStepped:Connect(function(dt)
 		end
 	end
 	lastHp = hp
+	-- floating damage numbers over the boss, batched so they stay readable
+	if dmgPending > 0 and t >= nextDmgAt then
+		nextDmgAt = t + 0.22
+		local share = dmgPending / maxHp
+		local big = share >= 0.008
+		local pos = anchor.Position + Vector3.new(math.random(-50, 50) / 10, (anchor:GetAttribute("Size") or 1) * 9 + math.random(0, 40) / 10, math.random(-50, 50) / 10)
+		local col = big and RGB(255, 210, 60) or RGB(255, 255, 255)
+		if raging then col = RGB(255, 120, 120) end
+		CombatFx.damageNumber(pos, (big and "-" or "") .. fmt(dmgPending) .. (big and "!" or ""), col, big)
+		dmgPending = 0
+	end
 	shownHp += (frac - shownHp) * math.min(1, dt * 14)
 	if t > trailHoldUntil then
 		trailHp += (shownHp - trailHp) * math.min(1, dt * 4)

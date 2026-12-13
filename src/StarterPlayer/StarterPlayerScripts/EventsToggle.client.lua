@@ -24,6 +24,10 @@ local button: TextButton? = nil
 local openPos: UDim2 = UDim2.new()
 local useVisible = false -- panel layout içindədirsə Position işləmir -> Visible ilə gizlət
 local tween: Tween? = nil
+local fitShift = 0 -- gui offset vahidində
+local fitScaleObj: UIScale? = nil
+local fitScaleBase = 1
+local fitScaleSet = 1
 
 local function textOf(inst: Instance): string?
 	if inst:IsA("TextLabel") or inst:IsA("TextButton") then
@@ -129,21 +133,74 @@ local function attach()
 	local parent = p.Parent
 	useVisible = parent ~= nil and parent:FindFirstChildWhichIsA("UIGridStyleLayout") ~= nil
 	openPos = p.Position
+	fitShift = 0
+	fitScaleObj = nil
 	button = makeButton(sg)
 	apply(true)
 end
 
+-- Panel ekranın ortasından aşağı uzanır; sətir çoxdursa (Broly + SOS) telefonda alt sətirlər ekrandan çıxır.
+-- Alt kənar ekrana sığmırsa panel yuxarı qaldırılır (topbar-a qədər), yenə sığmırsa PhoneTrim / öz UIScale ilə kiçildilir.
+local FIT_MARGIN = 10
+local FIT_TOP = 52
+
+local function guiK(sg: ScreenGui): number
+	local us = sg:FindFirstChildOfClass("UIScale")
+	return (us and us.Scale > 0) and us.Scale or 1
+end
+
+local function fitPanel()
+	if not (panel and screen and panel.Parent) or useVisible then return end
+	local k = guiK(screen)
+	local H = screen.AbsoluteSize.Y
+	local relTop = panel.AbsolutePosition.Y - screen.AbsolutePosition.Y
+	local h = panel.AbsoluteSize.Y
+	-- köçürülməmiş üst kənar (piksel)
+	local baseTop = relTop + fitShift * k
+	local over = baseTop + h - (H - FIT_MARGIN)
+	local shiftPx = math.clamp(over, 0, math.max(0, baseTop - FIT_TOP))
+	local newShift = shiftPx / k
+	if math.abs(newShift - fitShift) > 0.5 then
+		local d = newShift - fitShift
+		fitShift = newShift
+		openPos = openPos - UDim2.fromOffset(0, d)
+		if not (tween and tween.PlaybackState == Enum.PlaybackState.Playing) then
+			panel.Position = isOpen and openPos or (openPos + UDim2.new(1, 0, 0, 0))
+		end
+	end
+	-- qaldırmaq bəs etmir -> kiçilt
+	local sc = panel:FindFirstChildOfClass("UIScale")
+	if not sc then
+		sc = Instance.new("UIScale")
+		sc.Name = "KFF_FitScale"
+		sc.Parent = panel
+	end
+	if sc ~= fitScaleObj or math.abs(sc.Scale - fitScaleSet) > 0.001 then
+		fitScaleObj, fitScaleBase, fitScaleSet = sc, sc.Scale, sc.Scale -- başqa skript dəyişib -> yeni baza
+	end
+	local avail = H - FIT_MARGIN - FIT_TOP
+	local unscaledH = h / math.max(fitScaleSet, 0.05)
+	local want = math.min(fitScaleBase, math.max(0.55, avail / math.max(unscaledH, 1)))
+	if math.abs(want - fitScaleSet) > 0.01 then
+		fitScaleSet = want
+		sc.Scale = want
+	end
+end
+
 -- düymə panelin sol kənarını izləyir; panel ekrandan çıxanda sağ kənarda qalır
 RunService.RenderStepped:Connect(function()
+	pcall(fitPanel)
 	if not (button and panel and header and screen) or not button.Parent then return end
 	local origin = screen.AbsolutePosition
-	local maxX = screen.AbsoluteSize.X - BTN_SIZE - GAP
-	local x = panel.AbsolutePosition.X - origin.X - BTN_SIZE - GAP
+	local k = guiK(screen)
+	local maxX = screen.AbsoluteSize.X - (BTN_SIZE + GAP) * k
+	local x = panel.AbsolutePosition.X - origin.X - (BTN_SIZE + GAP) * k
 	if useVisible and not isOpen then
 		x = maxX
 	end
 	local y = header.AbsolutePosition.Y - origin.Y + header.AbsoluteSize.Y / 2
-	button.Position = UDim2.fromOffset(math.min(x, maxX), y)
+	-- hesab pikseldədir, Position isə gui-nin UIScale-i (MobileScale) ilə böyüyür -> offset vahidinə çevir
+	button.Position = UDim2.fromOffset(math.min(x, maxX) / k, y / k)
 end)
 
 ---------------------------------------------------------------- Contract (Quest) paneli Events-in üstünə qalxır (üst-üstə düşməsin)
@@ -193,7 +250,8 @@ RunService.RenderStepped:Connect(function()
 	need = math.clamp(need, 0, math.max(0, top - GAP)) -- ekranın yuxarısından çıxmasın
 	if math.abs(need - contractShift) > 0.5 then
 		contractShift = need
-		contract.Position = contractBase - UDim2.fromOffset(0, need)
+		local csg = contract:FindFirstAncestorWhichIsA("ScreenGui")
+		contract.Position = contractBase - UDim2.fromOffset(0, need / (csg and guiK(csg) or 1))
 	end
 end)
 

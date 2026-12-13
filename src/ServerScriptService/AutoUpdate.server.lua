@@ -1,14 +1,13 @@
 -- Script: ServerScriptService/AutoUpdate (yalnız server, Studio-da işləmir)
 -- Studio-dan Publish ediləndə köhnə serverlərdəki bütün oyunçular avtomatik yeni versiyaya keçirilir (soft shutdown):
---   1) Hər server CHECK_EVERY saniyədən bir yerin son yenilənmə vaxtını yoxlayır (MarketplaceService "Updated").
---   2) Dəyişibsə: oyunçulara xəbərdarlıq, WARN_SECONDS sonra hamı müvəqqəti (reserved) serverə teleport olunur.
+--   1) Hər server CHECK_EVERY saniyədən bir öz game.PlaceVersion-unu MessagingService ilə elan edir.
+--   2) Daha yeni versiya gəlibsə: oyunçulara xəbərdarlıq, WARN_SECONDS sonra hamı müvəqqəti (reserved) serverə teleport olunur.
 --   3) Müvəqqəti server oyunçunu bir neçə saniyə sonra əsas oyuna qaytarır -> yeni versiyalı serverə düşür.
 -- Əlavə: "Shut down all servers" (Creator Hub) zamanı da eyni yolla rejoin (BindToClose).
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local TeleportService = game:GetService("TeleportService")
-local MarketplaceService = game:GetService("MarketplaceService")
 
 local CHECK_EVERY = 60   -- saniyə: publish yoxlaması
 local WARN_SECONDS = 8   -- xəbərdarlıqdan teleporta qədər
@@ -81,33 +80,29 @@ local function migrate(reason: string)
 	end)
 end
 
-local function updatedStamp(): string?
-	local ok, info = pcall(function()
-		return MarketplaceService:GetProductInfo(game.PlaceId, Enum.InfoType.Asset)
-	end)
-	if ok and type(info) == "table" and info.Updated then
-		return tostring(info.Updated)
-	end
-	return nil
-end
+-- Köhnə üsul (MarketplaceService "Updated") Team Create-in hər save-ində dəyişirdi -> Publish olmadan da hamı rejoin olurdu.
+-- İndi yalnız real Publish: hər server öz game.PlaceVersion-unu MessagingService ilə elan edir; daha yeni versiyalı
+-- server görən köhnə server oyunçuları köçürür (yeni versiya = kimsə Publish-dən sonra yeni serverə qoşulub).
+local MessagingService = game:GetService("MessagingService")
+local TOPIC = "KFF_PlaceVersion"
+local myVersion = game.PlaceVersion
 
-task.spawn(function()
-	local start: string? = nil
-	for _ = 1, 10 do
-		start = updatedStamp()
-		if start then break end
-		task.wait(10)
-	end
-	if not start then
-		warn("[AutoUpdate] yerin yenilənmə vaxtı alınmadı, avtomatik rejoin söndürülüb")
-		return
-	end
-	while not migrating do
-		task.wait(CHECK_EVERY)
-		local now = updatedStamp()
-		if now and now ~= start then
+local subOk, subErr = pcall(function()
+	MessagingService:SubscribeAsync(TOPIC, function(msg)
+		local v = tonumber(msg and msg.Data)
+		if v and myVersion > 0 and v > myVersion then
 			migrate("The game has been updated!")
 		end
+	end)
+end)
+if not subOk then warn("[AutoUpdate] MessagingService abunəsi alınmadı: " .. tostring(subErr)) end
+
+task.spawn(function()
+	while not migrating do
+		pcall(function()
+			MessagingService:PublishAsync(TOPIC, myVersion)
+		end)
+		task.wait(CHECK_EVERY)
 	end
 end)
 

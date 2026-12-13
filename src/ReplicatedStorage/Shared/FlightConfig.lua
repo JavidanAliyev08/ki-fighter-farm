@@ -39,6 +39,7 @@ F.Arenas = {
 	{ name = "Legendary", model = "LegendaryArena", marker = "Origin", radius = 145, maxAlt = 60 }, -- sərhəd divarı 150
 	{ name = "BlackGokuCrater", model = "BlackGokuArena", sub = "FightZone", marker = "FightOrigin", radius = 198, maxAlt = 70 },
 	{ name = "BlackGokuAltar", model = "BlackGokuArena", marker = "Origin", radius = 420, maxAlt = 60 },
+	{ name = "KamiLookout", model = "KamiLookout", marker = "Deck", radius = 75, maxAlt = 70, minY = 520 }, -- Kami's Lookout (Y≈620); minY: aşağıda əsas xəritənin qaydası
 }
 F.ArenaReach = 200      -- arena mərkəzindən radius + bu qədər içindəsə həmin arena zonasıdır
 F.ServerSlack = 18      -- server sərhədi bu qədər aşanı geri qaytarır (client yumşaq saxlayır)
@@ -73,7 +74,7 @@ function F.ZoneAt(pos: Vector3)
 		if m then
 			local c = m.Position
 			local d = Vector3.new(pos.X - c.X, 0, pos.Z - c.Z).Magnitude
-			if d < def.radius + F.ArenaReach and math.abs(pos.Y - c.Y) < 500 and d - def.radius < bestD then
+			if d < def.radius + F.ArenaReach and math.abs(pos.Y - c.Y) < 500 and pos.Y >= (def.minY or -math.huge) and d - def.radius < bestD then
 				best, bestD = { kind = "arena", name = def.name, center = c, radius = def.radius, top = c.Y + def.maxAlt }, d - def.radius
 			end
 		end
