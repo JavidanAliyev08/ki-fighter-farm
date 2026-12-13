@@ -4,6 +4,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local DataStoreService = game:GetService("DataStoreService")
 local RunService = game:GetService("RunService")
+local HttpService = game:GetService("HttpService")
 local MarketplaceService = game:GetService("MarketplaceService")
 local CollectionService = game:GetService("CollectionService")
 
@@ -70,6 +71,13 @@ local lastRequest: { [Player]: { [string]: number } } = {} -- [Player][action] =
 local passesOf: { [Player]: { [string]: boolean } } = {}
 local noSave: { [Player]: boolean } = {} -- yükləmə alınmayıbsa saxlama YOX (boş data real saxlanışın üstünə yazılmasın)
 
+-- Session lock: data._Lock = { job, t }. Başqa server kilidi tutubsa gözləyirik (o, çıxışda saxlayıb buraxır),
+-- STEAL_TRIES-dən sonra kilidi götürürük; köhnə server artıq kilidin sahibi olmadığı üçün üstünə yaza bilmir.
+local SERVER_ID = game.JobId ~= "" and game.JobId or ("studio-" .. HttpService:GenerateGUID(false))
+local LOCK_TTL = 300 -- autosave (90s) kilidi yeniləyir; bundan köhnə kilid ölü serverindir
+local LOCK_TRIES, LOCK_WAIT = 10, 4
+local STEAL_TRIES = RunService:IsStudio() and 2 or 7 -- Studio crash-dan qalan kilidi tez götür
+
 do
 	local problems = Config.Validate()
 	for _, p in ipairs(problems) do warn("[KFF] Config problem: " .. p) end
@@ -113,18 +121,37 @@ end
 local function loadData(player: Player)
 	local data
 	if store then
-		local loaded = false
-		for attempt = 1, 3 do
-			local ok, result = pcall(function()
-				return store:GetAsync("u_" .. player.UserId)
+		local loaded, errors = false, 0
+		for attempt = 1, LOCK_TRIES do
+			if not player.Parent then break end
+			local locked, got = false, nil
+			local ok, err = pcall(function()
+				store:UpdateAsync("u_" .. player.UserId, function(old)
+					local lock = type(old) == "table" and old._Lock
+					if type(lock) == "table" and lock.job ~= SERVER_ID
+						and os.time() - (tonumber(lock.t) or 0) < LOCK_TTL and attempt < STEAL_TRIES then
+						locked = true
+						return nil -- yazma: başqa server hələ saxlayır
+					end
+					locked = false
+					local v = type(old) == "table" and old or {}
+					v._Lock = { job = SERVER_ID, t = os.time() }
+					got = v
+					return v
+				end)
 			end)
-			if ok then
-				data = result
+			if ok and not locked then
+				data = got
 				loaded = true
+				if attempt >= STEAL_TRIES then warn("[KFF] " .. player.Name .. ": köhnə session kilidi götürüldü") end
 				break
 			end
-			warn("[KFF] Load failed for", player.Name, "(attempt " .. attempt .. ")", result)
-			if attempt < 3 then task.wait(1.5) end
+			if not ok then
+				errors += 1
+				warn("[KFF] Load failed for", player.Name, "(attempt " .. errors .. ")", err)
+				if errors >= 3 then break end
+			end
+			if attempt < LOCK_TRIES then task.wait(ok and LOCK_WAIT or 1.5) end
 		end
 		if not loaded then
 			-- boş data ilə oynamaq olar, amma çıxanda real saxlanışın üstünə yazılmamalıdır
@@ -138,6 +165,7 @@ local function loadData(player: Player)
 	if type(data) == "table" then
 		for k, v in pairs(data) do d[k] = v end
 	end
+	d._Lock = nil
 	if type(d.Capsules) ~= "table" then d.Capsules = {} end
 	if type(d.Eggs) ~= "table" then d.Eggs = {} end
 	if type(d.RankPity) ~= "table" then d.RankPity = {} end
@@ -289,13 +317,44 @@ local function loadData(player: Player)
 	return d
 end
 
-local function saveData(player: Player)
-	local data = sessions[player]
-	if not data or not store or noSave[player] then return end
+-- release = true: çıxışda kilidi burax. Kilid başqa serverə keçibsə yazmırıq (dupe/rollback olmasın).
+-- data verilməsə yalnız kilid buraxılır (yükləmə vaxtı çıxan oyunçu).
+local function writeData(player: Player, data, release: boolean?)
+	if not store or noSave[player] then return end
+	local lost = false
 	local ok, err = pcall(function()
-		store:SetAsync("u_" .. player.UserId, data)
+		store:UpdateAsync("u_" .. player.UserId, function(old)
+			local lock = type(old) == "table" and old._Lock
+			if type(lock) == "table" and lock.job ~= SERVER_ID then
+				lost = true
+				return nil
+			end
+			lost = false
+			local v = data and table.clone(data) or (type(old) == "table" and old) or {}
+			v._Lock = (not release) and { job = SERVER_ID, t = os.time() } or nil
+			return v
+		end)
 	end)
-	if not ok then warn("[KFF] Save failed for", player.Name, err) end
+	if not ok then warn("[KFF] Save failed for", player.Name, err) return end
+	if lost then
+		noSave[player] = true
+		warn("[KFF] " .. player.Name .. ": session kilidi başqa serverdədir, saxlama dayandırıldı")
+		if not release and player.Parent then
+			task.defer(function()
+				player:Kick("Your data was opened in another server. Please rejoin.")
+			end)
+		end
+	end
+end
+
+local function saveData(player: Player, release: boolean?)
+	local data = sessions[player]
+	if not data then return end
+	writeData(player, data, release)
+end
+
+local function releaseLock(player: Player)
+	writeData(player, nil, true)
 end
 
 -- Helpers -------------------------------------------------------------------
@@ -1714,6 +1773,9 @@ function Actions.GiftFighter(player, data, uid, targetId)
 	local def = Config.FighterById[item.id]
 	local name = def and def.name or item.id
 	notify(target, player.DisplayName .. " gifted you " .. name .. "!", "success")
+	-- hər iki tərəf dərhal saxlanır: rejoin ilə fighter qayıtmasın / itməsin
+	task.spawn(saveData, player)
+	task.spawn(saveData, target)
 	return { ok = true, msg = name .. " gifted to " .. target.DisplayName }
 end
 
@@ -3184,7 +3246,11 @@ local function onPlayerAdded(player: Player)
 	ls.Parent = player
 
 	local data = loadData(player)
-	if not player.Parent then return end
+	if not player.Parent then
+		releaseLock(player)
+		noSave[player] = nil
+		return
+	end
 	sessions[player] = data
 	player:SetAttribute("Aura", data.Auras.Equipped)
 	passesOf[player] = {}
@@ -3276,7 +3342,7 @@ local function onPlayerRemoving(player: Player)
 		sd.LastIncome = math.floor(incomePerSecond(player, sd) / (eventIncomeMult(player) * wrathMult(player)))
 		sd.LastLeave = os.time()
 	end
-	saveData(player)
+	saveData(player, true)
 	local plot = plotOf[player]
 	if plot then clearPlot(plot) end
 	sessions[player] = nil
@@ -3296,10 +3362,16 @@ for _, p in ipairs(Players:GetPlayers()) do task.spawn(onPlayerAdded, p) end
 
 game:BindToClose(function()
 	if RunService:IsStudio() and not store then return end
+	local pending = 0
 	for _, p in ipairs(Players:GetPlayers()) do
-		task.spawn(saveData, p)
+		pending += 1
+		task.spawn(function()
+			saveData(p, true)
+			pending -= 1
+		end)
 	end
-	task.wait(2)
+	local t0 = os.clock()
+	while pending > 0 and os.clock() - t0 < 25 do task.wait(0.2) end
 end)
 
 -- Pad-lardakı Ki avtomatik götürülür (hər saniyə, gəlir döngüsündə)
