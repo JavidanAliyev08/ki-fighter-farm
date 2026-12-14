@@ -308,6 +308,16 @@ do
 	button(r, "Stop", Color3.fromRGB(120, 120, 140), 1 / 3, function() act("Blessing", "none") end)
 end
 
+-- Opening cutscene (yalnız səndə, lokal) ------------------------------------------
+header("Opening cutscene")
+do
+	local r = row(30)
+	button(r, "▶ Play opening (only you)", Color3.fromRGB(255, 200, 70), 1, function()
+		local cs = require(Shared:WaitForChild("Cutscene"):WaitForChild("OpeningCutscene"))
+		task.spawn(cs.play, {})
+	end).TextColor3 = Color3.fromRGB(40, 25, 5)
+end
+
 -- Legendary Super Saiyan boss -------------------------------------------------
 header("Legendary Super Saiyan")
 do
