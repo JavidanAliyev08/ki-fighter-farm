@@ -147,6 +147,13 @@ local RankConfig = require(Shared:WaitForChild("RankConfig"))
 local LEVEL_COLOR = Color3.fromRGB(110, 215, 255)
 local WEAPON_COLOR = Color3.fromRGB(255, 210, 90)
 
+local SlotFx = require(Shared:WaitForChild("Combat"):WaitForChild("SlotFx"))
+local function padOf(slot: string): BasePart?
+	local plot = myPlot()
+	local p = plot and plot:FindFirstChild("Pads")
+	return p and p:FindFirstChild("Pad" .. slot) :: BasePart?
+end
+
 local function pulse(slot: string, color: Color3, strong: boolean)
 	local base = slotCFrame(slot)
 	if not base then return end
@@ -177,7 +184,13 @@ Remotes:WaitForChild("DataUpdate").OnClientEvent:Connect(function(d)
 			local color = r and r.color or (cur.level > old.level and LEVEL_COLOR) or (cur.weapon and cur.weapon ~= old.weapon and WEAPON_COLOR) or nil
 			if color then
 				lastPulse[slot] = now
-				pulse(slot, color, r ~= nil and r ~= false or cur.level % 10 == 0)
+				local pad = padOf(slot)
+				if r and pad then
+					SlotFx.Rank(pad, cur.rank, color)
+				else
+					pulse(slot, color, cur.level % 10 == 0)
+					if pad and cur.level > old.level then SlotFx.Level(pad, cur.level, color) end
+				end
 			end
 		end
 	end

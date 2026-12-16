@@ -41,6 +41,30 @@ local function copy(p)
 	return out
 end
 
+-- take in every part of the model that is not known yet; new parts still stand in the rest pose at the origin
+function Actor:collect()
+	local cap = self.cap
+	local base = cap.base
+	cap.base = self.origin
+	Rig.AddParts(cap, self.model)
+	cap.base = base
+	-- aura, floor rings and other parts without a bone: they follow when the fighter leaves its place
+	for _, d in ipairs(self.model:GetDescendants()) do
+		if d:IsA("BasePart") and not cap.known[d] and not self.extraKnown[d] and d ~= self.model.PrimaryPart
+			and d.Name ~= "LimbTrail" and d.Name ~= "HumanoidRootPart" and d.Anchored then
+			self.extraKnown[d] = true
+			table.insert(self.extras, d)
+			table.insert(self.extraRel, self.origin:ToObjectSpace(d.CFrame))
+		end
+	end
+	self.ghosts, self.armed = nil, nil
+	if self.fade > 0 then
+		for _, d in ipairs(self.model:GetDescendants()) do
+			if d:IsA("BasePart") then d.LocalTransparencyModifier = self.fade end
+		end
+	end
+end
+
 local function build(model: Model, style, fighterId: string?, own: boolean)
 	local shared = Loop.Rigs[model]
 	local cap = shared and shared.cap or Rig.Capture(model)
@@ -48,22 +72,19 @@ local function build(model: Model, style, fighterId: string?, own: boolean)
 	local now = os.clock()
 	local self = setmetatable({
 		model = model, fighterId = fighterId, style = style, cap = cap, scale = cap.scale, own = own,
-		home = cap.base, root = cap.base, color = model:GetAttribute("KiColor") or Color3.fromRGB(120, 200, 255),
+		origin = cap.base, home = cap.base, root = cap.base, color = model:GetAttribute("KiColor") or Color3.fromRGB(120, 200, 255),
 		ph = rng:NextNumber(0, math.pi * 2), hop = rng:NextNumber() < style.bounce, hopOff = false,
 		shared = shared, pose = shared and copy(shared.cur) or copy(Rig.GuardPose()), solved = {}, frames = {},
 		queue = {}, drawn = 0, born = now, restT = now, fade = 0, ctxs = {},
 	}, Actor)
 	self.rest = copy(self.pose)
 	Rig.Solve(self.pose, self.solved)
-	-- aura, floor rings and other parts without a bone: they follow when the fighter leaves its place
-	self.extras, self.extraCF = {}, {}
-	self.extraRel = {}
-	for _, d in ipairs(model:GetDescendants()) do
-		if d:IsA("BasePart") and d.Anchored and not cap.known[d] and d ~= model.PrimaryPart and d.Name ~= "LimbTrail" then
-			table.insert(self.extras, d)
-			table.insert(self.extraRel, cap.base:ToObjectSpace(d.CFrame))
-		end
-	end
+	self.extras, self.extraCF, self.extraRel, self.extraKnown = {}, {}, {}, {}
+	self:collect()
+	-- a model from the server can arrive in pieces: parts that come later join on the next frame
+	self.addConn = model.DescendantAdded:Connect(function(d)
+		if d:IsA("BasePart") and d.Name ~= "LimbTrail" then self.more = true end
+	end)
 	Loop.Add(self)
 	return self
 end
@@ -155,6 +176,21 @@ function Actor:hasWeapon(): boolean
 		end
 	end
 	return self.armed
+end
+
+-- a new place to stand (farm battles stand beside the middle of the pad); release() still goes back to the origin
+function Actor:setHome(cf: CFrame)
+	self.home = cf
+	self:glide(cf, 0.35)
+end
+
+-- take over place and pose from the actor of the old model (server rebuilt the same fighter)
+function Actor:inherit(old)
+	self.root, self.mv, self.ph, self.hop = old.root, nil, old.ph, old.hop
+	for _, f in ipairs(FIELDS) do self.pose[f] = old.pose[f] end
+	self.rest, self.restT = copy(old.pose), os.clock()
+	if (self.root.Position - self.home.Position).Magnitude > 0.05 then self:glide(self.home, 0.25) end
+	self:step(os.clock(), true)
 end
 
 -- root movement -------------------------------------------------------------------------
@@ -357,11 +393,13 @@ end
 -- give a pad model back to FighterIdle, at home and without a jump in the pose
 function Actor:release()
 	self:stop()
+	self.addConn:Disconnect()
+	if self.more then self:collect() end
 	clearTrails(self)
 	self:setFade(0)
-	self.cap.base = self.home
+	self.cap.base = self.origin
 	for i, p in ipairs(self.extras) do
-		if p.Parent then p.CFrame = self.home * self.extraRel[i] end
+		if p.Parent then p.CFrame = self.origin * self.extraRel[i] end
 	end
 	if self.shared then
 		for _, f in ipairs(FIELDS) do
@@ -374,9 +412,10 @@ end
 
 function Actor:destroy()
 	self:stop()
+	self.addConn:Disconnect()
 	clearTrails(self)
 	Loop.Remove(self)
-	self.cap.base = self.home
+	self.cap.base = self.origin
 	if self.own then self.model:Destroy() end
 end
 
@@ -387,7 +426,13 @@ function Actor:step(now: number, draw: boolean)
 		Loop.Remove(self)
 		return
 	end
-	if self.freeze and now < self.freeze then return end
+	if self.more then
+		self.more = false
+		self:collect()
+		self.wasAway = true
+	elseif self.freeze and now < self.freeze then
+		return
+	end
 	local pose, style = self.pose, self.style
 	local stance = Styles.Pose(style, now, self.ph, self.hop and not self.act)
 
@@ -547,10 +592,10 @@ function Actor:step(now: number, draw: boolean)
 			Rig.Frames(cap, self.solved, self.frames)
 			workspace:BulkMoveTo(cap.parts, self.frames, Enum.BulkMoveMode.FireCFrameChanged)
 		end
-		local away = (base.Position - self.home.Position).Magnitude > 0.05
+		local away = (base.Position - self.origin.Position).Magnitude > 0.05
 		if (away or self.wasAway) and #self.extras > 0 then
 			self.wasAway = away
-			local at = away and CFrame.lookAlong(base.Position, flat(self.root.LookVector, V(0, 0, -1))) or self.home
+			local at = away and CFrame.lookAlong(base.Position, flat(self.root.LookVector, V(0, 0, -1))) or self.origin
 			for i, rel in ipairs(self.extraRel) do self.extraCF[i] = at * rel end
 			workspace:BulkMoveTo(self.extras, self.extraCF, Enum.BulkMoveMode.FireCFrameChanged)
 		end

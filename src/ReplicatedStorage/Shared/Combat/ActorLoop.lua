@@ -3,6 +3,7 @@
 --   ActorLoop.Rigs[model] = { cap, cur, vel }  FighterIdle stores its captured rig here, an Actor borrows the same tables
 --   ActorLoop.Owns(model)                      true while an Actor moves the model (FighterIdle then leaves it alone)
 local RunService = game:GetService("RunService")
+local Rig = require(script.Parent.Parent:WaitForChild("FighterRig"))
 
 local ActorLoop = {}
 ActorLoop.Limit = { PC = 10, Phone = 4 } -- farm battles at once (Phase 2 reads this)
@@ -54,6 +55,19 @@ function ActorLoop.Remove(a)
 		conn:Disconnect()
 		conn = nil
 	end
+end
+
+-- the captured rig of a model; measures it when nobody has yet (the model must still stand in its rest pose)
+function ActorLoop.Rig(model: Model)
+	local r = ActorLoop.Rigs[model]
+	if not r then
+		local cap = Rig.Capture(model)
+		if not cap then return nil end
+		r = { cap = cap, cur = Rig.GuardPose(), vel = {} }
+		for _, f in ipairs(Rig.Fields) do r.vel[f] = Vector3.zero end
+		ActorLoop.Rigs[model] = r
+	end
+	return r
 end
 
 function ActorLoop.Owns(model: Instance): boolean

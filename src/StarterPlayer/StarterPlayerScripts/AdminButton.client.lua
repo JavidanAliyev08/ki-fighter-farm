@@ -542,6 +542,15 @@ do
 	local r4 = row(30)
 	button(r4, "All 8 styles side by side", Color3.fromRGB(70, 150, 200), 2 / 3, function() Lab.Lineup() end)
 	button(r4, "Clear", Color3.fromRGB(110, 100, 120), 1 / 3, function() Lab.Clear() end)
+	-- farm battles (FarmDuel.client.lua)
+	local Hooks = require(Shared.Combat:WaitForChild("DuelPlan")).Hooks
+	local VS = require(Shared:WaitForChild("VisualSettings"))
+	local r5 = row(30)
+	button(r5, "Farm: signatures now", Color3.fromRGB(190, 70, 200), 1 / 2, function() if Hooks.Signature then Hooks.Signature() end end)
+	button(r5, "Farm: big foes next", GO, 1 / 2, function() if Hooks.Big then Hooks.Big() end end)
+	local r6 = row(30)
+	button(r6, "Slot effects test", Color3.fromRGB(70, 150, 200), 1 / 2, function() if Hooks.SlotFx then Hooks.SlotFx() end end)
+	button(r6, "Farm battles on/off", NAV, 1 / 2, function() VS.Set("FarmBattles", not VS.Get("FarmBattles")) end)
 	paint()
 end
 

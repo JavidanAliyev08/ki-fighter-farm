@@ -153,6 +153,7 @@ TweenService:Create(orb, TweenInfo.new(1.4, Enum.EasingStyle.Sine, Enum.EasingDi
 	{ Position = UDim2.new(0.5, 0, 0.5, -2) }):Play()
 TweenService:Create(orbGrad, TweenInfo.new(3, Enum.EasingStyle.Linear, Enum.EasingDirection.In, -1),
 	{ Rotation = 420 }):Play()
+coin.Name = "KiCounter" -- KiOrbs buraya uçur
 local coinsLabel = label(top, "0 " .. CUR, UDim2.new(1, -100, 0.6, 0), UDim2.new(0, 96, 0.02, 0), Color3.fromRGB(255, 255, 255))
 coinsLabel.TextXAlignment = Enum.TextXAlignment.Left
 local incomeLabel = label(top, "+0 " .. CUR .. "/s", UDim2.new(1, -100, 0.3, 0), UDim2.new(0, 96, 0.66, 0), Color3.fromRGB(140, 255, 150))

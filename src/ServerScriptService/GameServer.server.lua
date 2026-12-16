@@ -997,6 +997,7 @@ function updateFighterKiLabels(player: Player, data)
 		local info = model and model:FindFirstChild("Info")
 		if info then
 			local real = math.floor(itemIncome(item) * team * mult)
+			holder:SetAttribute("KiRate", real) -- FarmDuel.client.lua: bu pad-ın bir tikdə aldığı Ki (yalnız görüntü)
 			for _, d in ipairs(info:GetDescendants()) do
 				if d:IsA("TextLabel") and string.find(d.Text, "Ki/s", 1, true) then
 					d.Text = "+" .. Config.FormatNumber(real) .. " Ki/s"
@@ -1006,7 +1007,7 @@ function updateFighterKiLabels(player: Player, data)
 	end
 end
 
-local function refreshSlot(player: Player, slot: string)
+local function refreshSlot(player: Player, slot: string, hatched: boolean?)
 	local plot = plotOf[player]
 	local data = sessions[player]
 	if not plot or not data then return end
@@ -1036,6 +1037,8 @@ local function refreshSlot(player: Player, slot: string)
 	if model then
 		local holder = Instance.new("Folder")
 		holder.Name = "Fighter"
+		holder:SetAttribute("Uid", uid) -- client: eyni fighterin yenidən qurulmasını yenidən qoyulmaqdan ayırır
+		if hatched then holder:SetAttribute("Hatched", true) end
 		addTraitFx(model, item.trait)
 		model.Parent = holder
 		holder.Parent = pad
@@ -1390,7 +1393,7 @@ local function hatch(player: Player, data, slot: string)
 	questEvent(data, "Capsule")
 	data.Eggs[slot] = nil
 	data.Placed[slot] = uid
-	refreshSlot(player, slot)
+	refreshSlot(player, slot, true)
 	RevealEvent:FireClient(player, egg.cap, { ok = true, fighterId = f.id, variant = variant, uid = uid, placed = true, isNew = isNew, slot = slot })
 end
 
@@ -3420,6 +3423,9 @@ task.spawn(function()
 				distributeKi(player, data, inc)
 				autoCollectKi(player, data)
 				pcall(updateFighterKiLabels, player, data)
+				-- ödəniş siqnalı: farm döyüşləri bu saya görə vurur (RemoteEvent lazım deyil, qonşular da görür)
+				local plot = plotOf[player]
+				if plot then plot:SetAttribute("KiTick", ((plot:GetAttribute("KiTick") or 0) + 1) % 1e6) end
 				-- Aura roll qiyməti üçün ən yüksək gəlir (auranın öz Ki bonusu çıxılır)
 				local base = inc / AuraConfig.Stat(data.Auras.Equipped, "ki")
 				if base > data.Auras.PeakIncome then data.Auras.PeakIncome = base end

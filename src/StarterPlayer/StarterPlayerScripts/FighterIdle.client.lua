@@ -504,7 +504,8 @@ local function add(m: Instance)
 		end
 		local now = os.clock()
 		local info = { m = m, base = m:GetPivot(), ph = rng:NextNumber(0, math.pi * 2), last = now }
-		local cap = Rig.Capture(m)
+		local taken = ActorLoop.Rigs[m] -- FarmDuel modeli artıq ölçüb və hərəkət etdirir: ikinci dəfə ölçmə
+		local cap = taken and taken.cap or Rig.Capture(m)
 		if cap then
 			info.cap = cap
 			info.cur = Rig.GuardPose()
@@ -524,11 +525,15 @@ local function add(m: Instance)
 					info.action, info.actStart, info.prevU, info.nextAt = c.action, c.actStart, c.prevU, c.nextAt
 				end
 			end
-			ActorLoop.Rigs[m] = { cap = cap, cur = info.cur, vel = info.vel }
-			-- dərhal pozaya qoy: yeni model bir kadr belə "dümdüz" görünməsin
-			Rig.Solve(info.cur, info.solved)
-			Rig.Frames(cap, info.solved, info.cfs)
-			pcall(workspace.BulkMoveTo, workspace, cap.parts, info.cfs, Enum.BulkMoveMode.FireCFrameChanged)
+			if taken then
+				info.cur, info.vel = taken.cur, taken.vel
+			else
+				ActorLoop.Rigs[m] = { cap = cap, cur = info.cur, vel = info.vel }
+				-- dərhal pozaya qoy: yeni model bir kadr belə "dümdüz" görünməsin
+				Rig.Solve(info.cur, info.solved)
+				Rig.Frames(cap, info.solved, info.cfs)
+				pcall(workspace.BulkMoveTo, workspace, cap.parts, info.cfs, Enum.BulkMoveMode.FireCFrameChanged)
+			end
 			info.ki = m:GetAttribute("KiColor") or Color3.fromRGB(120, 200, 255)
 			info.conns = {
 				m.DescendantAdded:Connect(function(d)

@@ -38,14 +38,14 @@ end
 -- Damage numbers -------------------------------------------------------------
 local MAX_NUMBERS = 14
 local liveNumbers: { BillboardGui } = {}
-function M.damageNumber(pos: Vector3, text: string, color: Color3, big: boolean?)
+function M.damageNumber(pos: Vector3, text: string, color: Color3, big: boolean?, scale: number?)
 	while #liveNumbers >= MAX_NUMBERS do
 		local old = table.remove(liveNumbers, 1)
 		if old then old:Destroy() end
 	end
 	local holder = anchored("DmgNum", Vector3.new(0.2, 0.2, 0.2), CFrame.new(pos))
 	local bb = Instance.new("BillboardGui")
-	bb.Size = UDim2.fromOffset(big and 260 or 170, big and 80 or 50)
+	bb.Size = UDim2.fromOffset((big and 260 or 170) * (scale or 1), (big and 80 or 50) * (scale or 1))
 	bb.AlwaysOnTop = true
 	bb.LightInfluence = 0
 	bb.MaxDistance = 400
