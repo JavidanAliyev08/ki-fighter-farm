@@ -6,7 +6,8 @@
 --   hair  : alternating light/dark spikes + darker root for depth
 --   outfit: light shading (darker abdomen/waist, lighter shoulders)
 -- New parts carry the same "Bone" attribute as their neighbours, so the idle animation (FighterRig) keeps working.
--- Loaded by ServerScriptService.FighterLookPatchServer. To undo: delete that script and this module.
+-- Loaded by ServerScriptService.FighterLookPatchServer (pads) and StarterPlayerScripts.FighterLookPatchClient (Tower,
+-- squads, Index, previews). To undo: delete those scripts and this module.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local RGB = Color3.fromRGB
@@ -41,6 +42,19 @@ local function meshFrom(model: Model, tplName: string, like: BasePart, name: str
 	return p
 end
 
+-- Swap an old part for its mesh: what hung on it (sparkles, trait/aura attachments, lights) and the labels that
+-- point at it move to the new part first, otherwise they die with the old one.
+local function swap(m: Model, old: BasePart, new: BasePart)
+	for _, c in ipairs(old:GetChildren()) do
+		if not c:IsA("DataModelMesh") then c.Parent = new end
+	end
+	for _, d in ipairs(m:GetDescendants()) do
+		if d:IsA("BillboardGui") and d.Adornee == old then d.Adornee = new end
+	end
+	if m.PrimaryPart == old then m.PrimaryPart = new end
+	old:Destroy()
+end
+
 -- Blender body meshes (ReplicatedStorage.FighterMeshes): anime head (skull tapering to jaw/chin), gi chest, boot.
 -- Sized to the parts they replace, so eyes, lapels, belts and the animation bones line up.
 local function bodyMeshes(m: Model)
@@ -48,7 +62,7 @@ local function bodyMeshes(m: Model)
 	if head and head:IsA("Part") and head.Shape == Enum.PartType.Ball and meshTemplate("FHead") then
 		local h = meshFrom(m, "FHead", head, "Head", Vector3.new(1.36, 1.45, 1.36), head.CFrame * CFrame.new(0, -0.045, 0), head.Color, head.Material)
 		if h then
-			head:Destroy()
+			swap(m, head, h)
 			for _, n in ipairs({ "Jaw", "Chin" }) do
 				local p = m:FindFirstChild(n)
 				if p then p:Destroy() end
@@ -58,7 +72,7 @@ local function bodyMeshes(m: Model)
 	local torso = m:FindFirstChild("Torso")
 	if torso and torso:IsA("BasePart") and meshTemplate("FChest") then
 		local c = meshFrom(m, "FChest", torso, "Torso", torso.Size, torso.CFrame, torso.Color, torso.Material)
-		if c then torso:Destroy() end
+		if c then swap(m, torso, c) end
 	end
 	if meshTemplate("FBoot") then
 		for _, b in ipairs(m:GetChildren()) do
@@ -71,7 +85,7 @@ local function bodyMeshes(m: Model)
 				local s = b.Size.X / 0.86 -- builder scale
 				local nb = meshFrom(m, "FBoot", b, "Boot", Vector3.new(0.86, 0.78, 1.375) * s, b.CFrame * CFrame.new(0, 0, -0.163 * s), b.Color, b.Material)
 				if nb then
-					b:Destroy()
+					swap(m, b, nb)
 					if toe then toe:Destroy() end
 				end
 			end
@@ -178,12 +192,12 @@ function Patch.Enhance(m: Model)
 			local right = head.CFrame:PointToObjectSpace(p.Position).X > 0
 			if p.Name == "Hand" and meshTemplate("FistL") then
 				local f = meshFrom(m, right and "FistL" or "FistR", p, "Hand", Vector3.new(0.82, 0.8, 0.72), p.CFrame, p.Color, p.Material)
-				if f then p:Destroy() end
+				if f then swap(m, p, f) end
 			elseif (p.Name == "Thumb" or p.Name == "Knuckles") and meshTemplate("FistL") then
 				p:Destroy()
 			elseif p.Name == "Brow" and meshTemplate("BrowL") then
 				local b = meshFrom(m, right and "BrowL" or "BrowR", p, "Brow", Vector3.new(0.42, 0.13, 0.1), p.CFrame, p.Color, p.Material)
-				if b then p:Destroy() end
+				if b then swap(m, p, b) end
 			end
 		end
 	end
@@ -249,7 +263,11 @@ function Patch.Apply()
 	Builder.Build = function(...)
 		local model = build(...)
 		if model then
+			-- mesh sizes are written for scale 1: enhance there, then bring the level/Zenkai/variant scale back
+			local scale = model:GetScale()
+			if scale ~= 1 then model:ScaleTo(1) end
 			local ok, err = pcall(Patch.Enhance, model)
+			if scale ~= 1 then model:ScaleTo(scale) end
 			if not ok then warn("[FighterLookPatch]", err) end
 		end
 		return model

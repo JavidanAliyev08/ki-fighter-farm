@@ -1160,6 +1160,12 @@ local function renderPreview(item, income: number)
 end
 
 local function buildInventory()
+	-- bağlı pəncərə qurulmur: açılanda qurulur (aşağıda invWin.Visible)
+	if not invWin.Visible then
+		invWin:SetAttribute("Stale", true)
+		return
+	end
+	invWin:SetAttribute("Stale", nil)
 	for _, c in ipairs(invBody:GetChildren()) do
 		if c:IsA("Frame") then c:Destroy() end
 	end
@@ -1212,7 +1218,7 @@ local function buildInventory()
 		paintRarity(label(card, f.name, UDim2.new(1, -16, 0, 24), UDim2.fromOffset(8, 6), r.color), r)
 		local tagText = "[" .. it.rank .. "]  " .. (it.variant ~= "Normal" and (it.variant .. "  -  ") or "") .. f.rarity
 		label(card, tagText, UDim2.new(1, -16, 0, 18), UDim2.fromOffset(8, 32), (it.variant ~= "Normal") and v.color or Color3.fromRGB(210, 210, 230))
-		label(card, "Lv." .. it.level .. "  -  Power " .. fmt(math.floor(f.power * (1 + 0.15 * (it.level - 1)) * v.mult * (tonumber((state.Inventory[it.uid] or {}).evoP) or 1))) .. (placed and "  (on farm)" or ""), UDim2.new(1, -16, 0, 16), UDim2.fromOffset(8, 52), Color3.fromRGB(180, 180, 200))
+		label(card, "Lv." .. it.level .. "  -  Power " .. fmt(require(Shared.TowerConfig).ItemPower(state.Inventory[it.uid])) .. (placed and "  (on farm)" or ""), UDim2.new(1, -16, 0, 16), UDim2.fromOffset(8, 52), Color3.fromRGB(180, 180, 200))
 		label(card, "+" .. fmt(it.income) .. " " .. CUR .. "/s", UDim2.new(1, -16, 0, 22), UDim2.fromOffset(8, 72), Color3.fromRGB(255, 230, 90))
 
 		local maxed = it.level >= Config.MaxLevel
@@ -1314,7 +1320,8 @@ end
 local function inventoryKey()
 	local parts = {}
 	for uid, item in pairs(state.Inventory) do
-		table.insert(parts, uid .. ":" .. item.id .. ":" .. item.level .. ":" .. tostring(item.variant) .. ":" .. tostring(item.rank) .. ":" .. tostring(item.trait))
+		table.insert(parts, uid .. ":" .. item.id .. ":" .. item.level .. ":" .. tostring(item.variant) .. ":" .. tostring(item.rank) .. ":" .. tostring(item.trait)
+			.. ":" .. tostring(item.zk) .. ":" .. tostring(item.weapon) .. ":" .. tostring(item.evoP) .. ":" .. tostring(item.fuseRole))
 	end
 	table.sort(parts)
 	local placed = {}
@@ -1933,14 +1940,73 @@ end)
 
 buildInventory()
 buildCapsules()
+invWin:GetPropertyChangedSignal("Visible"):Connect(function()
+	if invWin.Visible and invWin:GetAttribute("Stale") then buildInventory() end
+end)
 
 -- Kapsul açılış reveal-ı (pad-da yumurta açılanda server göndərir)
-Remotes:WaitForChild("CapsuleRevealed").OnClientEvent:Connect(function(capsuleId, result)
-	local cube = Config.CapsuleById[capsuleId]
-	if cube and result and result.ok and not overlay.Visible then
-		playReveal(cube, result)
+-- Növbə: eyni anda açılanlardan ən yaxşısı tam ekran, qalanları bildirişdə. Döyüş / kat-səhnə vaxtı yalnız bildiriş.
+;(function()
+	local queue = {}
+	local running = false
+	local function busyNow(): boolean
+		for _, a in ipairs({ "LegendaryState", "BlackGokuState", "InTimeChamber", "KFF_InCosmos" }) do
+			if player:GetAttribute(a) then return true end
+		end
+		if player:GetAttribute("ToP") == "Fight" then return true end
+		local pg = player.PlayerGui
+		local tower = pg:FindFirstChild("TowerBattle")
+		if (tower and tower.Enabled) or pg:FindFirstChild("KFF_LoadingCutscene") then return true end
+		local cam = workspace.CurrentCamera
+		return cam ~= nil and cam.CameraType == Enum.CameraType.Scriptable
 	end
-end)
+	local function score(e): number
+		local f = Config.FighterById[e.result.fighterId]
+		local v = Config.VariantById[e.result.variant or "Normal"]
+		return (f and Config.RarityById[f.rarity].order or 0) * 10 + (v and v.order or 1)
+	end
+	local function brief(list)
+		for i = 1, #list, 3 do
+			local names = {}
+			for j = i, math.min(i + 2, #list) do
+				local f = Config.FighterById[list[j].result.fighterId]
+				if f then table.insert(names, f.name .. " (" .. f.rarity .. ")") end
+			end
+			toast("Hatched: " .. table.concat(names, ", "), "success")
+			if i + 3 <= #list then task.wait(1.6) end
+		end
+	end
+	Remotes:WaitForChild("CapsuleRevealed").OnClientEvent:Connect(function(capsuleId, result)
+		local cube = Config.CapsuleById[capsuleId]
+		if not (cube and type(result) == "table" and result.ok and Config.FighterById[result.fighterId]) then return end
+		table.insert(queue, { cube = cube, result = result })
+		if running then return end
+		running = true
+		task.wait(0.15) -- eyni saniyədə açılanları bir yerə yığ
+		while #queue > 0 do
+			local list = queue
+			queue = {}
+			table.sort(list, function(a, b) return score(a) > score(b) end)
+			local ok, err = pcall(function()
+				if busyNow() then
+					brief(list)
+					return
+				end
+				local best = table.remove(list, 1)
+				playReveal(best.cube, best.result)
+				brief(list)
+			end)
+			if not ok then warn("[KFF] reveal failed", err) end
+		end
+		running = false
+	end)
+	-- reveal gedərkən boss döyüşü başlasa, kart ekranı örtmür
+	for _, a in ipairs({ "LegendaryState", "BlackGokuState" }) do
+		player:GetAttributeChangedSignal(a):Connect(function()
+			if player:GetAttribute(a) then overlay.Visible = false end
+		end)
+	end
+end)()
 
 -- Upgrade buttons (hooked here, after request() and toast() exist)
 for _, info in pairs(upgCards) do

@@ -541,8 +541,8 @@ local function stepRig(info, t: number, dt: number)
 		info.swayN = #cap.parts
 		info.sway = {}
 		for i, part in ipairs(cap.parts) do
-			local nm = part.Name
-			if nm == "Cape" or nm == "CapeHem" or nm == "HeadbandTail" or nm:sub(1, 5) == "Scarf" then
+			local nm = part.Name:gsub("^Acc_", "") -- FighterAccessories adları "Acc_" ilə başlayır
+			if nm == "Cape" or nm == "CapeHem" or nm == "HeadbandTail" or nm == "ScarfTail" then
 				table.insert(info.sway, { i = i, h = part.Size.Y / 2, amp = nm == "CapeHem" and 1.5 or (nm == "Cape" and 1 or 1.8) })
 			end
 		end
