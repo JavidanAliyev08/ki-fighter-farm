@@ -1167,7 +1167,15 @@ local function buildInventory()
 		table.insert(list, { uid = uid, id = item.id, level = item.level, variant = variant, rank = item.rank or "E", trait = item.trait,
 			income = Config.ItemBaseIncome(item) * RankConfig.Mult(item.rank) * ZenkaiConfig.FighterIncomeMult(item.zk) * WeaponConfig.KiMult(item.weapon) * TraitConfig.KiMult(item.trait) })
 	end
+	-- rarity sırası (ən yüksək əvvəl), sonra Ki/s, sonra uid
+	local function rOrder(id)
+		local f = Config.FighterById[id]
+		local r = f and Config.RarityById[f.rarity]
+		return r and r.order or 0
+	end
 	table.sort(list, function(a, b)
+		local ra, rb = rOrder(a.id), rOrder(b.id)
+		if ra ~= rb then return ra > rb end
 		if a.income ~= b.income then return a.income > b.income end
 		return tonumber(a.uid) < tonumber(b.uid)
 	end)

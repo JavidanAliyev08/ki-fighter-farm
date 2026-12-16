@@ -630,6 +630,9 @@ local function heldTools(player: Player): { Tool }
 end
 
 local HELD_WEAPONS = false
+-- false: fighterlər Backpack hotbar-ında durmur (alt menyunu örtürdü); Fighters paneli (Place) ilə idarə olunur.
+-- Pad-dan "Pick Up" edilən fighter yalnız əldə olduğu müddətcə Tool olur (handKeys "F<uid>").
+local HELD_FIGHTERS = false
 -- Inventory-dən "ələ götür" seçilmiş açarlar (oyunçu başına, sessiya boyu, yaddaşa yazılmır)
 local handKeys: { [Player]: { [string]: boolean } } = setmetatable({}, { __mode = "k" })
 -- Backpack-i data ilə uyğunlaşdırır (yalnız fərqləri yaradır/silir)
@@ -641,10 +644,10 @@ local function syncTools(player: Player)
 	local placed = {}
 	for _, u in pairs(data.Placed) do placed[u] = true end
 	-- fighterlər həmişə Backpack-dədir; kapsullar yalnız oyunçu "ələ götür" seçəndə
-	for uid, item in pairs(data.Inventory) do
-		if not placed[uid] then want["F" .. uid] = item end
-	end
 	local hk = handKeys[player]
+	for uid, item in pairs(data.Inventory) do
+		if not placed[uid] and (HELD_FIGHTERS or (hk and hk["F" .. uid])) then want["F" .. uid] = item end
+	end
 	if hk then
 		local used = {}
 		for _, item in pairs(data.Inventory) do
@@ -653,7 +656,9 @@ local function syncTools(player: Player)
 		for k in pairs(hk) do
 			local kind = k:sub(1, 1)
 			local v = nil
-			if kind == "C" then
+			if kind == "F" then
+				v = want[k] -- əldəki fighter: hələ inventarda və pad-da deyil
+			elseif kind == "C" then
 				v = data.Capsules and data.Capsules[k:sub(2)]
 			elseif kind == "W" then
 				local id, n = k:match("^W(.-)#(%d+)$")
@@ -713,7 +718,7 @@ local function syncTools(player: Player)
 			tool:SetAttribute("HeldKey", k)
 			tool:SetAttribute("Sig", toolSig(k, want[k]))
 			tool.Parent = backpack
-			if k:sub(1, 1) ~= "F" then
+			if not HELD_FIGHTERS or k:sub(1, 1) ~= "F" then
 				-- inventardan ələ götürülmüş əşya: əldən buraxılanda (Backpack-ə qayıdanda) yenə inventara qayıdır
 				local wasHeld = false
 				tool:GetPropertyChangedSignal("Parent"):Connect(function()
@@ -763,6 +768,17 @@ do
 end
 
 local function equipHeld(player: Player, key: string)
+	if key:sub(1, 1) == "F" and not HELD_FIGHTERS then
+		local hk = handKeys[player]
+		if not hk then
+			hk = {}
+			handKeys[player] = hk
+		end
+		if not hk[key] then
+			hk[key] = true
+			syncTools(player)
+		end
+	end
 	local hum = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
 	if not hum then return end
 	for _, t in ipairs(heldTools(player)) do
