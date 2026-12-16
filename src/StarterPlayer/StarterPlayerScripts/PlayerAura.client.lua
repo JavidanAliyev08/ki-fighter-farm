@@ -2,12 +2,15 @@
 -- Oyunçuların taxdığı aura (player attribute "Aura", GameServer AuraEquip/AuraRoll qoyur) xarakterin üstündə görünür.
 -- Hər klient bütün oyunçular üçün öz görüntüsünü qurur (server yükü yoxdur).
 -- Aura taxılanda/dəyişəndə "görünmə" animasiyası: işıq partlayışı + genişlənən halqa + qığılcım.
+-- Aura hərəkətə reaksiya verir: qaçanda / dash-da alov güclənir, işığı titrəyir (info.boost).
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 
 local AuraConfig = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("AuraConfig"))
+local Vfx = require(ReplicatedStorage.Shared:WaitForChild("Vfx"))
+local CameraShake = require(ReplicatedStorage.Shared:WaitForChild("CameraShake"))
 
 local TEX_FIRE = "rbxasset://textures/particles/fire_main.dds"
 local TEX_SPARK = "rbxasset://textures/particles/sparkles_main.dds"
@@ -20,6 +23,11 @@ local rng = Random.new()
 
 local function NS(a, b) return NumberSequence.new({ NumberSequenceKeypoint.new(0, a), NumberSequenceKeypoint.new(1, b) }) end
 local function CS(a, b) return ColorSequence.new(a, b) end
+local function curve(...) -- t1, v1, t2, v2, ...
+	local pts, out = { ... }, {}
+	for i = 1, #pts, 2 do table.insert(out, NumberSequenceKeypoint.new(pts[i], pts[i + 1])) end
+	return NumberSequence.new(out)
+end
 
 local function fxPart(parent, name, size, shape, color, transparency)
 	local p = Instance.new("Part")
@@ -57,6 +65,31 @@ local function emitter(parent, props)
 	return e
 end
 
+-- içi boş, quyruğu solan halqa (iki yarımçevrə Beam): fırlananda enerji burulğanı kimi görünür
+local function beamRing(parent: Instance, name: string, radius: number, width: number, color: Color3)
+	local p = fxPart(parent, name, Vector3.new(0.2, 0.2, 0.2), Enum.PartType.Block, color, 1)
+	local a0, a1 = Instance.new("Attachment"), Instance.new("Attachment")
+	a0.CFrame = CFrame.fromMatrix(Vector3.new(-radius, 0, 0), Vector3.zAxis, Vector3.yAxis)
+	a1.CFrame = CFrame.fromMatrix(Vector3.new(radius, 0, 0), -Vector3.zAxis, Vector3.yAxis)
+	a0.Parent, a1.Parent = p, p
+	local beams = {}
+	for i, tr in { curve(0, 1, 0.1, 0.1, 1, 0.5), curve(0, 1, 1, 0.5) } do
+		local b = Instance.new("Beam")
+		b.Attachment0, b.Attachment1 = a0, a1
+		local c = (i == 1 and 4 / 3 or -4 / 3) * radius
+		b.CurveSize0, b.CurveSize1 = c, c
+		b.Width0, b.Width1 = i == 1 and width * 0.8 or width * 0.2, width * 0.6
+		b.Segments = 20
+		b.FaceCamera = true
+		b.LightEmission, b.LightInfluence = 1, 0
+		b.Transparency = tr
+		b.Color = ColorSequence.new(color)
+		b.Parent = p
+		beams[i] = b
+	end
+	return p, beams
+end
+
 local function clear(p: Player)
 	local info = active[p]
 	if info and info.folder then info.folder:Destroy() end
@@ -78,11 +111,11 @@ local function appearBurst(root: BasePart, a)
 		Rate = 0,
 	})
 	burst:Emit(45)
-	local ring = fxPart(workspace, "AuraAppearRing", Vector3.new(0.3, 2, 2), Enum.PartType.Cylinder, a.color, 0.2)
-	ring.Anchored = true
-	ring.CFrame = CFrame.new(root.Position - Vector3.new(0, 2.6, 0)) * CFrame.Angles(0, 0, math.rad(90))
-	TweenService:Create(ring, TweenInfo.new(0.6, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-		{ Size = Vector3.new(0.3, 22, 22), Transparency = 1 }):Play()
+	local feet = root.Position - Vector3.new(0, 2.6, 0)
+	Vfx.groundRing(feet, a.color, 11, 0.6, 1.2)
+	Vfx.groundRing(feet + Vector3.new(0, 0.3, 0), a.color2, 7, 0.45, 0.5)
+	Vfx.burst("dust", feet, a.color:Lerp(Color3.fromRGB(190, 180, 170), 0.6), 14, 1.2)
+	if root.Parent == Players.LocalPlayer.Character then CameraShake.add(0.6, 0.4) end
 	local pillar = fxPart(workspace, "AuraAppearPillar", Vector3.new(3, 1, 3), Enum.PartType.Cylinder, a.color2, 0.3)
 	pillar.Anchored = true
 	pillar.Shape = Enum.PartType.Block
@@ -96,7 +129,7 @@ local function appearBurst(root: BasePart, a)
 	light.Parent = root
 	TweenService:Create(light, TweenInfo.new(0.7), { Brightness = 0 }):Play()
 	task.delay(1.2, function()
-		holder:Destroy(); ring:Destroy(); pillar:Destroy(); light:Destroy()
+		holder:Destroy(); pillar:Destroy(); light:Destroy()
 	end)
 end
 
@@ -167,13 +200,27 @@ local function build(p: Player, char: Model, auraId: string, animate: boolean)
 	else
 		-- alov növləri (flame/disc/orb/silver/destroyer/rainbow)
 		local rainbow = a.style == "rainbow"
-		add(emitter(vol, { Texture = TEX_FIRE, Color = CS(a.color, a.color2), Size = NS(1.8 + order * 0.1, 0), Transparency = NS(0.15, 1),
-			Lifetime = NumberRange.new(0.45, 0.8), Rate = base * 3, Speed = NumberRange.new(4, 7), Acceleration = Vector3.new(0, 10, 0),
+		-- alov dilləri: yumşaq görünüb uzanır və incələrək sönür
+		add(emitter(vol, { Texture = TEX_FIRE, Color = CS(a.color, a.color2),
+			Size = curve(0, 1.2, 0.35, 2.1 + order * 0.12, 1, 0.25), Transparency = curve(0, 1, 0.14, 0.18, 0.65, 0.45, 1, 1),
+			Squash = curve(0, 0.2, 1, 1.1), Rotation = NumberRange.new(-12, 12), RotSpeed = NumberRange.new(-25, 25), ZOffset = -0.4,
+			Lifetime = NumberRange.new(0.5, 0.85), Rate = base * 2.6, Speed = NumberRange.new(4, 7), Acceleration = Vector3.new(0, 11, 0),
 			SpreadAngle = Vector2.new(10, 10), EmissionDirection = Enum.NormalId.Top,
 			Shape = Enum.ParticleEmitterShape.Box, ShapeStyle = Enum.ParticleEmitterShapeStyle.Volume }), rainbow)
-		add(emitter(vol, { Texture = TEX_FIRE, Color = CS(a.color2, a.color), Size = NS(3.2, 1), Transparency = NS(0.7, 1),
+		add(emitter(vol, { Texture = TEX_FIRE, Color = CS(a.color2, a.color), Size = curve(0, 2, 0.5, 3.3, 1, 0.8),
+			Transparency = curve(0, 1, 0.2, 0.68, 1, 1), Squash = NumberSequence.new(0.5), ZOffset = -0.9,
 			Lifetime = NumberRange.new(0.5, 0.8), Rate = base, Speed = NumberRange.new(2, 4), EmissionDirection = Enum.NormalId.Top,
 			Shape = Enum.ParticleEmitterShape.Box, ShapeStyle = Enum.ParticleEmitterShapeStyle.Volume }), rainbow)
+	end
+
+	-- nadir auralar: ayaq altından yayılan külək
+	if order >= 4 and not Vfx.low() then
+		local wind = fxPart(folder, "AuraWind", Vector3.new(2.4, 0.2, 2.4), Enum.PartType.Block, a.color, 1)
+		weldTo(root, wind, CFrame.new(0, -2.7, 0))
+		add(emitter(wind, { Texture = TEX_SMOKE, Color = CS(a.color2, a.color), Size = curve(0, 0.7, 1, 2.3), Transparency = curve(0, 0.65, 1, 1),
+			Squash = NumberSequence.new(-0.6), Lifetime = NumberRange.new(0.45, 0.75), Rate = 12, Speed = NumberRange.new(5, 8),
+			Acceleration = Vector3.new(0, 1.5, 0), Drag = 3, LightEmission = 0.6, Shape = Enum.ParticleEmitterShape.Disc,
+			ShapeStyle = Enum.ParticleEmitterShapeStyle.Surface, ShapeInOut = Enum.ParticleEmitterShapeInOut.Outward }), a.style == "rainbow")
 	end
 
 	if a.sparkle then
@@ -201,12 +248,16 @@ local function build(p: Player, char: Model, auraId: string, animate: boolean)
 		end, part = orb, pulse = true })
 	elseif a.style == "destroyer" or a.style == "silver" or a.style == "rainbow" then
 		-- bel ətrafında fırlanan halqa
-		local ring = fxPart(folder, "AuraRing", Vector3.new(0.12, 5.2, 5.2), Enum.PartType.Cylinder, a.color, 0.35)
-		local w = weldTo(root, ring, CFrame.new(0, -1.6, 0))
-		local tilt = a.style == "destroyer" and 0.35 or 0
-		table.insert(info.spinners, { weld = w, base = CFrame.new(0, -1.6, 0), fn = function(t)
-			return CFrame.Angles(tilt, t * 2.5, 0) * CFrame.Angles(0, 0, math.rad(90))
-		end, part = ring, rainbow = a.style == "rainbow" })
+		local tilt = a.style == "destroyer" and 0.35 or 0.12
+		for i, r in { 2.7, 2.1 } do
+			local ring, beams = beamRing(folder, "AuraRing" .. i, r, i == 1 and 0.4 or 0.22, i == 1 and a.color or a.color2)
+			local at = CFrame.new(0, i == 1 and -1.5 or -0.9, 0)
+			local w = weldTo(root, ring, at)
+			local dir = i == 1 and 1 or -1.4
+			table.insert(info.spinners, { weld = w, base = at, fn = function(t)
+				return CFrame.Angles(tilt * dir, 0, 0) * CFrame.Angles(0, t * 3 * dir, 0)
+			end, beams = beams, rainbow = a.style == "rainbow" })
+		end
 	end
 
 	if a.bolts then
@@ -235,6 +286,9 @@ local function build(p: Player, char: Model, auraId: string, animate: boolean)
 		l.Parent = vol
 		info.light = l
 	end
+
+	info.boost, info.rateK, info.rates = 1, 0, {}
+	for i, e in info.emitters do info.rates[i] = e.Rate * (Vfx.low() and 0.55 or 1) end
 
 	if animate then appearBurst(root, a) end
 end
@@ -310,8 +364,20 @@ RunService.RenderStepped:Connect(function(dt)
 						local k = 2.6 + math.sin(t * 3) * 0.25
 						s.part.Size = Vector3.new(k, k, k)
 					end
-					if s.rainbow and s.part then s.part.Color = Color3.fromHSV(hue, 0.7, 1) end
+					if s.rainbow and s.beams then
+						local c = ColorSequence.new(Color3.fromHSV(hue, 0.7, 1))
+						for _, b in s.beams do b.Color = c end
+					end
 				end
+				-- hərəkət: qaçış -> güclü alov, dash / uçuş -> daha güclü; yavaş sönür
+				local spd = info.root.AssemblyLinearVelocity.Magnitude
+				local want = 1 + 0.6 * math.clamp((spd - 8) / 30, 0, 1) + 0.9 * math.clamp((spd - 60) / 40, 0, 1)
+				info.boost += (want - info.boost) * (1 - math.exp(-(want > info.boost and 12 or 3) * dt))
+				if math.abs(info.boost - info.rateK) > 0.08 then
+					info.rateK = info.boost
+					for i, e in info.emitters do e.Rate = info.rates[i] * info.boost end
+				end
+				if info.light then info.light.Brightness = (1.2 + math.noise(t * 7, info.t0 % 97) * 0.7) * (0.6 + 0.4 * info.boost) end
 				if #info.rainbow > 0 then
 					local c1 = Color3.fromHSV(hue, 0.8, 1)
 					local c2 = Color3.fromHSV((hue + 0.33) % 1, 0.8, 1)

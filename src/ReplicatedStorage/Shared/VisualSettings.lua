@@ -12,6 +12,9 @@ VisualSettings.List = {
 	{ key = "OtherFX", name = "Other Players' Effects", desc = "Effects on other players' fighters", default = true },
 	{ key = "PlayerAuras", name = "Other Players' Auras", desc = "Aura effects on other players' characters", default = true },
 	{ key = "MentorTips", name = "Mentor Tips", desc = "Roshi, Goku, Vegeta & friends share game tips now and then", default = true },
+	{ key = "WorldFX", name = "World Animations", desc = "Swaying trees, falling petals, flickering lanterns, birds and NPC idles", default = true },
+	{ key = "CharacterFX", name = "Character Motion & Camera", desc = "Run lean, jump and landing poses, dust and camera FOV kick", default = true },
+	{ key = "CameraShake", name = "Screen Shake", desc = "Camera shake on hits, landings and big reveals", default = true },
 }
 VisualSettings.ByKey = {}
 for _, s in ipairs(VisualSettings.List) do VisualSettings.ByKey[s.key] = s end

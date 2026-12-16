@@ -1,11 +1,13 @@
 -- ModuleScript: Shared/Cutscene/SacrificeModels
 -- Opening cutscene modelləri (FighterRig v2 skeleti: hər hissənin "Bone" atributu var; CalamityModels.Poser ilə pozalanır).
---   SacrificeModels.Kaizar(cf, scale)  -> Majin şahzadə: göy kombinezon, ağ zireh, ağ əlcək/çəkmə, alov saç, alnında "M"
+--   SacrificeModels.Kaizar(cf, scale)  -> Majin şahzadə (SSJ2): göy kombinezon, ağ zireh, ağ əlcək/çəkmə, qızılı alov saç, alnında "M"
 --   SacrificeModels.Rion(cf, scale)    -> oğul: bənövşəyi saç, yaşıl gi, narıncı qurşaq
 --   SacrificeModels.Gorrum(cf, scale)  -> çəhrayı canavar: kök gövdə, qara jilet, bənövşəyi plaş, antena
 -- Xüsusi hissə adları (cutscene istifadə edir): "MajinM" (alındakı M), "EyeWhite"/"Iris"/"EyeShine" (açıq göz),
 -- "EyeClosed" (yumulu göz, əvvəlcə görünməz), "Tear" (göz yaşı, görünməz), saç hissələri "Hair*",
 -- Kaizar döyüş izləri (görünməz): "Smirk"/"SmirkTeeth", "Blood", "Bruise", "Rip", "ChestSkin"; zireh "Armor*".
+-- İfadələr (görünməz): Kaizar "MouthTalk"/"MouthSoft"/"MouthScream"+"ScreamTeeth"/"BrowSad"/"TearB"/"TearC",
+--   Rion "MouthTalk", Gorrum "MouthLaugh"+"MouthLaughIn"/"MouthFear".
 -- Hamısı anchored, toqquşmasız, yalnız client-də qurulur.
 local Rig = require(script.Parent.Parent:WaitForChild("FighterRig"))
 
@@ -121,7 +123,8 @@ end
 ---------------------------------------------------------------- Kaizar (Majin şahzadə)
 local K = {
 	skin = RGB(236, 194, 156), suit = RGB(28, 44, 112), armor = RGB(244, 244, 240), gold = RGB(232, 190, 70),
-	glove = RGB(246, 246, 244), hair = RGB(18, 16, 22), iris = RGB(20, 34, 40), mark = RGB(24, 10, 16),
+	-- Super Saiyan 2 (bütün cutscene boyu): qızılı saç/qaş, firuzəyi göz
+	glove = RGB(246, 246, 244), hair = RGB(255, 212, 64), iris = RGB(40, 170, 140), mark = RGB(24, 10, 16),
 }
 
 function M.Kaizar(cf: CFrame, scale: number?): Model
@@ -190,6 +193,22 @@ function M.Kaizar(cf: CFrame, scale: number?): Model
 	-- Majin xətləri (göz altı tünd cizgilər)
 	for _, sx in { -1, 1 } do
 		P2("MajinLine", V(0.22, 0.03, 0.03), hc(0.31 * sx, -0.11, -0.61) * A(0, -0.42 * sx, 0) * A(0, 0, -0.35 * sx), K.skin:Lerp(DARK, 0.5))
+	end
+	-- üz ifadələri (əvvəlcə görünməz; cutscene ağız/qaş dəstlərini dəyişir)
+	local HID = { Transparency = 1 }
+	P2("MouthTalk", V(0.2, 0.1, 0.04), hc(0, -0.42, -0.575), RGB(70, 20, 24), HID)
+	for _, sx in { -1, 1 } do
+		P2("MouthSoft", V(0.14, 0.04, 0.04), hc(0.065 * sx, -0.415, -0.575) * A(0, 0, 0.23 * sx), RGB(110, 40, 40), HID)
+	end
+	P2("MouthScream", V(0.3, 0.2, 0.04), hc(0, -0.46, -0.565), RGB(50, 10, 16), HID)
+	P2("ScreamTeeth", V(0.26, 0.04, 0.03), hc(0, -0.375, -0.57), RGB(250, 250, 246), HID)
+	for _, sx in { -1, 1 } do
+		local yaw = A(0, -0.42 * sx, 0)
+		-- kədərli qaş: içəri tərəf yuxarı
+		P2("BrowSad", V(0.42, 0.1, 0.09), hc(0.25 * sx, 0.19, -0.61) * yaw * A(0, 0, -0.3 * sx), K.hair, HID)
+		-- yanaqdan aşağı axan göz yaşı (Tear -> TearB -> TearC)
+		P2("TearB", V(0.05, 0.14, 0.03), hc(0.2 * sx, -0.28, -0.645) * yaw, RGB(190, 230, 255), { Transparency = 1, Material = Enum.Material.Glass })
+		P2("TearC", V(0.05, 0.14, 0.03), hc(0.21 * sx, -0.44, -0.6) * yaw, RGB(190, 230, 255), { Transparency = 1, Material = Enum.Material.Glass })
 	end
 	-- alındakı "M": 4 xətt (iki dik, iki çəp), başın səthinə yapışıq, yuxarı-irəli baxır
 	do
@@ -307,6 +326,7 @@ function M.Rion(cf: CFrame, scale: number?): Model
 		P("Fist", V(0.48, 0.52, 0.6), at(1.33 * sx, 2.32, -0.02), R.skin)
 	end
 	face(b, R.skin, { iris = R.iris, brow = R.hair:Lerp(DARK, 0.2), browTilt = 0.2 })
+	b.P("MouthTalk", V(0.18, 0.1, 0.04), hc(0, -0.42, -0.575), RGB(90, 30, 34), { Transparency = 1 })
 	-- bənövşəyi "kasa" saç + düz kəsilmiş qabaq tellər
 	local P2 = b.P
 	local hair = R.hair
@@ -375,6 +395,10 @@ function M.Gorrum(cf: CFrame, scale: number?): Model
 	-- gülümsəyən geniş ağız, yumulu "qövs" gözlər
 	P("Mouth", V(0.6, 0.12, 0.06), hc(0, -0.45, -0.67), RGB(90, 20, 40))
 	P("MouthIn", V(0.46, 0.08, 0.04), hc(0, -0.5, -0.66), RGB(220, 60, 90))
+	-- gülüş (geniş açıq) və qorxu ("O") ağızları, əvvəlcə görünməz
+	P("MouthLaugh", V(0.62, 0.32, 0.05), hc(0, -0.48, -0.66), RGB(90, 20, 40), { Transparency = 1 })
+	P("MouthLaughIn", V(0.46, 0.16, 0.04), hc(0, -0.52, -0.665), RGB(220, 60, 90), { Transparency = 1 })
+	P("MouthFear", V(0.2, 0.24, 0.05), hc(0, -0.48, -0.67), RGB(60, 10, 30), { Transparency = 1 })
 	for _, sx in { -1, 1 } do
 		P("EyeArc", V(0.28, 0.06, 0.05), hc(0.27 * sx, 0.08, -0.67) * A(0, -0.35 * sx, 0) * A(0, 0, 0.35 * sx), RGB(30, 10, 25))
 		P("EyeArc", V(0.16, 0.06, 0.05), hc(0.4 * sx, 0.03, -0.62) * A(0, -0.45 * sx, 0) * A(0, 0, -0.5 * sx), RGB(30, 10, 25))

@@ -12,6 +12,7 @@ local WeaponConfig = require(script.Parent:WaitForChild("WeaponConfig"))
 local TraitConfig = require(script.Parent:WaitForChild("TraitConfig"))
 local WeaponModels = require(script.Parent:WaitForChild("WeaponModels"))
 local Accessories = require(script.Parent:WaitForChild("FighterAccessories"))
+local Extras = require(script.Parent:WaitForChild("ExtrasConfig")) -- Fusion Dance çarpanları
 
 local FighterBuilder = {}
 local V = Vector3.new
@@ -46,7 +47,7 @@ local function newPart(model: Model, name: string, size: Vector3, cf: CFrame, co
 	return p
 end
 
-function FighterBuilder.Build(id: string, level: number?, cframe: CFrame?, variant: string?, rank: string?, zk: number?, weapon: string?, auraPower: number?, trait: string?, evo: { kiId: string?, kiMult: number?, evoP: number? }?): Model?
+function FighterBuilder.Build(id: string, level: number?, cframe: CFrame?, variant: string?, rank: string?, zk: number?, weapon: string?, auraPower: number?, trait: string?, evo: { kiId: string?, kiMult: number?, evoP: number?, fuseUntil: number?, fuseRole: string? }?): Model?
 	local f = Config.FighterById[id]
 	if not f then
 		warn("[FighterBuilder] unknown fighter " .. tostring(id))
@@ -293,6 +294,10 @@ function FighterBuilder.Build(id: string, level: number?, cframe: CFrame?, varia
 		local okE, ei = pcall(Config.ItemBaseIncome, { id = id, level = lv, variant = variant, kiId = evo.kiId, kiMult = evo.kiMult })
 		if okE and type(ei) == "number" then income = ei end
 		power = math.floor(power * (tonumber(evo.evoP) or 1))
+		-- Fusion Dance: host xN, partner 0 (GameServer itemIncome / TowerConfig.ItemPower ilə eyni)
+		local fuse = { fuseUntil = evo.fuseUntil, fuseRole = evo.fuseRole }
+		income *= Extras.FusionIncomeMult(fuse)
+		power = math.floor(power * Extras.FusionPowerMult(fuse))
 	end
 	local rankInfo = RankConfig.Get(rank)
 	income *= rankInfo.mult

@@ -13,9 +13,9 @@ C.LowQualityScale = 0.45 -- mobil / zəif qrafika: partikl, ildırım, daş say�
 
 -- danışanın adının rəngi
 C.Speakers = {
-	KAIZAR = Color3.fromRGB(120, 170, 255),
-	RION = Color3.fromRGB(190, 150, 255),
-	GORRUM = Color3.fromRGB(255, 120, 200),
+	VEGETA = Color3.fromRGB(120, 170, 255),
+	TRUNKS = Color3.fromRGB(190, 150, 255),
+	["MAJIN BUU"] = Color3.fromRGB(255, 120, 200),
 }
 
 -- Musiqi / səs (rbxassetid nömrəsi, 0 = yoxdur)
@@ -33,6 +33,7 @@ C.Audio = {
 	Boom = { id = 0, volume = 1 },
 	Crackle = { id = 0, volume = 0.5 }, -- "qürur" kadrı: elektrik cızıltısı (loop)
 	Impact = { id = 0, volume = 0.85 }, -- yumruq sıxılması / donmuş kadr zərbəsi
+	Heartbeat = { id = 0, volume = 0.7 }, -- enerji toplanması: getdikcə sıxlaşan ürək döyüntüsü (33.6-43.2)
 }
 
 return C

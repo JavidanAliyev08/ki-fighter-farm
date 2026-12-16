@@ -1,5 +1,6 @@
 -- src-managed: Ki Fighter Farm - 3D hatch effect on the pad (local only)
 -- Light pillar + shockwave ring + spark burst + flash, tinted by rarity / variant.
+-- Also: pulse on the pad when one of my placed fighters gains a level, changes rank or gets a weapon (read from DataUpdate).
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
@@ -9,6 +10,8 @@ local player = Players.LocalPlayer
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("GameConfig"))
 local VisualSettings = require(Shared:WaitForChild("VisualSettings"))
+local Vfx = require(Shared:WaitForChild("Vfx"))
+local CameraShake = require(Shared:WaitForChild("CameraShake"))
 local Remotes = ReplicatedStorage:WaitForChild("Remotes")
 
 local function myPlot(): Instance?
@@ -90,14 +93,13 @@ local function play(slot: string, color: Color3, order: number)
 	end)
 
 	-- ground shockwave ring(s)
-	for i = 1, (big and 2 or 1) do
-		task.delay((i - 1) * 0.15, function()
-			local ring = part("Ring", Enum.PartType.Cylinder, Vector3.new(0.3, 2, 2), base * CFrame.new(0, 0.15, 0) * up, color, 0.1)
-			ring.Parent = folder
-			local r = 16 + order * 2
-			TweenService:Create(ring, TweenInfo.new(0.6, Enum.EasingStyle.Quart), { Size = Vector3.new(0.05, r, r), Transparency = 1 }):Play()
+	for i = 1, (big and 3 or 1) do
+		task.delay((i - 1) * 0.14, function()
+			Vfx.groundRing((base * CFrame.new(0, 0.2, 0)).Position, color, 8 + order - (i - 1) * 2, 0.6)
 		end)
 	end
+	Vfx.burst("ember", (base * CFrame.new(0, 1, 0)).Position, color, 8 + order * 3, 1.2)
+	if big then CameraShake.near(base.Position, 70, 0.4 + order * 0.12, 0.5) end
 
 	-- sparks + light
 	local anchor = Instance.new("Attachment")
@@ -138,4 +140,47 @@ Remotes:WaitForChild("CapsuleRevealed").OnClientEvent:Connect(function(_capsuleI
 	local variant = Config.VariantById[result.variant or "Normal"]
 	local color = (variant and variant.id ~= "Normal") and variant.color or rarity.color
 	play(tostring(result.slot), color, rarity.order)
+end)
+
+-- Upgrade pulse ---------------------------------------------------------------
+local RankConfig = require(Shared:WaitForChild("RankConfig"))
+local LEVEL_COLOR = Color3.fromRGB(110, 215, 255)
+local WEAPON_COLOR = Color3.fromRGB(255, 210, 90)
+
+local function pulse(slot: string, color: Color3, strong: boolean)
+	local base = slotCFrame(slot)
+	if not base then return end
+	local pos = base.Position
+	Vfx.groundRing(pos + Vector3.new(0, 0.25, 0), color, strong and 6.5 or 4.5, 0.5, strong and 0.8 or 0.5)
+	Vfx.burst("ember", pos + Vector3.new(0, 0.8, 0), color, strong and 18 or 10, strong and 1.2 or 0.9)
+	Vfx.burst("core", pos + Vector3.new(0, 3, 0), color, 1, strong and 8 or 5)
+	Vfx.light(pos + Vector3.new(0, 3, 0), color, 14, strong and 4 or 2.5, 0.5)
+end
+
+local seen: { [string]: { level: number, rank: any, weapon: any } } = {}
+local primed = false
+local lastPulse: { [string]: number } = {}
+Remotes:WaitForChild("DataUpdate").OnClientEvent:Connect(function(d)
+	if type(d) ~= "table" or type(d.Inventory) ~= "table" or type(d.Placed) ~= "table" then return end
+	local show = primed and VisualSettings.Get("MyFX")
+	local now = os.clock()
+	local fresh = {}
+	for slot, uid in d.Placed do
+		local item = d.Inventory[uid]
+		if type(item) ~= "table" then continue end
+		local cur = { level = item.level or 1, rank = item.rank, weapon = item.weapon }
+		fresh[uid] = cur
+		local old = seen[uid]
+		slot = tostring(slot)
+		if show and old and now - (lastPulse[slot] or 0) > 0.35 then
+			local r = cur.rank ~= old.rank and cur.rank and RankConfig.Get(cur.rank)
+			local color = r and r.color or (cur.level > old.level and LEVEL_COLOR) or (cur.weapon and cur.weapon ~= old.weapon and WEAPON_COLOR) or nil
+			if color then
+				lastPulse[slot] = now
+				pulse(slot, color, r ~= nil and r ~= false or cur.level % 10 == 0)
+			end
+		end
+	end
+	seen = fresh
+	primed = true
 end)

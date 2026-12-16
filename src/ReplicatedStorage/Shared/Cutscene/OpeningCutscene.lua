@@ -1,13 +1,17 @@
 -- Opening cutscene "The Prince's Sacrifice" (boss cutscene-ləri üslubunda: tək zaman xətti, hər kadr hesablanır).
 -- OpeningCutscene.play({ gui = ScreenGui?, loading = bool?, startAt = san? })  -> bitənə qədər gözləyir.
+--   Kinematik qat: işıq presetləri (CutsceneLighting), kamera plan cədvəli SHOTS (easing/FOV/hold/roll/letterbox/rumble),
+--   pozalarda anticipation->overshoot->settle (aos), üz ifadələri + göz qırpma + axan göz yaşı, ürək döyüntüsü ritmi,
+--   partlayışdan əvvəl sükut (0.35x) və partlayış slow-motion-u (0.25x): hekayə vaxtı rateAt ilə axır (startAt = hekayə vaxtı).
 --   loading = true: giriş yükləmə ekranı (oyun tam yüklənənə qədər loqoda qalır). startAt = test üçün bu saniyədən başla.
+-- Kaizar bütün cutscene boyu Super Saiyan 2-dir (qızılı saç, firuzəyi göz, zəif aura + mavi ildırım).
 -- Səhnə, modellər (SacrificeModels: Majin Kaizar / Rion / Gorrum), işıq və FX yalnız bu client-də qurulur, sonda silinir.
 --   0-4    sakit gərginlik: alaqaranlıq krater
 --   4-11   Gorrum gülür, Kaizar onun qarşısında (alnında "M" qızarır)
 --   11-14.5 qərar: Kaizar gözlərini yumur, M sönür
 --   14.5-29 vida: Riona yaxınlaşır, diz çökür, alnına toxunur, Rion yuxuya gedib ki-kürəsində uçur
 --   29-32.5 son baxış: göz yaşı
---   32.5-44.5 enerji toplanması: aura, ildırım, çatlar, daşlar; 38.2 qışqırıq = qızılı saç, zireh qırılır (döyüş izləri açılır)
+--   32.5-44.5 enerji toplanması: aura, ildırım, çatlar, daşlar; 38.2 qışqırıq = saç parlayır, zireh qırılır (döyüş izləri açılır)
 --   39.4 "Şahzadənin qüruru" (INS_LEN san, hekayə vaxtı dayanır): yumruq close-up -> smirk -> poster kadr (speed lines + ad kartı)
 --   sonra Gorrum qorxur, M ağarır   44.5-48.5 partlayış   48.5-52.5 sükut   52.5+ loqo  (vaxtlar hekayə vaxtıdır, real = +INS_LEN)
 local Players = game:GetService("Players")
@@ -26,6 +30,7 @@ local Rig = require(Shared:WaitForChild("FighterRig"))
 local Calamity = require(Shared:WaitForChild("CalamityModels"))
 local Models = require(script.Parent:WaitForChild("SacrificeModels"))
 local CutsceneAudio = require(script.Parent:WaitForChild("CutsceneAudio"))
+local CutsceneLighting = require(script.Parent:WaitForChild("CutsceneLighting")) -- qürub işığı + preset keçidləri
 
 local OpeningCutscene = {}
 OpeningCutscene.Playing = false
@@ -50,6 +55,36 @@ local function clamp01(x: number): number return math.clamp(x, 0, 1) end
 local function smooth(x: number): number x = clamp01(x) return x * x * (3 - 2 * x) end
 local function prog(t: number, a: number, b: number): number return smooth((t - a) / (b - a)) end
 local function lerp(a, b, k: number) return a + (b - a) * k end
+-- anticipation -> overshoot -> settle: əvvəl əks tərəfə kiçik hərəkət, hədəfi ~8% keçir, sönən yayla oturur
+local function aos(x: number, amt: number?): number
+	local a = amt or 1
+	if x <= 0 then return 0 end
+	if x >= 1 then return 1 end
+	if x < 0.15 then return -0.06 * a * math.sin(math.pi * x / 0.15) end
+	if x < 0.6 then return smooth((x - 0.15) / 0.45) * (1 + 0.08 * a) end
+	local s = (x - 0.6) / 0.4
+	return 1 + 0.08 * a * math.exp(-5 * s) * math.cos(3 * math.pi * s)
+end
+local function sp(t: number, a: number, b: number, amt: number?): number return aos((t - a) / (b - a), amt) end
+-- son 10%-də yavaşlayan yaxınlaşma (toxunuş)
+local function slowEnd(t: number, a: number, b: number): number return 1 - (1 - clamp01((t - a) / (b - a))) ^ 3 end
+local EASE = {
+	Linear = function(x) return x end,
+	Sine = function(x) return 0.5 - 0.5 * math.cos(math.pi * x) end,
+	Quart = function(x) return x < 0.5 and 8 * x ^ 4 or 1 - (-2 * x + 2) ^ 4 / 2 end,
+	Expo = function(x)
+		if x <= 0 then return 0 elseif x >= 1 then return 1 end
+		return x < 0.5 and 2 ^ (20 * x - 10) / 2 or (2 - 2 ^ (-20 * x + 10)) / 2
+	end,
+	Back = function(x) local c1 = 1.02 return 1 + (c1 + 1) * (x - 1) ^ 3 + c1 * (x - 1) ^ 2 end, -- out-back
+}
+-- hekayə sürəti: partlayışdan əvvəl sükut (0.35x) və partlayışın slow-motion-u (0.25x)
+local function rateAt(st: number): number
+	if st >= 43.3 and st < 44.6 then return 0.35 end
+	if st >= 44.6 and st < 45.6 then return 0.25 end
+	if st >= 45.6 and st < 46.4 then return 0.25 + 0.75 * prog(st, 45.6, 46.4) end
+	return 1
+end
 
 ---------------------------------------------------------------- pozalar (FighterRig v2)
 local function pose(t: { [string]: Vector3 })
@@ -86,7 +121,7 @@ local P = {
 		fR = J.FootR + V(0.35, 0.2, 0.1), fL = J.FootL + V(-0.35, 0.1, -0.1) }),
 	-- qürur pozası: gövdə azca dönük, sağ yumruq bel önündə sıxılı, sol qol aşağı, baş aşağıdan baxır
 	Defiant = pose({ pel = V(0, -0.14, 0), pelR = V(0, 0.12, 0), chest = V(0.12, 0.16, 0), head = V(-0.22, -0.22, -0.07),
-		uaR = V(0.38, 0, 0.3), laR = V(1.35, 0, 0), uaL = V(-0.12, 0, -0.22), laL = V(0.45, 0, 0),
+		uaR = V(0.15, 0, 0.32), laR = V(1.05, 0, 0), uaL = V(-0.12, 0, -0.22), laL = V(0.45, 0, 0),
 		fR = J.FootR + V(0.4, 0, -0.35), fL = J.FootL + V(-0.4, 0, 0.35), frR = V(0, -0.2, 0), frL = V(0, 0.25, 0) }),
 	-- Rion
 	Plead = pose({ chest = V(0.08, 0, 0), head = V(0.42, 0, 0), uaR = V(0.55, 0, 0.25), laR = V(1.7, 0, 0), uaL = V(0.55, 0, -0.25), laL = V(1.7, 0, 0),
@@ -122,7 +157,7 @@ local function tremble(p, t: number, amp: number)
 end
 
 -- yumruq sıxılır: qol bir az qalxır, gövdə gərilir
-P.Clench = add(P.Defiant, { uaR = V(0.12, 0, 0.04), laR = V(0.25, 0, 0), chest = V(0.05, 0, 0) })
+P.Clench = add(P.Defiant, { uaR = V(0.08, 0, 0.03), laR = V(0.12, 0, 0), chest = V(0.05, 0, 0) })
 
 -- "qürur" kadrının pozası (u = kadr daxili vaxt)
 local function insertPose(u: number)
@@ -143,23 +178,23 @@ end
 
 ---------------------------------------------------------------- altyazılar
 local LINES = {
-	{ at = 4.5, to = 7.3, who = "GORRUM", text = "Heh heh heh... more. Give me MORE!" },
-	{ at = 8.0, to = 10.8, who = "KAIZAR", text = "This ends here, monster." },
-	{ at = 11.4, to = 14.3, who = "KAIZAR", text = "I sold my pride for this power... and it cost me everything." },
-	{ at = 16.3, to = 18.0, who = "RION", text = "Dad! Let's beat him together!" },
-	{ at = 18.6, to = 22.3, who = "KAIZAR", text = "Rion... I was never good at saying it. Look after your mother." },
-	{ at = 22.8, to = 25.9, who = "KAIZAR", text = "Forgive me. This fight is mine alone." },
-	{ at = 29.5, to = 32.4, who = "KAIZAR", text = "You made a stubborn father proud." },
-	{ at = 33.2, to = 36.0, who = "KAIZAR", text = "Selia. Rion. And even you, my rival..." },
-	{ at = 36.3, to = 38.0, who = "KAIZAR", text = "...goodbye." },
-	{ at = 38.2, to = INS_AT, who = "KAIZAR", text = "HAAAAAAAAAAH!!", big = true },
-	{ at = 40.0, to = 41.9, who = "GORRUM", text = "W-wait! What are you doing?!" },
-	{ at = 42.6, to = 44.4, who = "KAIZAR", text = "Ending this.", big = true },
+	{ at = 4.5, to = 7.3, who = "MAJIN BUU", text = "Heh heh heh... more. Give me MORE!" },
+	{ at = 8.0, to = 10.8, who = "VEGETA", text = "This ends here, monster." },
+	{ at = 11.4, to = 14.3, who = "VEGETA", text = "I sold my pride for this power... and it cost me everything." },
+	{ at = 16.3, to = 18.0, who = "TRUNKS", text = "Dad! Let's beat him together!" },
+	{ at = 18.6, to = 22.3, who = "VEGETA", text = "Trunks... I was never good at saying it. Look after your mother." },
+	{ at = 22.8, to = 25.9, who = "VEGETA", text = "Forgive me. This fight is mine alone." },
+	{ at = 29.5, to = 32.4, who = "VEGETA", text = "You made a stubborn father proud." },
+	{ at = 33.2, to = 36.0, who = "VEGETA", text = "Bulma. Trunks. And even you, Kakarot..." },
+	{ at = 36.3, to = 38.0, who = "VEGETA", text = "...goodbye." },
+	{ at = 38.2, to = INS_AT, who = "VEGETA", text = "HAAAAAAAAAAH!!", big = true },
+	{ at = 40.0, to = 41.9, who = "MAJIN BUU", text = "W-wait! What are you doing?!" },
+	{ at = 42.6, to = 44.4, who = "VEGETA", text = "Ending this.", big = true },
 }
 -- "qürur" kadrının altyazıları (kadr daxili vaxt u)
 local INS_LINES = {
-	{ at = 0.5, to = 2.4, who = "KAIZAR", text = "You wanted more power, Gorrum?" },
-	{ at = 2.6, to = 4.7, who = "KAIZAR", text = "Then witness the pride of a PRINCE!", big = true },
+	{ at = 0.5, to = 2.4, who = "VEGETA", text = "You wanted more power, Buu?" },
+	{ at = 2.6, to = 4.7, who = "VEGETA", text = "Then witness the pride of a PRINCE!", big = true },
 }
 
 ---------------------------------------------------------------- köməkçilər
@@ -271,7 +306,7 @@ local function buildGui(gui: ScreenGui)
 
 	ui.who = new("TextLabel", {
 		BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.fromScale(0.5, 0.735), Size = UDim2.fromScale(0.5, 0.032),
-		Font = Enum.Font.Oswald, TextScaled = true, TextColor3 = WHITE, TextStrokeTransparency = 0.7, TextTransparency = 1, ZIndex = 22,
+		Font = Enum.Font.Oswald, TextScaled = true, TextColor3 = WHITE, TextStrokeTransparency = 0.2, TextTransparency = 1, ZIndex = 22,
 	}, gui)
 	ui.line = new("TextLabel", {
 		BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.fromScale(0.5, 0.775), Size = UDim2.fromScale(0.74, 0.08),
@@ -325,7 +360,7 @@ local function buildInsertGui(gui: ScreenGui)
 	o.bar = new("Frame", { Size = UDim2.new(0, 6, 1, 0), BackgroundColor3 = GOLD, BorderSizePixel = 0, ZIndex = 17 }, o.card)
 	o.name = new("TextLabel", {
 		Position = UDim2.new(0, 18, 0, 0), Size = UDim2.new(1, -18, 0.66, 0), BackgroundTransparency = 1, Font = Enum.Font.FredokaOne,
-		Text = "MAJIN KAIZAR", TextScaled = true, TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = WHITE, ZIndex = 18,
+		Text = "MAJIN VEGETA", TextScaled = true, TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = WHITE, ZIndex = 18,
 	}, o.card)
 	new("UIGradient", { Color = ColorSequence.new({ ColorSequenceKeypoint.new(0, RGB(255, 244, 150)), ColorSequenceKeypoint.new(0.55, RGB(255, 186, 50)), ColorSequenceKeypoint.new(1, RGB(255, 110, 30)) }), Rotation = 90 }, o.name)
 	new("UIStroke", { Thickness = 3, Color = RGB(50, 16, 0) }, o.name)
@@ -409,38 +444,6 @@ local function lockPlayer(gui: ScreenGui)
 	end
 end
 
--- Lighting-i alaqaranlığa çevir, sonda əvvəlki halına qaytar
-local function duskLighting()
-	local saved = {}
-	for _, k in { "ClockTime", "Brightness", "OutdoorAmbient", "Ambient", "ExposureCompensation", "EnvironmentDiffuseScale", "EnvironmentSpecularScale" } do
-		saved[k] = (Lighting :: any)[k]
-	end
-	local atm = Lighting:FindFirstChildOfClass("Atmosphere")
-	local ownAtm = atm == nil
-	local atmSaved = {}
-	if atm then
-		for _, k in { "Density", "Offset", "Color", "Decay", "Glare", "Haze" } do atmSaved[k] = (atm :: any)[k] end
-	else
-		atm = Instance.new("Atmosphere")
-	end
-	local a = atm :: Atmosphere
-	Lighting.ClockTime = 17.85
-	Lighting.Brightness = 2.2
-	Lighting.OutdoorAmbient = RGB(150, 118, 104)
-	Lighting.Ambient = RGB(70, 56, 56)
-	Lighting.ExposureCompensation = 0.1
-	a.Density, a.Offset, a.Color, a.Decay, a.Glare, a.Haze = 0.38, 0.1, RGB(244, 164, 112), RGB(126, 64, 70), 0.6, 2.4
-	a.Parent = Lighting
-	return function()
-		for k, v in saved do pcall(function() (Lighting :: any)[k] = v end) end
-		if ownAtm then
-			a:Destroy()
-		else
-			for k, v in atmSaved do (a :: any)[k] = v end
-		end
-	end
-end
-
 ---------------------------------------------------------------- əsas
 function OpeningCutscene.play(opts: { gui: ScreenGui?, loading: boolean?, startAt: number? }?)
 	opts = opts or {}
@@ -454,7 +457,7 @@ function OpeningCutscene.play(opts: { gui: ScreenGui?, loading: boolean?, startA
 	local q = qualityScale()
 
 	local S = { skipped = false, ended = false, done = false }
-	local folder, audio, restoreLight, cc, bloom, dof, rays
+	local folder, audio, restoreLight, cc, bloom, dof, rays, lightRig
 
 	-- yükləmə faizi
 	local progress, shownP = 0, 0
@@ -481,11 +484,8 @@ function OpeningCutscene.play(opts: { gui: ScreenGui?, loading: boolean?, startA
 	local function cleanupScene()
 		pcall(RunService.UnbindFromRenderStep, RunService, RENDER)
 		if folder then folder:Destroy() folder = nil end
-		for _, e in { cc, bloom, dof, rays } do
-			if e then e:Destroy() end
-		end
-		cc, bloom, dof, rays = nil, nil, nil, nil
 		if restoreLight then restoreLight() restoreLight = nil end
+		cc, bloom, dof, rays = nil, nil, nil, nil
 		local c = workspace.CurrentCamera
 		if c then
 			c.CameraType = Enum.CameraType.Custom
@@ -572,13 +572,34 @@ function OpeningCutscene.play(opts: { gui: ScreenGui?, loading: boolean?, startA
 		for _, f in named(kaizar, "Fist") do
 			if kStart:PointToObjectSpace(f.Position).X > 0 then kFistR = f end
 		end
-		local kMouth, kSmirk = named(kaizar, "Mouth"), named(kaizar, "Smirk")
-		for _, p in named(kaizar, "MouthCorner") do table.insert(kMouth, p) end
-		for _, p in named(kaizar, "SmirkTeeth") do table.insert(kSmirk, p) end
-		local function setSmirk(on: boolean)
-			for _, p in kMouth do p.Transparency = on and 1 or 0 end
-			for _, p in kSmirk do p.Transparency = on and 0 or 1 end
+		local kPoint = named(kaizar, "PointFinger")
+		local function setFist(on: boolean)
+			for _, p in kPoint do p.Transparency = on and 1 or 0 end -- sıxılı yumruq: barmaqlar gizli
 		end
+		-- üz ifadələri: hər dəst bir neçə hissədir, yalnız seçilən görünür (dəyişəndə)
+		local function faceSet(m: Model, sets: { [string]: { string } }, default: string)
+			local parts = {}
+			for key, names in sets do
+				parts[key] = {}
+				for _, n in names do
+					for _, p in named(m, n) do table.insert(parts[key], p) end
+				end
+			end
+			local cur = nil
+			return function(key: string)
+				if key == cur or not parts[key] then return end
+				cur = key
+				for k, list in parts do
+					for _, p in list do p.Transparency = k == key and 0 or 1 end
+				end
+			end, default
+		end
+		local kMouthSet = faceSet(kaizar, { frown = { "Mouth", "MouthCorner" }, talk = { "MouthTalk" }, soft = { "MouthSoft" },
+			scream = { "MouthScream", "ScreamTeeth" }, smirk = { "Smirk", "SmirkTeeth" } }, "frown")
+		local kBrowSet = faceSet(kaizar, { angry = { "Brow" }, sad = { "BrowSad" } }, "angry")
+		local rMouthSet = faceSet(rion, { neutral = { "Mouth" }, talk = { "MouthTalk" } }, "neutral")
+		local gMouthSet = faceSet(gorrum, { grin = { "Mouth", "MouthIn" }, laugh = { "MouthLaugh", "MouthLaughIn" }, fear = { "MouthFear" } }, "grin")
+		local kTearB, kTearC = named(kaizar, "TearB"), named(kaizar, "TearC")
 		-- 38.2 qışqırıq: qızılı saç/qaş, firuzəyi göz, zireh qırılıb uçur, cırıq kostyum + döyüş izləri
 		local function transformSSJ(center: Vector3)
 			local skin = kHeadPart.Color
@@ -626,7 +647,7 @@ function OpeningCutscene.play(opts: { gui: ScreenGui?, loading: boolean?, startA
 			Texture = "rbxasset://textures/particles/fire_main.dds", Color = ColorSequence.new(KI_W, GOLD), LightEmission = 1, LightInfluence = 0,
 			Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 2.4), NumberSequenceKeypoint.new(1, 0.2) }), Transparency = NumberSequence.new(0.35, 1),
 			Lifetime = NumberRange.new(0.4, 0.8), Speed = NumberRange.new(5, 9), EmissionDirection = Enum.NormalId.Top, SpreadAngle = Vector2.new(30, 30),
-			RotSpeed = NumberRange.new(-120, 120), Rate = 0, ZOffset = 0.5,
+			RotSpeed = NumberRange.new(-120, 120), Rate = 0, ZOffset = -0.6, -- mənfi: yaxın planda üzün qabağını örtməsin
 		}, kAuraAtt)
 		local kLight = new("PointLight", { Color = GOLD, Range = 0, Brightness = 0, Shadows = false }, kaizar.PrimaryPart)
 		local kHl = new("Highlight", { FillColor = WHITE, FillTransparency = 1, OutlineColor = GOLD, OutlineTransparency = 1, DepthMode = Enum.HighlightDepthMode.Occluded }, kaizar)
@@ -664,18 +685,20 @@ function OpeningCutscene.play(opts: { gui: ScreenGui?, loading: boolean?, startA
 		folder.Parent = workspace
 
 		-- işıq / post effektlər
-		restoreLight = duskLighting()
-		cc = new("ColorCorrectionEffect", { Name = "KFF_OpeningCC", TintColor = RGB(255, 232, 212), Contrast = 0.14, Saturation = -0.05 }, Lighting)
-		bloom = new("BloomEffect", { Name = "KFF_OpeningBloom", Intensity = 0.7, Size = 28, Threshold = 1.15 }, Lighting)
-		dof = new("DepthOfFieldEffect", { Name = "KFF_OpeningDOF", FarIntensity = 0.3, NearIntensity = 0, FocusDistance = 20, InFocusRadius = 14 }, Lighting)
-		rays = new("SunRaysEffect", { Name = "KFF_OpeningRays", Intensity = 0.06, Spread = 0.8 }, Lighting)
+		lightRig = CutsceneLighting.new() -- "Dusk": qaranlıq qırmızı-bənövşəyi qürub, Atmosphere, CC/Bloom/SunRays/DOF
+		lightRig:AttachFaceLights(kHeadPart, KS) -- Vegeta-nın üzünə SpotLight (key) + PointLight (fill) + SpotLight (rim)
+		lightRig:AttachBuuLight(named(gorrum, "Head")[1], GS)
+		cc, bloom, dof, rays = lightRig.cc, lightRig.bloom, lightRig.dof, lightRig.rays
+		restoreLight = function() lightRig:Restore(0) end -- DOF sönür, oyun işığı qayıdır
 
 		audio = CutsceneAudio.new(Config.Audio)
 		progress = 1
 
 		---------------------------------------------------------------- vəziyyət
 		local cam = workspace.CurrentCamera
-		local start = os.clock() - (opts.startAt or 0)
+		S.st = opts.startAt or 0 -- hekayə vaxtı
+		S.insOver = S.st > INS_AT
+		S.bar = 0.1
 		local fired = {}
 		local function once(key: string, t: number, at: number, fn: () -> ())
 			if t >= at and not fired[key] then
@@ -699,21 +722,49 @@ function OpeningCutscene.play(opts: { gui: ScreenGui?, loading: boolean?, startA
 			end
 			return sum
 		end
-		local function shakeCF(a: number, t: number): CFrame
+		local function shakeCF(a: number, t: number, freq: number?): CFrame
 			if a <= 0.001 then return CFrame.identity end
-			local nz = math.noise
-			return CFrame.new(nz(t * 18, 1.3) * a, nz(t * 18, 2.7) * a, 0) * CFrame.Angles(0, 0, nz(t * 14, 3.1) * a * 0.02)
+			local nz, f = math.noise, freq or 18
+			return CFrame.new(nz(t * f, 1.3) * a, nz(t * f, 2.7) * a, 0) * CFrame.Angles(0, 0, nz(t * f * 0.8, 3.1) * a * 0.02)
+		end
+		-- FOV zərbələri (mənfi = zoom-in), hekayə vaxtında
+		local fovKicks = {}
+		local function fovKick(t0: number, amt: number, dur: number) table.insert(fovKicks, { t0, amt, dur }) end
+		local function fovKickAt(t: number): number
+			local sum = 0
+			for _, f in fovKicks do
+				local k = (t - f[1]) / f[3]
+				if k >= 0 and k < 1 then sum += f[2] * math.sin(math.pi * math.min(1, k * 3)) * (1 - k) end
+			end
+			return sum
+		end
+		local function speakerAt(list: { any }, tt: number): string?
+			for _, l in list do
+				if tt >= l.at and tt < l.to then return l.who end
+			end
+			return nil
+		end
+		-- ürək döyüntüsü kimi enerji impulsları: 1.2 san -> 0.4 san
+		local beats = {}
+		do
+			local x = 33.6
+			while x < 43.2 do
+				table.insert(beats, x)
+				x += lerp(1.2, 0.4, clamp01((x - 33.2) / 10))
+			end
 		end
 		local function handheld(t: number, a: number): CFrame
 			local nz = math.noise
 			return CFrame.Angles(nz(t * 0.6, 4.2) * a, nz(t * 0.5, 8.4) * a, nz(t * 0.4, 1.9) * a * 0.5)
 		end
 		local function groundRing(pos: Vector3, r: number, color: Color3, dur: number, thick: number?)
+			dur /= S.rate or 1
 			local ring = part(folder, color, V(thick or 0.6, 4, 4), CFrame.new(pos) * AXIS_Y, { Shape = Enum.PartType.Cylinder, Transparency = 0.1 })
 			tw(ring, { Size = V(0.2, r * 2, r * 2), Transparency = 1 }, dur, Enum.EasingStyle.Quart)
 			Debris:AddItem(ring, dur + 0.05)
 		end
 		local function dome(pos: Vector3, r: number, color: Color3, dur: number, mat: Enum.Material?)
+			dur /= S.rate or 1
 			local d = part(folder, color, V(4, 4, 4), CFrame.new(pos), { Shape = Enum.PartType.Ball, Material = mat or Enum.Material.ForceField, Transparency = 0 })
 			tw(d, { Size = V(r * 2, r * 2, r * 2), Transparency = 1 }, dur, Enum.EasingStyle.Quart)
 			Debris:AddItem(d, dur + 0.05)
@@ -726,10 +777,12 @@ function OpeningCutscene.play(opts: { gui: ScreenGui?, loading: boolean?, startA
 				Speed = NumberRange.new(speed * 0.6, speed), Drag = 3, SpreadAngle = Vector2.new(180, 8), EmissionDirection = Enum.NormalId.Front,
 				Rotation = NumberRange.new(0, 360), RotSpeed = NumberRange.new(-50, 50), Rate = 0,
 			}, holder)
+			e.TimeScale = S.rate or 1
 			e:Emit(math.max(4, math.floor(n * q)))
-			Debris:AddItem(holder, 2.6)
+			Debris:AddItem(holder, 2.6 / (S.rate or 1))
 		end
 		local function debris(pos: Vector3, n: number, dist: number, dur: number)
+			dur /= S.rate or 1
 			for _ = 1, math.max(3, math.floor(n * q)) do
 				local a = math.random() * math.pi * 2
 				local sz = 0.8 + math.random() * 2.4
@@ -760,6 +813,7 @@ function OpeningCutscene.play(opts: { gui: ScreenGui?, loading: boolean?, startA
 			Debris:AddItem(p, dur)
 		end
 		local function crossBlast(pos: Vector3, size: number, color: Color3, dur: number)
+			dur /= S.rate or 1
 			local face = CFrame.lookAt(pos, cam.CFrame.Position)
 			for i = 1, 2 do
 				local slab = part(folder, i == 1 and color or WHITE, V(1, 1, 0.3), face * CFrame.Angles(0, 0, i == 1 and 0 or math.pi / 2), { Transparency = 0.05 })
@@ -820,7 +874,8 @@ function OpeningCutscene.play(opts: { gui: ScreenGui?, loading: boolean?, startA
 				ui.line.MaxVisibleGraphemes = math.floor((t - found.at) * (found.big and 30 or 40))
 				local a = math.max(1 - prog(t, found.at, found.at + 0.2), prog(t, found.to - 0.3, found.to))
 				ui.line.TextTransparency, ui.who.TextTransparency = a, a
-				ui.line.TextStrokeTransparency = 0.7 + 0.3 * a
+				ui.line.TextStrokeTransparency = 0.3 + 0.7 * a
+				ui.who.TextStrokeTransparency = 0.2 + 0.8 * a
 			else
 				ui.line.TextTransparency, ui.who.TextTransparency = 1, 1
 			end
@@ -843,19 +898,116 @@ function OpeningCutscene.play(opts: { gui: ScreenGui?, loading: boolean?, startA
 			if ui.load.Parent and (not opts.loading or game:IsLoaded()) then ui.load.Visible = false end
 		end)
 
+		---------------------------------------------------------------- kamera planları
+		-- at/to = hekayə vaxtı, ease = EASE açarı, hold = sonda kamera dayanır (san), roll = Dutch bucağı,
+		-- bar = letterbox (ekranın payı), hand = əl titrəməsi. frame(k, c, t) -> pos, look, fov, focus?
+		local DZ_W = 2 * 9 * math.tan(math.rad(13)) -- dolly-zoom: subyektin kadrdakı eni sabit qalır
+		local SHOTS = {
+			{ at = 0, to = 4, ease = "Sine", hold = 0.3, frame = function(k)
+				return (o + V(-28, 22, 22)):Lerp(o + V(-11, 11, 29), k), o + V(0, 4, -10), 50, 40
+			end },
+			{ at = 4, to = 7.5, ease = "Quart", hold = 0.4, roll = 0.03, frame = function(k, c)
+				return (o + V(2.4, 1.2, -9.2)):Lerp(o + V(1.4, 1.9, -12.6), k), c.gHead - V(0, 0.8, 0), lerp(60, 54, k)
+			end },
+			{ at = 7.5, to = 11, ease = "Sine", hold = 0.4, frame = function(k, c)
+				-- çiyin üstündən: kamera saçdan yana/aşağı, saç kadrın yalnız kənarında qalır
+				return (kStart * CFrame.new(3.1, 5.6, 4.6)).Position:Lerp((kStart * CFrame.new(2.8, 5.6, 3.8)).Position, k), c.gHead, 46
+			end },
+			-- qərar: dolly-zoom (kamera yaxınlaşır, FOV açılır, fon "uzanır")
+			{ at = 11, to = 14.5, ease = "Sine", hold = 0.5, bar = 0.14, hand = 0.006, frame = function(k, c)
+				local look = c.kHead + V(0, 0.15, 0)
+				local dir = ((kStart * CFrame.new(0.6, 6.0, -7.2)).Position - look).Unit
+				local d = lerp(9, 3.6, k)
+				return look + dir * d, look, 2 * math.deg(math.atan(DZ_W / (2 * d)))
+			end },
+			{ at = 14.5, to = 18, ease = "Sine", hold = 0.3, bar = 0.12, frame = function(k, c)
+				return (o + V(17, 4.4, -5)):Lerp(o + V(15.5, 3.6, -1.6), k), c.kChest:Lerp(c.rHead, 0.45) - V(0, 0.6, 0), 42
+			end },
+			{ at = 18, to = 22.5, ease = "Sine", hold = 0.5, bar = 0.14, frame = function(k, c)
+				-- yandan iki-plan: solda Vegeta profili, dərində Trunks (baş arxadan örtməsin)
+				-- kamera Vegeta-nın yanında, bir az qabaqda: onun profili + Trunks-un üzü birlikdə
+				return (kKneel * CFrame.new(-5.0, 4.1, -1.3)).Position:Lerp((kKneel * CFrame.new(-4.5, 4.0, -1.9)).Position, k), c.rHead:Lerp(c.kHead, 0.4), lerp(32, 27, k)
+			end },
+			{ at = 22.5, to = 26, ease = "Sine", hold = 0.4, bar = 0.14, hand = 0.007, frame = function(k, c)
+				local d = c.rHead - c.kHead
+				local perp = V(d.X, 0, d.Z).Unit:Cross(Vector3.yAxis)
+				local mid = c.kHead:Lerp(c.rHead, 0.62)
+				return mid + perp * lerp(4.6, 3.8, k) + V(0, 0.4, 0), mid - V(0, 0.3, 0), 30
+			end },
+			{ at = 26, to = 29, ease = "Linear", bar = 0.12, frame = function(_, c, t)
+				local pos = KN + V(-9, 1.3, 9)
+				return pos, c.rHead:Lerp(c.kHead, 0.35 * (1 - prog(t, 26, 28))), 55, (pos - c.kHead).Magnitude
+			end },
+			{ at = 29, to = 32.5, ease = "Sine", hold = 0.6, bar = 0.14, hand = 0.008, frame = function(k, c)
+				return c.kHead + kKneel.RightVector * lerp(4.8, 4.0, k) + V(0, -0.35, 0) + kKneel.LookVector * 0.8, c.kHead + V(0, 0.25, 0), 36
+			end },
+			{ at = 32.5, to = 36, ease = "Quart", hold = 0.2, frame = function(k, c)
+				local pos = (kStart * CFrame.new(0.5, 1.2, -8.8)).Position:Lerp((kStart * CFrame.new(0.2, 1.8, -5.6)).Position, k)
+				return pos, c.kHead - V(0, 0.7, 0), lerp(58, 47, k), (pos - c.kHead).Magnitude
+			end },
+			{ at = 36, to = 39.5, ease = "Sine", frame = function(k, c)
+				local ang, r = lerp(-0.55, 2.9, k), lerp(12, 9, k)
+				return o + V(math.sin(ang) * r, lerp(3.2, 5.8, k), -math.cos(ang) * r), c.kChest + V(0, 0.9, 0), 50, r
+			end },
+			-- Buu-nun qorxusu: kəskin zoom, Back easing ilə overshoot
+			{ at = 39.5, to = 42, ease = "Linear", roll = -0.04, frame = function(_, c, t)
+				return (c.gB * CFrame.new(0.6, 8.6, -6.8)).Position, c.gHead, lerp(70, 50, EASE.Back(clamp01((t - 39.5) / 0.45)))
+			end },
+			-- son üz: çox yaxın, yavaş itələmə (sükut + slow-motion)
+			{ at = 42, to = 44.5, ease = "Linear", bar = 0.14, hand = 0.004, frame = function(k, c)
+				-- başın öz baxış istiqamətindən: geri əyilsə də üz kadrın mərkəzində qalır
+				local hcf = kHeadPart.CFrame
+				local head = hcf.Position
+				return head + hcf.LookVector * lerp(5.2, 4.0, k) + hcf.UpVector * 0.2, head + hcf.UpVector * 0.05, lerp(28, 23, k)
+			end },
+			-- partlayış: geniş plan, FOV 68 -> 90 açılır, letterbox tam açıq
+			{ at = 44.5, to = 48.5, ease = "Quart", bar = 0, frame = function(k)
+				return (o + V(-105, 34, 135)):Lerp(o + V(-135, 50, 172), k), o + V(0, 22, -8), lerp(68, 90, k), 180
+			end },
+			{ at = 48.5, to = END_T, ease = "Sine", hold = 0.6, frame = function(k)
+				return (o + V(-26, 34, 34)):Lerp(o + V(-24, 10, 32), k), o + V(0, 2, -8), 50, 40
+			end },
+		}
+
 		---------------------------------------------------------------- hər kadr
 		local finished = false
 		local function step()
 			if S.skipped then finished = true return end
-			-- real vaxt -> hekayə vaxtı: "qürur" kadrı boyunca hekayə INS_AT-da dayanır
-			local rt = os.clock() - start
-			local ins = rt >= INS_AT and rt < INS_AT + INS_LEN
-			local u = rt - INS_AT
-			local t = rt < INS_AT and rt or (ins and INS_AT or rt - INS_LEN)
-			local frozen = ins and u >= 3.4 -- poster kadrı: hər şey donur
-			if t >= END_T then finished = true return end
-			OpeningCutscene.T, OpeningCutscene.U = t, ins and u or nil -- test / debug üçün cari vaxt
+			-- hekayə vaxtı rateAt sürəti ilə axır; "qürur" kadrı boyunca INS_AT-da dayanır (kadr öz u vaxtı ilə gedir)
 			local now = os.clock()
+			local dt = math.min(now - (S.lastNow or now), 0.1)
+			S.lastNow = now
+			if S.insU then
+				S.insU += dt
+				if S.insU >= INS_LEN then
+					S.insU = nil
+					S.insOver = true
+				end
+			else
+				local prev = S.st
+				S.st += dt * rateAt(S.st)
+				if not S.insOver and prev < INS_AT and S.st >= INS_AT then
+					S.st = INS_AT
+					S.insU = 0
+				end
+			end
+			local ins = S.insU ~= nil
+			local u = S.insU or -1
+			local t = S.st
+			local frozen = ins and u >= 3.4 -- poster kadrı: hər şey donur
+			S.rate = ins and 1 or rateAt(t)
+			if t >= END_T then finished = true return end
+			OpeningCutscene.T, OpeningCutscene.U = t, S.insU -- test / debug üçün cari vaxt
+			-- slow-motion partikllərə də: TimeScale yalnız dəyişəndə yazılır
+			if not ins then
+				local r = math.floor(S.rate * 20 + 0.5) / 20
+				if r ~= S.pScale then
+					S.pScale = r
+					for _, d in folder:GetDescendants() do
+						if d:IsA("ParticleEmitter") then d.TimeScale = r end
+					end
+				end
+			end
 
 			-------------------------------- Kaizar: yer + poza
 			local kBase, kPose = kStart, P.Proud
@@ -877,13 +1029,13 @@ function OpeningCutscene.play(opts: { gui: ScreenGui?, loading: boolean?, startA
 				local arrive = CFrame.lookAt(KN, KN + (KN - o).Unit)
 				kBase = arrive:Lerp(kKneel, turn)
 				if t < 22.6 then
-					kPose = lerpPose(P.Proud, P.Kneel, prog(t, 16.5, 17.3))
+					kPose = lerpPose(P.Proud, P.Kneel, sp(t, 16.4, 17.6))
 				elseif t < 25.8 then
-					kPose = lerpPose(P.Kneel, P.Touch, prog(t, 23.0, 23.9))
+					kPose = lerpPose(P.Kneel, P.Touch, slowEnd(t, 22.9, 24.0))
 				elseif t < 26.3 then
 					kPose = lerpPose(P.Touch, P.Kneel, prog(t, 25.8, 26.3))
 				else
-					kPose = lerpPose(P.Kneel, P.Send, prog(t, 26.6, 27.6))
+					kPose = lerpPose(P.Kneel, P.Send, sp(t, 26.5, 27.9))
 				end
 			elseif t < 32.5 then
 				kBase = kKneel
@@ -893,18 +1045,23 @@ function OpeningCutscene.play(opts: { gui: ScreenGui?, loading: boolean?, startA
 				local lift = 1.2 * prog(t, 38, 42)
 				kBase = kStart * CFrame.new(0, lift, 0)
 				if t < 36 then
-					kPose = lerpPose(P.LookUp, P.Gather, prog(t, 32.6, 33.3))
+					kPose = lerpPose(P.LookUp, P.Gather, sp(t, 32.55, 33.6))
 				elseif t < 38.2 then
 					kPose = tremble(P.Gather, t, 0.6 + prog(t, 36, 38.2))
 				elseif t < 43.8 then
-					kPose = tremble(lerpPose(P.Gather, P.Scream, prog(t, 38.2, 38.5)), t, 1.6)
+					kPose = tremble(lerpPose(P.Gather, P.Scream, sp(t, 38.1, 38.9, 1.6)), t, 1.6)
 				else
-					kPose = tremble(lerpPose(P.Scream, P.Spread, prog(t, 43.8, 44.2)), t, 1.0)
+					kPose = tremble(lerpPose(P.Scream, P.Spread, sp(t, 43.7, 44.4)), t, t >= 43.3 and 0.4 or 1.0)
 				end
 			end
 			if ins then kPose = insertPose(u) end
 			-- nəfəs
-			if not frozen then kPose = add(kPose, { chest = V(math.sin(rt * 1.6) * 0.015, 0, 0) }) end
+			if not frozen then
+				-- nəfəs: sakit 1.6 / kədər dərin-yavaş 1.2 / enerji tez 3.5
+				local br, ba = 1.6, 0.015
+				if t >= 11 and t < 32.5 then br, ba = 1.2, 0.022 elseif t >= 32.5 then br, ba = 3.5, 0.03 end
+				kPose = add(kPose, { chest = V(math.sin(now * br) * ba, 0, 0) })
+			end
 			kP.Apply(kPose, kBase)
 			kaizar.PrimaryPart.CFrame = kBase * CFrame.new(0, 2.8 * KS, 0)
 			local kHead = (kBase * CFrame.new(0, 5.9 * KS, 0)).Position
@@ -914,7 +1071,7 @@ function OpeningCutscene.play(opts: { gui: ScreenGui?, loading: boolean?, startA
 			local rBase, rPose = rBase0, P.Plead
 			local rHeadOff = 5.9 * RS
 			if t < 24.0 then
-				rPose = add(P.Plead, { head = V(math.sin(t * 2.2) * 0.03, 0, 0) })
+				rPose = add(P.Plead, { head = V(math.sin(t * 2.2) * 0.03, 0, 0), chest = V(math.sin(now * 2.6) * 0.02, 0, 0) })
 			elseif t < 26 then
 				rPose = lerpPose(P.Plead, P.Sleep, prog(t, 24.0, 24.6))
 			else
@@ -939,10 +1096,10 @@ function OpeningCutscene.play(opts: { gui: ScreenGui?, loading: boolean?, startA
 			if t < 7.5 then
 				gPose = add(P.Laugh, { pel = V(0, math.abs(math.sin(t * 7)) * 0.18, 0), chest = V(math.sin(t * 14) * 0.05, 0, 0) })
 			elseif t < 39.5 then
-				gPose = add(lerpPose(P.Laugh, P.Grin, prog(t, 7.5, 8.2)), { chest = V(math.sin(t * 1.3) * 0.03, 0, 0) })
+				gPose = add(lerpPose(P.Laugh, P.Grin, sp(t, 7.45, 8.4)), { chest = V(math.sin(t * 1.3) * 0.03, 0, 0) })
 				if t >= 36 then gPose = lerpPose(gPose, P.Fear, prog(t, 37.5, 39) * 0.4) end
 			else
-				gPose = tremble(lerpPose(P.Grin, P.Fear, prog(t, 39.5, 39.9)), t, 1.2)
+				gPose = tremble(lerpPose(P.Grin, P.Fear, sp(t, 39.45, 40.1, 1.4)), t, 1.2)
 			end
 			local gB = gBase * CFrame.new(0, 0, prog(t, 36, 44) * 2)
 			if t < 44.9 then
@@ -973,17 +1130,50 @@ function OpeningCutscene.play(opts: { gui: ScreenGui?, loading: boolean?, startA
 				end
 			end
 			markLight.Brightness = glow * 3
-			if t >= 12.4 and t < 14.4 and not S.eyesClosed then
-				S.eyesClosed = true
-				setEyes(kaizar, false)
-			elseif (t < 12.4 or t >= 14.4) and S.eyesClosed then
-				S.eyesClosed = false
-				setEyes(kaizar, true)
+			-- göz qırpma (2-4 san), qərar anında gözlər yumulu
+			if now >= (S.kBlinkNext or 0) then
+				S.kBlinkUntil, S.kBlinkNext = now + 0.12, now + 2 + math.random() * 2
 			end
-			once("rionSleepEyes", t, 24.3, function() setEyes(rion, false) end)
-			for _, tp in kTear do
-				tp.Transparency = (t >= 30.8 and t < 32.5) and (0.15 + 0.6 * prog(t, 31.8, 32.4)) or 1
+			if now >= (S.rBlinkNext or 0) then
+				S.rBlinkUntil, S.rBlinkNext = now + 0.11, now + 1.8 + math.random() * 2
 			end
+			local kOpen = not (t >= 12.4 and t < 14.4) and (frozen or now >= (S.kBlinkUntil or 0))
+			if kOpen ~= S.kEyeOpen then
+				S.kEyeOpen = kOpen
+				setEyes(kaizar, kOpen)
+			end
+			local rOpen = t < 24.3 and now >= (S.rBlinkUntil or 0)
+			if rOpen ~= S.rEyeOpen and t < 32.5 then
+				S.rEyeOpen = rOpen
+				setEyes(rion, rOpen)
+			end
+			-- göz yaşı yanaqdan aşağı axır: Tear -> TearB -> TearC, sonra solur
+			local fade = 0.6 * prog(t, 31.9, 32.4)
+			for i, list in { kTear, kTearB, kTearC } do
+				local at = 30.8 + (i - 1) * 0.45
+				for _, tp in list do
+					tp.Transparency = (t >= at and t < 32.5) and (0.15 + (1 - prog(t, at, at + 0.25)) * 0.85 + fade) or 1
+				end
+			end
+			-- ağız / qaş: emosiya + danışarkən ağız açılıb-yumulur
+			local who = ins and speakerAt(INS_LINES, u) or speakerAt(LINES, t)
+			local flap = math.sin(now * 23) > 0.05
+			local kM, kB = "frown", "angry"
+			if (t >= 11 and t < 14.5) or (t >= 18.6 and t < 32.5) then kB = "sad" end
+			if t >= 29.4 and t < 32.5 then kM = "soft" end
+			if t >= 38.1 and t < 42 then kM = "scream" end
+			if ins then kM, kB = "smirk", "angry" end
+			if who == "VEGETA" and kM ~= "scream" and not frozen and flap then kM = "talk" end
+			kMouthSet(kM)
+			kBrowSet(kB)
+			if t < 32.5 then rMouthSet((who == "TRUNKS" and flap) and "talk" or "neutral") end
+			local gM = "grin"
+			if t < 7.5 then
+				gM = math.sin(now * 14) > -0.2 and "laugh" or "grin"
+			elseif t >= 39.5 then
+				gM = (who == "MAJIN BUU" and flap) and "laugh" or "fear"
+			end
+			gMouthSet(gM)
 			-- M ağaranda gözlər də parlayır
 			if t >= 43 then
 				for _, e in kEyes do
@@ -992,19 +1182,29 @@ function OpeningCutscene.play(opts: { gui: ScreenGui?, loading: boolean?, startA
 			end
 
 			-------------------------------- aura / enerji
-			if t >= 33.2 then
+			if t < 33.2 then
+				-- SSJ2 sükunəti: zəif qızılı aura + bədəndə tək-tük mavi ildırım (vida səhnəsində daha sakit)
+				local calm = (t >= 16.2 and t < 32.5) and 0.45 or 1
+				kAura.Rate = 10 * q * calm
+				kAura.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1.5), NumberSequenceKeypoint.new(1, 0.15) })
+				kLight.Range, kLight.Brightness = 10, 0.5 * calm
+				if math.random() < 0.07 * q * calm then
+					lightning(kChest + V(math.random() - 0.5, math.random() * 1.6 - 0.9, math.random() - 0.5) * 2.2, 0.7 + math.random() * 0.6, BLUE, 0.06, 0.07, 3)
+				end
+			else
 				local lvl = prog(t, 33.2, 36) + prog(t, 36, 38.5) + prog(t, 41, 44)
 				kAura.Rate = (25 + lvl * 45) * q
 				kAura.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 2.2 + lvl * 0.9), NumberSequenceKeypoint.new(1, 0.2) })
 				if t >= 42 then kAura.Color = ColorSequence.new(WHITE, KI_W:Lerp(GOLD, 1 - prog(t, 42, 44))) end
-				kLight.Range = 14 + lvl * 10
-				kLight.Brightness = 0.8 + lvl * 0.7
+				-- zəif saxla: güclü olanda Buu və ağ zireh ağarıb rəngini itirir
+				kLight.Range = 12 + lvl * 6
+				kLight.Brightness = 0.5 + lvl * 0.35 + 1.5 * math.max(0, 1 - (now - (S.beatAt or -9)) / 0.2)
 				kHl.OutlineTransparency = 1 - 0.7 * prog(t, 33.2, 34)
-				kHl.FillTransparency = 1 - 0.85 * prog(t, 43.6, 44.5)
+				kHl.FillTransparency = 1 - 0.85 * prog(t, 44.1, 44.55) -- üz "Ending this" boyu oxunaqlı qalır
 				-- 38.2 qışqırıqla qızılı saç (ağdan qızıla keçir), "qürur" kadrında parıldayır
 				local hc
 				if t < 38.2 then
-					hc = RGB(18, 16, 22):Lerp(RGB(60, 48, 20), prog(t, 36, 38.2) * 0.6)
+					hc = SSJ:Lerp(KI_W, 0.35 * prog(t, 36, 38.2))
 				elseif ins then
 					hc = SSJ:Lerp(KI_W, frozen and 0.2 or 0.12 + 0.1 * math.sin(u * 22))
 				else
@@ -1012,10 +1212,10 @@ function OpeningCutscene.play(opts: { gui: ScreenGui?, loading: boolean?, startA
 				end
 				for _, hp in kHair do hp.Color = hc end
 			end
-			if t >= 36 and t < 44.5 and not frozen and math.random() < (0.25 + prog(t, 36, 44) * 0.5) * q then
+			if t >= 36 and t < 42 and not frozen and math.random() < (0.25 + prog(t, 36, 44) * 0.5) * q then
 				lightning(kChest + V(math.random() - 0.5, math.random() - 0.3, math.random() - 0.5) * 2.4, 1.4 + math.random() * 1.2, BLUE)
 			end
-			if t >= 36 and t < 44.4 and not frozen and math.random() < 0.55 * q then
+			if t >= 36 and t < 42 and not frozen and math.random() < 0.55 * q then
 				converge(kChest, 6.5, GOLD, 0.4)
 			end
 			once("cracks", t, 36, function()
@@ -1048,6 +1248,45 @@ function OpeningCutscene.play(opts: { gui: ScreenGui?, loading: boolean?, startA
 			stopSound("MusicTension", t, 11, 1.2)
 			sound("MusicPiano", t, 11, true)
 			once("mark", t, 7.7, function() doFlash(MAJIN, 0.88, 0.4) end)
+			-- işıq presetləri (hər plan üçün yumşaq keçid)
+			once("lp_tension", t, 4, function() lightRig:ApplyPreset("Tension", 1.2) end)
+			once("lp_close", t, 11, function() lightRig:ApplyPreset("Closeup", 1.0) end)
+			once("lp_farewell", t, 14.5, function() lightRig:ApplyPreset("Farewell", 2.0) end)
+			once("lp_silence", t, 29, function() lightRig:ApplyPreset("Silence", 1.2) end)
+			once("lp_power", t, 33.2, function() lightRig:ApplyPreset("PowerUp", 1.5) end)
+			once("lp_end", t, 42, function() lightRig:ApplyPreset("Pride", 0.8) end)
+			-- diz yerə dəyir: toz + kiçik zərbə
+			once("kneelDust", t, 17.2, function()
+				dustBurst(KN + V(0, 0.6, 0), 8, 14)
+				impulse(17.2, 0.25, 0.4)
+			end)
+			-- vida -> enerji: qısa qaraya düşmə
+			once("dip", t, 32.36, function()
+				tw(ui.fade, { BackgroundTransparency = 0 }, 0.1)
+				task.delay(0.16, function() tw(ui.fade, { BackgroundTransparency = 1 }, 0.3) end)
+			end)
+			-- enerji 2-ci mərhələ
+			once("stage2", t, 36, function()
+				doFlash(GOLD, 0.75, 0.35)
+				dome(kChest, 14, GOLD, 0.7)
+				impulse(36, 0.5, 0.5)
+				fovKick(36, -4, 0.6)
+			end)
+			-- ürək döyüntüsü: getdikcə sıxlaşan enerji dalğaları
+			for i, bt in beats do
+				once("beat" .. i, t, bt, function()
+					audio:play("Heartbeat")
+					dome(kChest, 4 + i * 0.3, GOLD, 0.35)
+					groundRing(o + V(0, 0.3, 0), 7 + i * 0.6, GOLD, 0.5, 0.4)
+					impulse(bt, 0.12 + i * 0.018, 0.25)
+					S.beatAt = os.clock()
+				end)
+			end
+			-- partlayışdan əvvəl sükut: səs kəsilir, hər şey yavaşlayır
+			once("silence", t, 43.25, function()
+				audio:stopAll(0.25)
+				doFlash(WHITE, 0.92, 0.6)
+			end)
 			once("touch", t, 24.0, function()
 				sound("Ting", t, 24.0)
 				local g = part(folder, BLUE, V(0.3, 0.3, 0.3), CFrame.new(rHead + (kHead - rHead).Unit * 0.4), { Shape = Enum.PartType.Ball, Transparency = 0.1 })
@@ -1086,6 +1325,7 @@ function OpeningCutscene.play(opts: { gui: ScreenGui?, loading: boolean?, startA
 			end)
 			once("scream", t, 38.2, function()
 				sound("Thunder", t, 38.2)
+				fovKick(38.2, -12, 0.9)
 				transformSSJ(kChest)
 				doFlash(KI_W, 0.3, 0.6)
 				dome(kChest, 22, GOLD, 0.9)
@@ -1109,24 +1349,24 @@ function OpeningCutscene.play(opts: { gui: ScreenGui?, loading: boolean?, startA
 				stopSound("Wind", t, 44.6, 0.3)
 				ui.flash.BackgroundColor3 = WHITE
 				ui.flash.BackgroundTransparency = 0.05
-				tw(ui.flash, { BackgroundTransparency = 0.82 }, 0.6)
+				tw(ui.flash, { BackgroundTransparency = 0.82 }, 0.6 / S.rate)
 				hideModel(kaizar)
 				kAura.Enabled = false
 				crossBlast(kChest, 70, GOLD, 1.4)
 				local core = part(folder, KI_W, V(3, 3, 3), CFrame.new(kChest), { Shape = Enum.PartType.Ball })
 				new("PointLight", { Color = KI_W, Range = 60, Brightness = 10, Shadows = false }, core)
-				tw(core, { Size = V(190, 190, 190) }, 3.0, Enum.EasingStyle.Quart)
+				tw(core, { Size = V(190, 190, 190) }, 3.0 / S.rate, Enum.EasingStyle.Quart)
 				local shell = part(folder, GOLD, V(5, 5, 5), CFrame.new(kChest), { Shape = Enum.PartType.Ball, Material = Enum.Material.ForceField })
-				tw(shell, { Size = V(240, 240, 240) }, 3.0, Enum.EasingStyle.Quart)
+				tw(shell, { Size = V(240, 240, 240) }, 3.0 / S.rate, Enum.EasingStyle.Quart)
 				local pillar = part(folder, WHITE, V(2, 4, 4), CFrame.new(kChest) * AXIS_Y, { Shape = Enum.PartType.Cylinder, Transparency = 0.2 })
-				tw(pillar, { Size = V(900, 60, 60), Transparency = 0.6 }, 1.6, Enum.EasingStyle.Quart)
+				tw(pillar, { Size = V(900, 60, 60), Transparency = 0.6 }, 1.6 / S.rate, Enum.EasingStyle.Quart)
 				S.blast = { core, shell, pillar }
 				groundRing(o + V(0, 0.5, 0), 260, GOLD, 2.2, 1.4)
 				dustBurst(o + V(0, 1, 0), 70, 120)
 				debris(o, 30, 90, 1.8)
 				impulse(44.6, 3.2, 2.6)
-				tw(bloom, { Intensity = 3, Size = 56, Threshold = 0.5 }, 0.4)
-				tw(cc, { Brightness = 0.5, Contrast = 0.35, Saturation = -0.3, TintColor = RGB(255, 246, 228) }, 0.6)
+				fovKick(44.6, 6, 1.2)
+				lightRig:ApplyPreset("Blast", 0.4)
 			end)
 			once("boom2", t, 44.85, function() groundRing(o + V(0, 0.6, 0), 200, WHITE, 1.8) end)
 			-- Gorrum işıqda parçalanır
@@ -1147,8 +1387,7 @@ function OpeningCutscene.play(opts: { gui: ScreenGui?, loading: boolean?, startA
 				for i, sp in scorch do sp.Transparency = i == 1 and 0 or 0.2 end
 				ui.flash.BackgroundTransparency = 0
 				tw(ui.flash, { BackgroundTransparency = 1 }, 2.0, Enum.EasingStyle.Sine)
-				tw(bloom, { Intensity = 0.4, Size = 24, Threshold = 1.6 }, 1.5)
-				tw(cc, { Brightness = 0, Contrast = 0.06, Saturation = -0.6, TintColor = RGB(220, 226, 236) }, 1.5)
+				lightRig:ApplyPreset("Aftermath", 1.5)
 				local smoke = part(folder, BLACK, V(30, 1, 30), CFrame.new(o + V(0, 1, -6)), { Transparency = 1 })
 				new("ParticleEmitter", {
 					Texture = "rbxasset://textures/particles/smoke_main.dds", Rate = 9 * q, Lifetime = NumberRange.new(5, 8), Speed = NumberRange.new(1, 3),
@@ -1171,14 +1410,11 @@ function OpeningCutscene.play(opts: { gui: ScreenGui?, loading: boolean?, startA
 				once("insIn", u, 0, function()
 					S.insIn = true
 					S.insGui = buildInsertGui(gui)
-					S.insCC = { cc.TintColor, cc.Contrast, cc.Saturation, cc.Brightness, bloom.Intensity }
 					audio:play("Thunder")
 					audio:play("Crackle", true)
 					doFlash(KI_W, 0.05, 0.55)
-					setSmirk(true)
-					tw(ui.topBar, { Size = UDim2.fromScale(1, 0.13) }, 0.4)
-					tw(ui.botBar, { Size = UDim2.fromScale(1, 0.13) }, 0.4)
-					tw(cc, { TintColor = RGB(255, 226, 180), Contrast = 0.26, Saturation = 0.12 }, 0.5)
+					setFist(true)
+					lightRig:ApplyPreset("Pride", 0.5)
 					table.insert(insImpulses, { 0, 0.9, 0.6 })
 				end)
 				once("insClench", u, 1.0, function()
@@ -1204,7 +1440,8 @@ function OpeningCutscene.play(opts: { gui: ScreenGui?, loading: boolean?, startA
 					end)
 					kAura.TimeScale, streak.TimeScale = 0.06, 0.06
 					for _ = 1, math.max(5, math.floor(12 * q)) do
-						lightning(kChest + V((math.random() - 0.5) * 5, (math.random() - 0.4) * 6, (math.random() - 0.5) * 2), 2.4 + math.random() * 2, BLUE, 1.7, 0.22, 5)
+						local side = math.random() < 0.5 and -1 or 1
+					lightning((kBase * CFrame.new(side * (1.6 + math.random() * 1.8), 0.8 + math.random() * 5.5, 0.6)).Position, 1.6 + math.random() * 1.4, BLUE, 1.7, 0.13, 4)
 					end
 					local g = S.insGui
 					g.shuffle()
@@ -1230,7 +1467,9 @@ function OpeningCutscene.play(opts: { gui: ScreenGui?, loading: boolean?, startA
 						if u < 1.3 then
 							lightning(fistPos + V(math.random() - 0.5, math.random() - 0.5, math.random() - 0.5) * 1.2, 0.9 + math.random() * 0.8, WHITE, 0.08, 0.1)
 						else
-							lightning(kChest + V((math.random() - 0.5) * 4, (math.random() - 0.4) * 5, (math.random() - 0.5) * 1.5), 1.8 + math.random() * 2, BLUE, 0.08, 0.18, 5)
+							-- yanlarda (üzün qabağından keçməsin)
+						local side = math.random() < 0.5 and -1 or 1
+						lightning((kBase * CFrame.new(side * (1.5 + math.random() * 1.6), 1 + math.random() * 5, 0.4)).Position, 1.8 + math.random() * 2, BLUE, 0.08, 0.18, 5)
 						end
 					end
 				else
@@ -1247,105 +1486,31 @@ function OpeningCutscene.play(opts: { gui: ScreenGui?, loading: boolean?, startA
 				S.insDone = true
 				audio:stop("Crackle", 0.4)
 				if S.insGui then S.insGui.root:Destroy() end
-				setSmirk(false)
+				setFist(false)
 				streak.Rate = 0
 				kAura.TimeScale, streak.TimeScale = 1, 1
-				ui.topBar.Size, ui.botBar.Size = UDim2.fromScale(1, 0.1), UDim2.fromScale(1, 0.1)
-				local c0 = S.insCC
-				cc.TintColor, cc.Contrast, cc.Saturation, cc.Brightness, bloom.Intensity = c0[1], c0[2], c0[3], c0[4], c0[5]
+				lightRig:ApplyPreset("PowerUp", 0.3)
 				tw(ui.flash, { BackgroundTransparency = 1 }, 0.35)
 			end
 
-			-------------------------------- kamera
-			local camCF, fov, focus = nil, 50, 20
-			local hand = 0.012
-			if t < 4 then
-				local k = prog(t, 0, 4)
-				local pos = (o + V(-28, 22, 22)):Lerp(o + V(-11, 11, 29), k)
-				camCF, fov = CFrame.lookAt(pos, o + V(0, 4, -10)), 50
-				focus = 40
-			elseif t < 7.5 then
-				local k = prog(t, 4, 7.5)
-				local pos = (o + V(2.4, 1.2, -9.2)):Lerp(o + V(1.4, 1.9, -12.6), k)
-				camCF, fov = CFrame.lookAt(pos, gHead - V(0, 0.8, 0)), lerp(60, 54, k)
-				focus = (pos - gHead).Magnitude
-			elseif t < 11 then
-				local k = prog(t, 7.5, 11)
-				local pos = (kStart * CFrame.new(1.7, 6.5, 3.2)).Position:Lerp((kStart * CFrame.new(1.4, 6.35, 2.4)).Position, k)
-				camCF, fov = CFrame.lookAt(pos, gHead), 50
-				focus = (pos - gHead).Magnitude
-			elseif t < 14.5 then
-				local k = prog(t, 11, 14.5)
-				local pos = (kStart * CFrame.new(0.6, 6.0, -7.2)).Position:Lerp((kStart * CFrame.new(0.3, 5.95, -5.6)).Position, k)
-				camCF, fov = CFrame.lookAt(pos, kHead + V(0, 0.15, 0)), lerp(34, 30, k)
-				focus = (pos - kHead).Magnitude
-				hand = 0.006
-			elseif t < 18 then
-				local k = prog(t, 14.5, 18)
-				local pos = (o + V(17, 4.4, -5)):Lerp(o + V(15.5, 3.6, -1.6), k)
-				local look = kChest:Lerp(rHead, 0.45) - V(0, 0.6, 0)
-				camCF, fov = CFrame.lookAt(pos, look), 42
-				focus = (pos - look).Magnitude
-			elseif t < 22.5 then
-				local k = prog(t, 18, 22.5)
-				local pos = (kKneel * CFrame.new(-1.0, 4.9, 1.7)).Position:Lerp((kKneel * CFrame.new(-0.8, 4.7, 1.05)).Position, k)
-				camCF, fov = CFrame.lookAt(pos, rHead), lerp(34, 29, k)
-				focus = (pos - rHead).Magnitude
-			elseif t < 26 then
-				local d = (rHead - kHead)
-				local perp = V(d.X, 0, d.Z).Unit:Cross(Vector3.yAxis)
-				local mid = kHead:Lerp(rHead, 0.62)
-				local k = prog(t, 22.5, 26)
-				local pos = mid + perp * lerp(4.6, 3.8, k) + V(0, 0.4, 0)
-				camCF, fov = CFrame.lookAt(pos, mid - V(0, 0.3, 0)), 30
-				focus = (pos - mid).Magnitude
-			elseif t < 29 then
-				local pos = KN + V(-9, 1.3, 9)
-				local look = rHead:Lerp(kHead, 0.35 * (1 - prog(t, 26, 28)))
-				camCF, fov = CFrame.lookAt(pos, look), 55
-				focus = (pos - kHead).Magnitude
-			elseif t < 32.5 then
-				local k = prog(t, 29, 32.5)
-				local right = kKneel.RightVector
-				local pos = kHead + right * lerp(4.8, 4.0, k) + V(0, -0.35, 0) + kKneel.LookVector * 0.8
-				camCF, fov = CFrame.lookAt(pos, kHead + V(0, 0.25, 0)), 36
-				focus = (pos - kHead).Magnitude
-				hand = 0.008
-			elseif t < 36 then
-				local k = prog(t, 32.5, 36)
-				local pos = (kStart * CFrame.new(0.5, 1.2, -8.8)).Position:Lerp((kStart * CFrame.new(0.2, 1.8, -5.6)).Position, k)
-				camCF, fov = CFrame.lookAt(pos, kHead - V(0, 0.7, 0)), lerp(58, 47, k)
-				focus = (pos - kHead).Magnitude
-			elseif t < 39.5 then
-				local k = prog(t, 36, 39.5)
-				local ang = lerp(-0.55, 2.9, k)
-				local r = lerp(12, 9, k)
-				local pos = o + V(math.sin(ang) * r, lerp(3.2, 5.8, k), -math.cos(ang) * r)
-				camCF, fov = CFrame.lookAt(pos, kChest + V(0, 0.9, 0)), 50
-				focus = r
-			elseif t < 42 then
-				local snap = prog(t, 39.5, 39.85)
-				local pos = (gB * CFrame.new(0.6, 8.6, -6.8)).Position
-				camCF, fov = CFrame.lookAt(pos, gHead), lerp(70, 50, snap)
-				focus = (pos - gHead).Magnitude
-			elseif t < 44.5 then
-				local k = prog(t, 42, 44.5)
-				local pos = (kBase * CFrame.new(0, 6.15, -4.6)).Position
-				camCF, fov = CFrame.lookAt(pos, kHead + V(0, 0.22, 0)), lerp(24, 18, k)
-				focus = (pos - kHead).Magnitude
-				hand = 0.004
-			elseif t < 48.5 then
-				local k = prog(t, 44.5, 48.5)
-				local pos = (o + V(-105, 34, 135)):Lerp(o + V(-135, 50, 172), k)
-				camCF, fov = CFrame.lookAt(pos, o + V(0, 22, -8)), 62
-				focus = 180
-			else
-				local k = prog(t, 48.5, 52.5)
-				local pos = (o + V(-26, 34, 34)):Lerp(o + V(-24, 10, 32), k)
-				camCF, fov = CFrame.lookAt(pos, o + V(0, 2, -8)), 50
-				focus = 40
+			-------------------------------- kamera (SHOTS cədvəli)
+			local c = { kBase = kBase, kHead = kHead, kChest = kChest, rHead = rHead, gHead = gHead, gB = gB }
+			local shot = SHOTS[#SHOTS]
+			for _, sh in SHOTS do
+				if t < sh.to then shot = sh break end
 			end
-			local shake = impulseAt(t) + ((t >= 36 and t < 44.6) and 0.1 + 0.25 * prog(t, 36, 44.5) or 0)
+			local span = math.max(0.05, shot.to - shot.at - (shot.hold or 0))
+			local k = EASE[shot.ease or "Sine"](clamp01((t - shot.at) / span))
+			local pos, look, fov, focus = shot.frame(k, c, t)
+			local camCF = CFrame.lookAt(pos, look) * CFrame.Angles(0, 0, shot.roll or 0)
+			focus = focus or (pos - look).Magnitude
+			fov += fovKickAt(t)
+			local hand = shot.hand or 0.012
+			-- 3 lay shake: handheld (sakit) + impuls (zərbə) + rumble (enerji, tezliyi artır)
+			local rumble = (t >= 36 and t < 43.3) and 0.08 + 0.22 * prog(t, 36, 43.2) or 0
+			local shake = impulseAt(t) + rumble
+			local shakeFreq = 18 + 22 * prog(t, 36, 43.2)
+			local barTarget = shot.bar or 0.1
 			if ins then
 				-- 0-1.3 yumruq close-up -> 1.3-3.4 aşağıdan üzə (smirk) -> 3.4-5 poster (şəkildəki poza)
 				if u < 1.3 then
@@ -1368,14 +1533,18 @@ function OpeningCutscene.play(opts: { gui: ScreenGui?, loading: boolean?, startA
 				end
 				-- sıxılma anında zoom zərbəsi
 				fov -= 4 * math.max(0, 1 - math.abs(u - 1.05) / 0.25)
+				barTarget = 0.13
 				hand = frozen and 0.002 or 0.006
 				shake = impulseAt(u, insImpulses) + (frozen and 0 or 0.05)
 			end
 			cam.CameraType = Enum.CameraType.Scriptable
-			cam.CFrame = camCF * handheld(now, hand) * shakeCF(shake, now)
+			cam.CFrame = camCF * handheld(now, hand) * shakeCF(shake, now, ins and 18 or shakeFreq)
+			-- letterbox: plana görə yumşaq daralır / açılır
+			S.bar += (barTarget - S.bar) * math.min(1, dt * 3)
+			ui.topBar.Size, ui.botBar.Size = UDim2.fromScale(1, S.bar), UDim2.fromScale(1, S.bar)
 			cam.FieldOfView = fov
 			dof.FocusDistance = focus
-			dof.InFocusRadius = math.max(4, focus * 0.35)
+			dof.InFocusRadius = math.max(2.5, focus * 0.22) -- dar fokus
 			if ins then setLine(u, INS_LINES) else setLine(t) end
 		end
 

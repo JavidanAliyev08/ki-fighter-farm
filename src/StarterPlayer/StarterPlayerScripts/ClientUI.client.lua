@@ -290,7 +290,9 @@ local function fitSide()
 	side.AnchorPoint = Vector2.new(0, 0)
 	sideFitSize = UDim2.fromOffset(bestCols * 96 + (bestCols - 1) * 10, bestH)
 	side.Size = sideFitSize
-	local y = math.clamp(H * 0.5 - bestH * s / 2, top, math.max(top, top + band - bestH * s))
+	-- panel Menu düyməsinin hündürlüyündən başlayır (yuxarıda asılı qalmasın); yer çatmasa yuxarı sürüşür
+	local menuTop = (menuBtn.AbsolutePosition.Y - gui.AbsolutePosition.Y) / k
+	local y = math.clamp(menuTop, top, math.max(top, bottom - bestH * s))
 	side.Position = UDim2.new(0, x, 0, y)
 end
 gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(fitSide)
@@ -1752,18 +1754,6 @@ fxRank:FindFirstChildOfClass("UIStroke").Thickness = 4
 local fxForm = label(fxBanner, "", UDim2.new(1, 0, 0.2, 0), UDim2.fromScale(0, 0.6))
 local fxName = label(fxBanner, "", UDim2.new(1, 0, 0.16, 0), UDim2.fromScale(0, 0.82), Color3.fromRGB(230, 230, 240))
 
-local shakeUntil, shakeAmp, shakeDur = 0, 0, 1
-RunService:BindToRenderStep("RankShake", Enum.RenderPriority.Camera.Value + 1, function()
-	local now = os.clock()
-	if now < shakeUntil then
-		local a = shakeAmp * ((shakeUntil - now) / shakeDur)
-		local cam = workspace.CurrentCamera
-		if cam then
-			cam.CFrame = cam.CFrame * CFrame.new((math.random() - 0.5) * a, (math.random() - 0.5) * a, 0)
-				* CFrame.Angles(0, 0, (math.random() - 0.5) * a * 0.06)
-		end
-	end
-end)
 
 local fxToken = 0
 local function playRankFx(rankId: string, fighterName: string?)
@@ -1773,7 +1763,7 @@ local function playRankFx(rankId: string, fighterName: string?)
 	fxToken += 1
 	local my = fxToken
 	-- titrəmə
-	shakeDur, shakeAmp, shakeUntil = sc.time, sc.shake, os.clock() + sc.time
+	require(Shared:WaitForChild("CameraShake")).add(sc.shake * 1.6, sc.time)
 	-- çaxma (UR: ağ)
 	fxFlash.BackgroundColor3 = sc.epic and Color3.new(1, 1, 1) or r.color
 	fxFlash.BackgroundTransparency = sc.flash
@@ -2028,20 +2018,21 @@ local function dockButton(order, key, text, color, onClick)
 	b.MouseButton1Click:Connect(onClick)
 	return b
 end
+-- activeName must be a real side-button name: ClientUI closes its own windows (deferred) for any other name
 local function dockSignal(activeName)
 	side:SetAttribute("ActiveButton", activeName)
 	side:SetAttribute("ActiveSeq", (side:GetAttribute("ActiveSeq") or 0) + 1)
 	setMenu(false)
 end
-dockButton(1, "Shop", "🎁\nShop", Color3.fromRGB(255, 160, 40), function() dockSignal("DockShop"); toggle(shopWin) end)
-dockButton(2, "Fighters", "🥋\nFighters", Color3.fromRGB(80, 170, 255), function() dockSignal("DockFighters"); toggle(invWin) end)
+dockButton(1, "Shop", "🎁\nShop", Color3.fromRGB(255, 160, 40), function() dockSignal("CapsulesButton"); toggle(shopWin) end)
+dockButton(2, "Fighters", "🥋\nFighters", Color3.fromRGB(80, 170, 255), function() dockSignal("FightersButton"); toggle(invWin) end)
 dockButton(3, "Index", "📖\nIndex", Color3.fromRGB(70, 200, 170), function()
 	dockSignal("IndexButton")
 	for _, w in ipairs({ rankWin, shopWin, capWin, invWin, passWin, upgWin }) do w.Visible = false end
 	side:SetAttribute("DockOpen", "Index")
 	side:SetAttribute("DockSeq", (side:GetAttribute("DockSeq") or 0) + 1)
 end)
-dockButton(4, "Upgrades", "⬆\nUpgrade", Color3.fromRGB(60, 160, 230), function() dockSignal("DockUpgrades"); toggle(upgWin) end)
+dockButton(4, "Upgrades", "⬆\nUpgrade", Color3.fromRGB(60, 160, 230), function() dockSignal("UpgradesButton"); toggle(upgWin) end)
 dockButton(5, "Best", "⭐\nBest", Color3.fromRGB(255, 200, 60), function()
 	local res = request("PlaceBest")
 	if res and res.ok then toast("Best fighters equipped!", "success") end

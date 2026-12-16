@@ -1032,7 +1032,7 @@ local function refreshSlot(player: Player, slot: string)
 	local pos = pad.Position + Vector3.new(0, pad.Size.Y / 2, 0)
 	local auraPower = AuraConfig.Stat(data.Auras and data.Auras.Equipped, "power")
 	local model = Builder.Build(item.id, item.level, CFrame.lookAt(pos, pos + look), item.variant, item.rank, item.zk, item.weapon, auraPower, item.trait,
-		item.evoP and { kiId = item.kiId, kiMult = item.kiMult, evoP = item.evoP } or nil)
+		{ kiId = item.kiId, kiMult = item.kiMult, evoP = item.evoP, fuseUntil = item.fuseUntil, fuseRole = item.fuseRole })
 	if model then
 		local holder = Instance.new("Folder")
 		holder.Name = "Fighter"
