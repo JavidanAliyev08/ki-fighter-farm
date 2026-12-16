@@ -502,6 +502,49 @@ do
 	end
 end
 
+-- Fight styles and signature moves (Shared/Combat): local preview in front of the admin ------
+header("Fight moves (only you see)")
+do
+	local Shared = ReplicatedStorage:WaitForChild("Shared")
+	local Lab = require(Shared:WaitForChild("Combat"):WaitForChild("MoveLab"))
+	local Styles = require(Shared.Combat:WaitForChild("Styles"))
+	local Moves = require(Shared.Combat:WaitForChild("Moves"))
+	local Cfg = require(Shared:WaitForChild("GameConfig"))
+	local ids, names = {}, {}
+	for id in pairs(Styles.ByFighter) do table.insert(ids, id) end
+	table.sort(ids, function(a, b) return Cfg.FighterById[a].power > Cfg.FighterById[b].power end)
+	for name in pairs(Moves.List) do table.insert(names, name) end
+	table.sort(names)
+	local fi, mi = 1, 1
+	local NAV, GO = Color3.fromRGB(80, 90, 130), Color3.fromRGB(230, 110, 60)
+	local pick, sig, one
+	local function paint()
+		local f = Cfg.FighterById[ids[fi]]
+		pick.Text = f.name .. " (" .. Styles.Of(ids[fi]).id .. ")"
+		local n = Lab.HasSignature(ids[fi])
+		sig.Text = n and ("★ " .. n) or "No signature (below Legendary)"
+		one.Text = "Play Move: " .. names[mi]
+	end
+	local function shift(list, i, d) return (i - 1 + d) % #list + 1 end
+	local r = row(30)
+	button(r, "<", NAV, 1 / 6, function() fi = shift(ids, fi, -1) paint() end)
+	pick = button(r, "", Color3.fromRGB(60, 60, 90), 4 / 6, function() Lab.Play(ids[fi], "combo") end)
+	button(r, ">", NAV, 1 / 6, function() fi = shift(ids, fi, 1) paint() end)
+	local r2 = row(30)
+	button(r2, "▶ Play Combo", GO, 1 / 2, function() Lab.Play(ids[fi], "combo") end)
+	sig = button(r2, "", Color3.fromRGB(190, 70, 200), 1 / 2, function()
+		if Lab.HasSignature(ids[fi]) then Lab.Play(ids[fi], "signature") end
+	end)
+	local r3 = row(30)
+	button(r3, "<", NAV, 1 / 6, function() mi = shift(names, mi, -1) paint() end)
+	one = button(r3, "", GO, 4 / 6, function() Lab.Play(ids[fi], names[mi]) end)
+	button(r3, ">", NAV, 1 / 6, function() mi = shift(names, mi, 1) paint() end)
+	local r4 = row(30)
+	button(r4, "All 8 styles side by side", Color3.fromRGB(70, 150, 200), 2 / 3, function() Lab.Lineup() end)
+	button(r4, "Clear", Color3.fromRGB(110, 100, 120), 1 / 3, function() Lab.Clear() end)
+	paint()
+end
+
 -- King Kai Evolution ------------------------------------------------------
 header("Evolution (King Kai)")
 do

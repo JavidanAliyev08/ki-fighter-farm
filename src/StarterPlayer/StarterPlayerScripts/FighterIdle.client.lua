@@ -9,6 +9,9 @@ local RunService = game:GetService("RunService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Rig = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("FighterRig"))
 local VisualSettings = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("VisualSettings"))
+local Combat = ReplicatedStorage.Shared:WaitForChild("Combat")
+local Styles = require(Combat:WaitForChild("Styles")) -- duruş və idle hərəkətləri fighterin döyüş stilinə görə
+local ActorLoop = require(Combat:WaitForChild("ActorLoop")) -- döyüş motoru modeli idarə edəndə idle dayanır
 
 local RANGE = 150 -- bu məsafədən uzaqda animasiya dayanır
 local NEAR = 70 -- bundan yaxında ~30 FPS, uzaqda ~15 FPS
@@ -69,30 +72,7 @@ end
 -- Pozalar
 ---------------------------------------------------------------------------
 local function idlePose(info, t: number)
-	local p = Rig.GuardPose()
-	local ph = info.ph
-	local br = math.sin(t * 2.1 + ph) -- nəfəs
-	local sway = math.sin(t * 1.15 + ph) -- ağırlığı ayaqdan-ayağa keçirmə
-	local sway2 = math.sin(t * 2.3 + ph * 1.7)
-	local roll = math.sin(t * 1.6 + ph * 0.6) -- çiyin yırğalanması
-	local bob = info.bounce and math.abs(math.sin(t * 4.2 + ph)) * 0.16 or math.abs(sway) * 0.05
-	-- çanaq: yana yırğalanır, enib-qalxır, bir az fırlanır
-	p.pel += V(sway * 0.16, br * 0.04 + bob - math.abs(sway) * 0.06, sway2 * 0.04)
-	p.pelR += V(0, sway * 0.12, -sway * 0.06)
-	-- gövdə: çanağın əksinə əyilir (təbii balans), nəfəs, çiyin fırlanması
-	p.chest += V(br * 0.04 + sway2 * 0.03, -sway * 0.1 + roll * 0.08, sway * 0.09)
-	-- baş: rəqibə baxır, yüngül tərpənir
-	p.head += V(-br * 0.02 + math.sin(t * 0.9 + ph) * 0.05, math.sin(t * 0.45 + ph) * 0.18 + sway * 0.08, -sway * 0.06)
-	-- qollar: yumruqlar yuxarı-aşağı oynayır, bir-birindən fərqli tempdə
-	p.uaR += V(br * 0.05 + roll * 0.08, 0, math.sin(t * 1.4 + ph) * 0.06)
-	p.uaL += V(br * 0.05 - roll * 0.08, 0, -math.sin(t * 1.25 + ph) * 0.06)
-	p.laR += V(math.sin(t * 1.9 + ph) * 0.12, 0, 0)
-	p.laL += V(math.sin(t * 1.7 + ph + 1) * 0.12, 0, 0)
-	-- ayaqlar: hərdən kiçik addım/çəki dəyişmə
-	local step = math.sin(t * 0.55 + ph)
-	p.fL += V(0, math.max(0, math.sin(t * 2.3 + ph)) * 0.08 * math.max(0, step), step * 0.08)
-	p.fR += V(0, math.max(0, -math.sin(t * 2.3 + ph)) * 0.08 * math.max(0, -step), -step * 0.06)
-	return p
+	return Styles.Pose(info.style, t, info.ph, info.bounce)
 end
 
 local function punchR(p, k: number)
@@ -199,6 +179,19 @@ FX.Shock = function(info)
 		if ring then ring:Destroy() end
 	end
 	return step, cleanup
+end
+
+-- Juggle: small ki ball hopping over the right palm
+FX.Juggle = function(info)
+	local s = info.cap.scale
+	local ball = fxPart(Enum.PartType.Ball, info.ki, V(0.5, 0.5, 0.5) * s, info.cap.base, 1)
+	local function step(u: number, solved)
+		local k = math.clamp((u - 0.3) / 0.3, 0, 1) * (1 - math.clamp((u - 2.9) / 0.3, 0, 1))
+		ball.CFrame = CFrame.new(handWorld(info, solved, "R") + V(0, (0.7 + math.abs(math.sin(u * 4.2)) * 1.3) * s, 0))
+		ball.Transparency = 1 - 0.95 * k
+		return u < 3.2
+	end
+	return step, function() ball:Destroy() end
 end
 
 -- Meditate: soft ki glow under the floating fighter
@@ -342,11 +335,110 @@ local ACTIONS = {
 		p.head = p.head:Lerp(V(-0.08, 0, 0.18), k)
 		p.chest += V(-0.06 * k, -0.15 * k, 0)
 	end },
+	-- styles (Shared/Combat/Styles): small actions that only some fighters use ----------------------------
+	{ name = "Hop", weight = 0, dur = 1.6, speed = 26, pose = function(p, u)
+		local k = ease(u / 0.15) * (1 - ease((u - 1.35) / 0.25))
+		local h = math.abs(math.sin(u * 8))
+		local side = math.sin(u * 4)
+		p.pel += V(side * 0.35 * k, h * 0.3 * k, 0)
+		p.fR += V(side * 0.35 * k, h * 0.28 * k, 0)
+		p.fL += V(side * 0.35 * k, h * 0.28 * k, 0)
+		p.pelR += V(0, side * 0.2 * k, 0)
+	end },
+	{ name = "CrossArms", weight = 0, dur = 4.2, speed = 9, pose = function(p, u)
+		local k = ease(u / 0.5) * (1 - ease((u - 3.6) / 0.5))
+		p.uaR = p.uaR:Lerp(V(0.75, 0, -0.1), k)
+		p.laR = p.laR:Lerp(V(1.5, 0, -1.35), k)
+		p.uaL = p.uaL:Lerp(V(0.85, 0, 0.1), k)
+		p.laL = p.laL:Lerp(V(1.5, 0, 1.35), k)
+		p.chest = p.chest:Lerp(V(0.08, 0, 0), k)
+		p.head += V(0.05 * k, math.sin(u * 1.3) * 0.22 * k, 0)
+	end },
+	{ name = "Knuckles", weight = 0, dur = 2.2, speed = 16, pose = function(p, u)
+		local k = ease(u / 0.35) * (1 - ease((u - 1.8) / 0.35))
+		local push = math.max(pulse(u, 0.45, 0.85), pulse(u, 1.05, 1.45))
+		p.uaR = p.uaR:Lerp(V(1.0, 0, 0.1 - 0.25 * push), k)
+		p.laR = p.laR:Lerp(V(1.2, 0, -0.9), k)
+		p.uaL = p.uaL:Lerp(V(1.0, 0, -0.1 + 0.25 * push), k)
+		p.laL = p.laL:Lerp(V(1.2, 0, 0.9), k)
+		p.head += V(-0.2 * k, 0, 0.15 * push)
+		p.chest += V(-0.1 * push, 0, 0)
+	end },
+	{ name = "Roar", weight = 0, dur = 1.9, speed = 18, fx = "Shock", pose = function(p, u)
+		local c = ease(u / 0.28) * (1 - ease((u - 0.28) / 0.12))
+		local r = ease((u - 0.28) / 0.15) * (1 - ease((u - 1.45) / 0.4))
+		p.pel += V(rng:NextNumber(-0.03, 0.03) * r, -0.35 * c, 0)
+		p.chest += V(-0.35 * c + 0.55 * r, 0, 0)
+		p.head += V(0.45 * r, 0, 0)
+		p.uaR = p.uaR:Lerp(V(0.35, 0, 1.05), r)
+		p.uaL = p.uaL:Lerp(V(0.35, 0, -1.05), r)
+		p.laR = p.laR:Lerp(V(1.0, 0, 0.2), r)
+		p.laL = p.laL:Lerp(V(1.0, 0, -0.2), r)
+	end },
+	{ name = "Juggle", weight = 0, dur = 3.3, speed = 12, fx = "Juggle", pose = function(p, u)
+		local k = ease(u / 0.35) * (1 - ease((u - 2.9) / 0.35))
+		local b = math.abs(math.sin(u * 4.2))
+		p.uaR = p.uaR:Lerp(V(0.55 + 0.12 * (1 - b), 0, 0.25), k)
+		p.laR = p.laR:Lerp(V(1.05 + 0.2 * (1 - b), 0, 0), k)
+		p.head += V((-0.1 + 0.25 * b) * k, -0.25 * k, 0)
+	end },
+	{ name = "BladeCheck", weight = 0, dur = 3.0, speed = 11, pose = function(p, u)
+		local k = ease(u / 0.45) * (1 - ease((u - 2.5) / 0.45))
+		p.uaR = p.uaR:Lerp(V(1.2, 0, -0.15), k)
+		p.laR = p.laR:Lerp(V(1.35, 0, -0.35), k)
+		p.uaL = p.uaL:Lerp(V(1.1, 0, 0.3), k)
+		p.laL = p.laL:Lerp(V(1.0 + 0.5 * math.sin(math.clamp((u - 0.7) / 1.3, 0, 1) * math.pi), 0, 0.6), k)
+		p.head += V((0.12 - 0.25 * math.sin(math.clamp((u - 0.7) / 1.3, 0, 1) * math.pi)) * k, 0.1 * k, 0)
+	end },
+	{ name = "SwordForm", weight = 0, dur = 2.0, speed = 24, pose = function(p, u)
+		local up = ease(u / 0.35) * (1 - ease((u - 0.45) / 0.12))
+		local down = ease((u - 0.45) / 0.12) * (1 - ease((u - 0.95) / 0.2))
+		local side = ease((u - 1.0) / 0.15) * (1 - ease((u - 1.6) / 0.35))
+		p.uaR = p.uaR:Lerp(V(2.7, 0, 0.2), up):Lerp(V(0.9, 0, -0.3), down):Lerp(V(1.5, 0, 0.9), side)
+		p.laR = p.laR:Lerp(V(0.5, 0, 0), up):Lerp(V(0.05, 0, 0), math.max(down, side))
+		p.chest += V(0.15 * up - 0.3 * down, -0.3 * up + 0.35 * down - 0.6 * side, 0)
+		p.pel += V(0, -0.25 * down, -0.15 * down)
+	end },
+	{ name = "Laugh", weight = 0, dur = 2.0, speed = 20, pose = function(p, u)
+		local k = ease(u / 0.25) * (1 - ease((u - 1.6) / 0.35))
+		local h = math.sin(u * 18) * 0.06
+		p.uaL = p.uaL:Lerp(V(0.75, 0, 0.35), k)
+		p.laL = p.laL:Lerp(V(1.3, 0, 0.7), k)
+		p.uaR = p.uaR:Lerp(V(0.2, 0, 0.7), k)
+		p.laR = p.laR:Lerp(V(1.6, 0, -0.6), k)
+		p.chest += V((0.12 + h) * k, 0, 0)
+		p.head += V((0.3 + h * 2) * k, 0, 0.1 * k)
+		p.pel += V(0, h * 0.5 * k, 0)
+	end },
+	{ name = "Prowl", weight = 0, dur = 2.8, speed = 12, pose = function(p, u)
+		local k = ease(u / 0.4) * (1 - ease((u - 2.3) / 0.45))
+		local w = math.sin(u * 3.4)
+		p.pel += V(w * 0.45 * k, -0.15 * k, 0)
+		p.chest += V(0, -w * 0.3 * k, w * 0.15 * k)
+		p.head += V(0.1 * k, w * 0.45 * k, 0)
+		p.uaR += V(0.35 * w * k, 0, 0.1 * k)
+		p.uaL += V(-0.35 * w * k, 0, -0.1 * k)
+		p.fR += V(0, math.max(0, w) * 0.35 * k, -0.2 * w * k)
+		p.fL += V(0, math.max(0, -w) * 0.35 * k, 0.2 * w * k)
+	end },
+	{ name = "Claws", weight = 0, dur = 1.2, speed = 28, hits = { { 0.28, "R" }, { 0.62, "L" } }, pose = function(p, u)
+		local a, b = jab(u, 0.12, 0.5), jab(u, 0.46, 0.86)
+		p.uaR = p.uaR:Lerp(V(1.5, 0, 0.1), a)
+		p.laR = p.laR:Lerp(V(0.3, 0, 0), a)
+		p.uaL = p.uaL:Lerp(V(1.5, 0, -0.1), b)
+		p.laL = p.laL:Lerp(V(0.3, 0, 0), b)
+		p.chest += V(0, 0.5 * a - 0.5 * b, 0)
+	end },
+	{ name = "HandsBack", weight = 0, dur = 4.4, speed = 7, pose = function(p, u)
+		local k = ease(u / 0.6) * (1 - ease((u - 3.7) / 0.6))
+		p.uaR = p.uaR:Lerp(V(-0.5, 0, 0.2), k)
+		p.laR = p.laR:Lerp(V(0.5, 0, -1.2), k)
+		p.uaL = p.uaL:Lerp(V(-0.5, 0, -0.2), k)
+		p.laL = p.laL:Lerp(V(0.5, 0, 1.2), k)
+		p.chest += V(0.08 * k, 0, 0)
+		p.head += V(0.06 * k, math.sin(u * 1.1) * 0.3 * k, 0)
+	end },
 }
-local TOTAL_WEIGHT = 0
-for _, a in ipairs(ACTIONS) do
-	TOTAL_WEIGHT += a.weight
-end
 
 local ACTION_BY_NAME = {}
 for _, a in ipairs(ACTIONS) do
@@ -354,17 +446,21 @@ for _, a in ipairs(ACTIONS) do
 end
 
 -- only = "Combo,Kick,KiWave" (model attr TrainAct, Training Yard): yalnız bu hərəkətlər seçilir
-local function pickAction(only: string?)
+local function pickAction(only: string?, style)
 	if only and only ~= "" then
 		local list = string.split(only, ",")
 		local a = ACTION_BY_NAME[list[rng:NextInteger(1, #list)]]
 		if a then return a end
 	end
-	local r = rng:NextNumber() * TOTAL_WEIGHT
-	for _, a in ipairs(ACTIONS) do
-		r -= a.weight
-		if r <= 0 then
-			return a
+	local total = 0
+	for name, w in pairs(style.idle) do
+		if ACTION_BY_NAME[name] then total += w end
+	end
+	local r = rng:NextNumber() * total
+	for name, w in pairs(style.idle) do
+		if ACTION_BY_NAME[name] then
+			r -= w
+			if r <= 0 then return ACTION_BY_NAME[name] end
 		end
 	end
 	return ACTIONS[1]
@@ -380,10 +476,18 @@ local function stopFx(info)
 	info.fxStep, info.fxEnd = nil, nil
 end
 
+-- Level up / rank / silah zamanı server modeli yenidən qurur: eyni pad-da eyni fighter pozasını davam etdirir
+local carried = setmetatable({}, { __mode = "k" }) -- [pad] = { t, id, cur, vel, ph, bounce, action, actStart, prevU, nextAt }
+
 local function remove(m)
 	local info = tracked[m]
 	if not info then return end
 	tracked[m] = nil
+	ActorLoop.Rigs[m] = nil
+	if info.pad and info.cap then
+		carried[info.pad] = { t = os.clock(), id = m:GetAttribute("FighterId"), cur = info.cur, vel = info.vel, ph = info.ph, bounce = info.bounce,
+			action = not (info.action and info.action.fx) and info.action or nil, actStart = info.actStart, prevU = info.prevU, nextAt = info.nextAt }
+	end
 	stopFx(info)
 	for _, c in ipairs(info.conns or {}) do
 		c:Disconnect()
@@ -408,8 +512,23 @@ local function add(m: Instance)
 			for _, f in ipairs(FIELDS) do info.vel[f] = Vector3.zero end
 			info.solved = {}
 			info.cfs = {}
-			info.bounce = rng:NextNumber() < 0.5
+			info.style = Styles.Of(m:GetAttribute("FighterId"))
+			info.bounce = rng:NextNumber() < info.style.bounce
 			info.nextAt = now + rng:NextNumber(1, 7)
+			info.pad = m.Parent and m.Parent.Name == "Fighter" and m.Parent.Parent or nil
+			local c = info.pad and carried[info.pad]
+			if c then
+				carried[info.pad] = nil
+				if c.id == m:GetAttribute("FighterId") and now - c.t < 1.5 then
+					info.cur, info.vel, info.ph, info.bounce = c.cur, c.vel, c.ph, c.bounce
+					info.action, info.actStart, info.prevU, info.nextAt = c.action, c.actStart, c.prevU, c.nextAt
+				end
+			end
+			ActorLoop.Rigs[m] = { cap = cap, cur = info.cur, vel = info.vel }
+			-- dərhal pozaya qoy: yeni model bir kadr belə "dümdüz" görünməsin
+			Rig.Solve(info.cur, info.solved)
+			Rig.Frames(cap, info.solved, info.cfs)
+			pcall(workspace.BulkMoveTo, workspace, cap.parts, info.cfs, Enum.BulkMoveMode.FireCFrameChanged)
 			info.ki = m:GetAttribute("KiColor") or Color3.fromRGB(120, 200, 255)
 			info.conns = {
 				m.DescendantAdded:Connect(function(d)
@@ -497,7 +616,7 @@ local function stepRig(info, t: number, dt: number)
 			speed = act.speed
 		end
 	elseif t >= info.nextAt then
-		act = pickAction(info.m:GetAttribute("TrainAct"))
+		act = pickAction(info.m:GetAttribute("TrainAct"), info.style)
 		info.action = act
 		info.actStart = t
 		info.prevU = 0
@@ -578,6 +697,12 @@ RunService.RenderStepped:Connect(function()
 	for m, info in pairs(tracked) do
 		if not m.Parent then
 			remove(m)
+		elseif ActorLoop.Owns(m) then
+			info.last = t
+			if info.action then
+				info.action = nil
+				stopFx(info)
+			end
 		else
 			local dist = (info.base.Position - camPos).Magnitude
 			local interval = dist < NEAR and 1 / 30 or 1 / 15
