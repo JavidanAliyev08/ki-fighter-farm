@@ -3238,6 +3238,24 @@ end
 
 -- Player lifecycle ----------------------------------------------------------
 local STARTER_CAPSULE = "Meadow" -- hər girişdə verilən pulsuz kapsul (GameConfig.Capsules id)
+local STARTER_RARITIES = { Common = true, Uncommon = true } -- ilk fighter yalnız bu rarity-lərdən
+
+-- Starter kapsulunun pool/weights-indən yalnız STARTER_RARITIES saxlanılır (pool-da fighteri olmayan rarity atılır).
+local function starterCube(capId)
+	local cap = Config.CapsuleById[capId]
+	if not cap then return nil end
+	local has = {}
+	for _, id in ipairs(cap.pool) do
+		local f = Config.FighterById[id]
+		if f and STARTER_RARITIES[f.rarity] then has[f.rarity] = true end
+	end
+	local weights, any = {}, false
+	for rarity in pairs(has) do
+		weights[rarity] = (cap.weights and cap.weights[rarity]) or 1
+		any = true
+	end
+	return any and { weights = weights, pool = cap.pool } or nil
+end
 local function onPlayerAdded(player: Player)
 	local ls = Instance.new("Folder")
 	ls.Name = "leaderstats"
@@ -3299,14 +3317,15 @@ local function onPlayerAdded(player: Player)
 	end)
 	if player.Character then task.spawn(teleportToPlot, player) end
 
-	-- Yeni oyunçu: Meadow kapsulundan random fighter dərhal ilk boş slota qoyulur (bir dəfə).
+	-- Yeni oyunçu: Meadow kapsulundan random Common/Uncommon fighter dərhal ilk boş slota qoyulur (bir dəfə).
 	-- StarterTutorial.client.lua player attribute "StarterFighter" (= slot) ilə onu göstərir.
 	local starter = Config.CapsuleById[STARTER_CAPSULE] and STARTER_CAPSULE or (Config.Capsules[1] and Config.Capsules[1].id)
 	local gotFighter
 	if not data.StarterGiven and plot then -- plot yoxdursa (server dolu) növbəti girişdə verilir
 		data.StarterGiven = true
 		local isNewPlayer = countKeys(data.Inventory) == 0 and countKeys(data.Capsules) == 0 and countKeys(data.Eggs) == 0
-		local f = (plot and starter and isNewPlayer) and rollFighter(Config.CapsuleById[starter]) or nil
+		local cube = (plot and starter and isNewPlayer) and (starterCube(starter) or Config.CapsuleById[starter]) or nil
+		local f = cube and rollFighter(cube) or nil
 		if f then
 			local uid = tostring(data.NextUid)
 			data.NextUid += 1
