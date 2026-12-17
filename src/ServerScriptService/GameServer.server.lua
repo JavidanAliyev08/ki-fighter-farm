@@ -2181,11 +2181,12 @@ function Actions.TowerFight(player, data, uids, floor)
 	if win and EvolutionConfig.TowerDrops[floor] then
 		local guaranteed = newBest
 		if guaranteed or now - (evoLast[player] or 0) >= EvolutionConfig.DropGap then
-			evoItem = EvolutionConfig.RollTower(weaponRng, floor, enemy.kind, guaranteed)
-			if not evoItem and wrathMult(player) > 1 then evoItem = EvolutionConfig.RollTower(weaponRng, floor, enemy.kind, false) end
+			local evoN
+			evoItem, evoN = EvolutionConfig.RollTower(weaponRng, floor, enemy.kind, guaranteed)
+			if not evoItem and wrathMult(player) > 1 then evoItem, evoN = EvolutionConfig.RollTower(weaponRng, floor, enemy.kind, false) end
 			if evoItem then
 				evoLast[player] = now
-				grantEvoItem(player, data, evoItem, 1, enemy.name)
+				grantEvoItem(player, data, evoItem, math.max(1, evoN or 1), enemy.name)
 			end
 		end
 	end

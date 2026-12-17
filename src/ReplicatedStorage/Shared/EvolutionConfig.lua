@@ -47,13 +47,15 @@ E.TowerDrops = {
 	[190] = { "HakaiMark" },
 	[200] = { "UIOmen" },
 }
-E.TowerChance = { mini = 0.15, boss = 0.25 }
-E.DropGap = 90 -- saniyə (yalnız təkrar Tower qələbələri üçün)
+E.TowerChance = { mini = 0.35, boss = 0.6 }
+E.TowerAmount = { mini = 1, boss = 2 } -- bir drop-da neçə ədəd
+E.FirstClearBonus = 1 -- dövrdə ilk keçid (zəmanətli drop) +1 ədəd
+E.DropGap = 45 -- saniyə (yalnız təkrar Tower qələbələri üçün)
 
--- Event boss-lar: zərər payı minShare-dən çoxdursa chance ilə 1 ədəd (bigShare-dən çox vuranlara 2)
+-- Event boss-lar: zərər payı minShare-dən çoxdursa chance ilə amount ədəd (bigShare-dən çox vuranlara bigAmount)
 E.EventDrops = {
-	legendary = { item = "FusionScroll", chance = 0.6, minShare = 0.03, bigShare = 0.25 }, -- Broly (DBS: Broly -> Gogeta)
-	blackgoku = { item = "Potara", chance = 0.6, minShare = 0.03, bigShare = 0.25 }, -- Goku Black / Zamasu -> Vegito
+	legendary = { item = "FusionScroll", chance = 0.9, minShare = 0.03, bigShare = 0.25, amount = 2, bigAmount = 3 }, -- Broly (DBS: Broly -> Gogeta)
+	blackgoku = { item = "Potara", chance = 0.9, minShare = 0.03, bigShare = 0.25, amount = 2, bigAmount = 3 }, -- Goku Black / Zamasu -> Vegito
 }
 
 -- Hədəf rarity-yə görə standart xərc və tələblər (fighter səviyyəsi + Zenkai)
@@ -140,11 +142,12 @@ function E.CostOf(evo, toRarity: string?)
 end
 
 -- Tower qələbəsindən sonra roll: (itemId, say) və ya nil
-function E.RollTower(rng: Random, floor: number, kind: string, guaranteed: boolean?): string?
+function E.RollTower(rng: Random, floor: number, kind: string, guaranteed: boolean?): (string?, number)
 	local list = E.TowerDrops[floor]
-	if not list then return nil end
-	if not guaranteed and rng:NextNumber() >= (E.TowerChance[kind] or 0) then return nil end
-	return list[rng:NextInteger(1, #list)]
+	if not list then return nil, 0 end
+	if not guaranteed and rng:NextNumber() >= (E.TowerChance[kind] or 0) then return nil, 0 end
+	local n = (E.TowerAmount[kind] or 1) + (guaranteed and E.FirstClearBonus or 0)
+	return list[rng:NextInteger(1, #list)], n
 end
 
 function E.RollEvent(rng: Random, source: string, share: number?): (string?, number)
@@ -152,7 +155,7 @@ function E.RollEvent(rng: Random, source: string, share: number?): (string?, num
 	if not d then return nil, 0 end
 	share = share or 1
 	if share < d.minShare or rng:NextNumber() >= d.chance then return nil, 0 end
-	return d.item, (share >= d.bigShare and 2 or 1)
+	return d.item, (share >= d.bigShare and (d.bigAmount or 2) or (d.amount or 1))
 end
 
 return E
