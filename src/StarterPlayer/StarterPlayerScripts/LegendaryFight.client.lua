@@ -931,6 +931,8 @@ local function onSkill(data)
 end
 
 FX.OnClientEvent:Connect(function(kind: string, data)
+	-- Rage cutscene-inə hələ baxan oyunçuya (başqası skip edib) skill effektləri göstərilmir
+	if kind == "Skill" and RageCut and RageCut.Playing then return end
 	if kind == "Skill" and type(data) == "table" then
 		local ok, err = pcall(onSkill, data)
 		if not ok then warn("[LegendaryFight] " .. tostring(err)) end

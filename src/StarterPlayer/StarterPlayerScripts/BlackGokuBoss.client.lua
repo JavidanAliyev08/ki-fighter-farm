@@ -1206,6 +1206,7 @@ local function onSkill(data)
 end
 
 FX.OnClientEvent:Connect(function(kind: string, data)
+	if player:GetAttribute("CutsceneWalk") == 0 then return end -- Rose cutscene-inə baxır
 	if kind == "Skill" and type(data) == "table" then
 		local ok, err = pcall(onSkill, data)
 		if not ok then warn("[BlackGokuBoss] " .. tostring(err)) end
@@ -1243,9 +1244,13 @@ end)
 -- server anchor "RiftCF" (krater mərkəzinin 60 stud üstü); toqquşmasız, yalnız görüntü. Cutscene zamanı cutscene özü çəkir.
 local rift: Model? = nil
 local riftCF: CFrame? = nil
+-- bu oyunçu hələ Rose cutscene-inə baxır (başqası skip edib, boss artıq döyüşür): döyüş görüntüsü cutscene-ə qarışmasın
+local function watchingCutscene(): boolean
+	return player:GetAttribute("CutsceneWalk") == 0
+end
 local function updateRift(anchor: BasePart?)
 	local cf = anchor and anchor:GetAttribute("RiftCF")
-	local want = anchor ~= nil and anchor:GetAttribute("Stage") == 2 and anchor:GetAttribute("Phase") ~= "Transform" and typeof(cf) == "CFrame"
+	local want = anchor ~= nil and anchor:GetAttribute("Stage") == 2 and anchor:GetAttribute("Phase") ~= "Transform" and not watchingCutscene() and typeof(cf) == "CFrame"
 	if want and (not rift or riftCF ~= cf) then
 		if rift then rift:Destroy() end
 		riftCF = cf
@@ -1265,7 +1270,7 @@ RunService.RenderStepped:Connect(function(dt)
 	pcall(updateRift, anchor)
 	if not anchor or not r or (r.Position - anchor.Position).Magnitude > 900 then
 		destroyBoss()
-	elseif anchor:GetAttribute("Phase") == "Transform" then
+	elseif anchor:GetAttribute("Phase") == "Transform" or watchingCutscene() then
 		-- Rose transformasiya cutscene-i gedir (BlackGokuRoseCutscene.client.lua öz modelini çəkir)
 		destroyBoss()
 	else
