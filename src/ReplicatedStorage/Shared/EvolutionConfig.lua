@@ -22,7 +22,7 @@ E.Items = {
 	{ id = "Potara", name = "Potara Earrings", icon = "💎", color = RGB(250, 215, 80), source = "Tower 180 • Fused Zamasu, Goku Black event" },
 	{ id = "HakaiMark", name = "Hakai Mark", icon = "🟣", color = RGB(170, 70, 255), source = "Tower 190 • Toppo (God of Destruction)" },
 	{ id = "UIOmen", name = "Ultra Instinct Omen", icon = "🌀", color = RGB(210, 225, 255), source = "Tower 200 • Jiren (Full Power)" },
-	{ id = "FusionScroll", name = "Metamoran Fusion Scroll", icon = "📜", color = RGB(255, 170, 60), source = "Legendary Broly event" },
+	{ id = "FusionScroll", name = "Metamoran Fusion Scroll", short = "Fusion Scroll", icon = "📜", color = RGB(255, 170, 60), source = "Legendary Broly event" },
 }
 E.ItemById = {}
 for i, it in ipairs(E.Items) do
@@ -47,13 +47,13 @@ E.TowerDrops = {
 	[190] = { "HakaiMark" },
 	[200] = { "UIOmen" },
 }
-E.TowerChance = { mini = 0.15, boss = 0.25 }
+E.TowerChance = { mini = 0.22, boss = 0.35 } -- (əvvəl: 0.15 / 0.25)
 E.DropGap = 90 -- saniyə (yalnız təkrar Tower qələbələri üçün)
 
--- Event boss-lar: zərər payı minShare-dən çoxdursa chance ilə 1 ədəd (bigShare-dən çox vuranlara 2)
+-- Event boss-lar: zərər payı minShare-dən çoxdursa chance ilə 1 ədəd (bigShare-dən çox vuranlara 2). Əvvəl: chance 0.6, bigShare 0.25. Ekrandakı faizlər: Shared/BossDrops
 E.EventDrops = {
-	legendary = { item = "FusionScroll", chance = 0.6, minShare = 0.03, bigShare = 0.25 }, -- Broly (DBS: Broly -> Gogeta)
-	blackgoku = { item = "Potara", chance = 0.6, minShare = 0.03, bigShare = 0.25 }, -- Goku Black / Zamasu -> Vegito
+	legendary = { item = "FusionScroll", chance = 0.7, minShare = 0.03, bigShare = 0.15 }, -- Broly (DBS: Broly -> Gogeta)
+	blackgoku = { item = "Potara", chance = 0.7, minShare = 0.03, bigShare = 0.15 }, -- Goku Black / Zamasu -> Vegito
 }
 
 -- Hədəf rarity-yə görə standart xərc və tələblər (fighter səviyyəsi + Zenkai)
