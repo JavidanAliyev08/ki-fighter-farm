@@ -10,6 +10,7 @@ local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 
 local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("GameConfig"))
+local CameraShake = require(ReplicatedStorage.Shared:WaitForChild("CameraShake"))
 
 local player = Players.LocalPlayer
 local KEY = Enum.KeyCode.T
@@ -182,18 +183,6 @@ local function reset()
 	lens.Position = LENS_POS
 end
 
-local function shakeCam(t: number, power: number)
-	local t0 = os.clock()
-	local conn
-	conn = RunService.RenderStepped:Connect(function()
-		local k = os.clock() - t0
-		if k > t then conn:Disconnect() return end
-		local a = power * (1 - k / t)
-		local cam = workspace.CurrentCamera
-		cam.CFrame = cam.CFrame * CFrame.new((math.random() - 0.5) * a, (math.random() - 0.5) * a, 0)
-	end)
-end
-
 local function explode(target: Player)
 	brokenUntil = os.clock() + REPAIR_TIME
 	lens.BackgroundColor3 = Color3.fromRGB(200, 40, 40)
@@ -206,7 +195,7 @@ local function explode(target: Player)
 	for i, c in ipairs(cracks) do
 		task.delay(i * 0.03, function() c.Visible = true end)
 	end
-	shakeCam(0.6, 1.4)
+	CameraShake.add(1.6, 0.6)
 	-- şüşə titrəyir
 	task.spawn(function()
 		for _ = 1, 12 do

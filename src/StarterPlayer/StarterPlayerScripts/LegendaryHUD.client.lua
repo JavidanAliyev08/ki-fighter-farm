@@ -2,6 +2,7 @@
 -- Legendary Super Saiyan boss döyüşünün HUD-u (yalnız LegendaryState == "Fight" olanda):
 --   * animasiyalı HP bar: sürətli doluluq + gecikən "zərər izi", zərbədə titrəmə/ağ parıltı, axan parıltı
 --   * Rage bar: dolduqca pulsasiya; Rage rejimində "IMMUNE" + geri sayım, bar tükənir, HP bar qırmızı olur
+--   * drop plitələri (Shared/BossDrops): hər əşyanın sənin zərər payına görə canlı faizi
 --   * taymer, sənin zərərin, replikalar (titrəyən böyük yazı), qələbə / məğlubiyyət banneri
 -- Məlumat: arena.LegendaryBoss.Anchor atributları + Remotes.LegendaryFX (Quote / Rage / Defeat / Escape).
 local Players = game:GetService("Players")
@@ -16,6 +17,9 @@ local C = require(Shared:WaitForChild("LegendaryBossConfig"))
 local BC = require(Shared:WaitForChild("BlackGokuBossConfig"))
 local Config = require(Shared:WaitForChild("GameConfig"))
 local CombatFx = require(Shared:WaitForChild("CombatFx"))
+local BossDrops = require(Shared:WaitForChild("BossDrops"))
+local BossDropsUI = require(Shared:WaitForChild("BossDropsUI"))
+local TraitConfig = require(Shared:WaitForChild("TraitConfig"))
 local FX = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("LegendaryFX")
 -- Eyni HUD Goku Black döyüşündə də işləyir (BlackGokuState == "Fight"): profil dəyişir (ad, rənglər, anchor, atributlar)
 local FX2 = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("BlackGokuFX")
@@ -141,11 +145,24 @@ timerLbl.TextXAlignment = Enum.TextXAlignment.Left
 local dmgLbl = label(root, "", UDim2.new(0.65, 0, 0, 18), UDim2.new(0.35, 0, 0, 84), RGB(255, 230, 120), Enum.Font.GothamBold)
 dmgLbl.TextXAlignment = Enum.TextXAlignment.Right
 
--- Damage cədvəli: boss bar-ının altında, hər oyunçunun zərər faizi (sənin sətrin sarı)
+-- Drop plitələri: boss bar-ının altında, faizlər zərər payına görə canlı dəyişir
+local dropHead = label(root, "", UDim2.new(0.5, 0, 0, 15), UDim2.fromOffset(0, 107), RGB(255, 225, 120), Enum.Font.GothamBlack)
+dropHead.TextXAlignment = Enum.TextXAlignment.Left
+local dropSure = label(root, "", UDim2.new(0.5, 0, 0, 15), UDim2.new(0.5, 0, 0, 107), RGB(150, 255, 170), Enum.Font.GothamBold)
+dropSure.TextXAlignment = Enum.TextXAlignment.Right
+local dropRow = Instance.new("Frame")
+dropRow.Name = "Drops"
+dropRow.BackgroundTransparency = 1
+dropRow.Position = UDim2.fromOffset(0, 127)
+dropRow.Size = UDim2.new(1, 0, 0, 70)
+dropRow.Parent = root
+local dropStrip = BossDropsUI.new(dropRow)
+
+-- Damage cədvəli: drop-ların altında, hər oyunçunun zərər faizi (sənin sətrin sarı)
 local boardLbl = Instance.new("TextLabel")
 boardLbl.Name = "Board"
 boardLbl.BackgroundTransparency = 1
-boardLbl.Position = UDim2.new(0, 0, 0, 108)
+boardLbl.Position = UDim2.new(0, 0, 0, 204)
 boardLbl.Size = UDim2.new(1, 0, 0, 130)
 boardLbl.Font = Enum.Font.GothamBold
 boardLbl.TextSize = 15
@@ -161,7 +178,7 @@ boardStroke.Parent = boardLbl
 boardLbl.Parent = root
 
 -- replika
-local quoteLbl = label(gui, "", UDim2.new(0.8, 0, 0, 46), UDim2.new(0.1, 0, 0, 290), GREEN)
+local quoteLbl = label(gui, "", UDim2.new(0.8, 0, 0, 46), UDim2.new(0.1, 0, 0, 324), GREEN)
 quoteLbl.Font = Enum.Font.GothamBlack
 quoteLbl.TextTransparency = 1
 local quoteStroke = quoteLbl:FindFirstChildOfClass("UIStroke") :: UIStroke
@@ -189,12 +206,14 @@ local PROFILES = {
 	Broly = {
 		name = C.Name, main = C.Colors.Green, rage = C.Colors.Rage, rageWord = "RAGE", immune = "RAGE MODE  —  IMMUNE",
 		arena = "LegendaryArena", boss = "LegendaryBoss", state = "LegendaryState", dmg = "LegendaryDamage",
+		drops = "legendary", shards = TraitConfig.Shards.legendary,
 		defeat = "THE LEGENDARY SUPER SAIYAN IS DEFEATED!", escape = "TIME'S UP - HE WAS TOO STRONG...",
 		rageQuotes = { Rage = true, Gogeta = true }, grad = { RGB(210, 255, 190), C.Colors.Green, RGB(40, 170, 70) },
 	},
 	Black = {
 		name = BC.Name, main = RGB(190, 110, 255), rage = BC.Colors.Rage, rageWord = "WRATH", immune = "DIVINE WRATH  —  IMMUNE",
 		arena = "BlackGokuArena", boss = "BlackGokuBoss", state = "BlackGokuState", dmg = "BlackGokuDamage",
+		drops = "blackgoku", shards = BC.Reward.shards,
 		defeat = "GOKU BLACK IS DEFEATED!", escape = "GOKU BLACK VANISHED THROUGH TIME...",
 		rageQuotes = { Rage = true }, grad = { RGB(255, 225, 250), RGB(190, 110, 255), RGB(110, 30, 160) },
 	},
@@ -296,6 +315,37 @@ local function updateBoardText(a: BasePart)
 	boardLbl.Text = table.concat(lines, "\n")
 end
 
+-- serverdəki pay ilə eyni: öz zərərin / bütün oyunçuların zərəri (atributlar replikasiya olunur)
+local nextDropAt, dropProf = 0, nil
+local function updateDrops(t: number)
+	if t < nextDropAt and dropProf == prof then return end
+	nextDropAt, dropProf = t + 0.3, prof
+	local my, total = tonumber(player:GetAttribute(prof.dmg)) or 0, 0
+	for _, p in ipairs(Players:GetPlayers()) do total += tonumber(p:GetAttribute(prof.dmg)) or 0 end
+	if my > 0 and total > 0 then
+		local share = my / total
+		dropHead.Text = ("🎁 YOUR DROPS  •  %.1f%% of damage"):format(share * 100)
+		dropStrip.set(BossDrops.Event(prof.drops, share))
+	else
+		dropHead.Text = "🎁 MAX DROPS  •  deal 25%+ of damage"
+		dropStrip.set(BossDrops.Event(prof.drops, 1))
+	end
+	dropSure.Text = ("100%%:  💰 Ki  •  🔮 %d  •  ⚡ Zenkai XP"):format(prof.shards)
+end
+
+-- bu oyunçu hələ Phase 2 cutscene-inə baxır (başqası skip edib, boss artıq "Fight"-dadır): bar cutscene-in üstünə çıxmasın
+local RageCut: any = nil
+task.spawn(function()
+	local mods = ReplicatedStorage:WaitForChild("Modules", 30)
+	local m = mods and mods:WaitForChild("BrolyRageCutscene", 30)
+	local ok, res = pcall(function() return m and require(m) end)
+	if ok then RageCut = res end
+end)
+local function watchingCutscene(): boolean
+	if prof == PROFILES.Broly then return RageCut ~= nil and RageCut.Playing == true end
+	return player:GetAttribute("CutsceneWalk") == 0
+end
+
 local dmgPending, nextDmgAt = 0, 0
 CombatFx.watchHurt(function()
 	return player:GetAttribute("LegendaryState") == "Fight" or player:GetAttribute("BlackGokuState") == "Fight"
@@ -317,9 +367,14 @@ RunService.RenderStepped:Connect(function(dt)
 	end
 	gui.Enabled = (fighting and anchor ~= nil) or banner.TextTransparency < 1
 	-- Goku Black Super Saiyan Rose cutscene-i (Phase = "Transform") gedəndə boss barı gizlənir, bitəndə geri gəlir
-	local inCutscene = anchor ~= nil and anchor:GetAttribute("Phase") == "Transform"
+	local inCutscene = anchor ~= nil and (anchor:GetAttribute("Phase") == "Transform" or watchingCutscene()
+		or anchor:GetAttribute("ClashTarget") == player.UserId) -- boğma səhnəsi: replika və "BREAK FREE" bar-la üst-üstə düşməsin
 	root.Visible = fighting and anchor ~= nil and not inCutscene
-	if not root.Visible or not anchor then return end
+	if not root.Visible or not anchor then
+		quoteLbl.TextTransparency = 1 -- yarımçıq replika cutscene boyu ekranda donub qalmasın
+		quoteStroke.Transparency = 1
+		return
+	end
 
 	local now = workspace:GetServerTimeNow()
 	local t = os.clock()
@@ -405,6 +460,7 @@ RunService.RenderStepped:Connect(function(dt)
 	local my = player:GetAttribute(prof.dmg) or 0
 	dmgLbl.Text = ("Your damage: %s  (%.1f%%)"):format(fmt(my), my / maxHp * 100)
 	updateBoardText(anchor)
+	updateDrops(t)
 
 	-- titrəmə
 	local k = math.max(0, 1 - (t - shakeT) / 0.5)
@@ -419,7 +475,7 @@ RunService.RenderStepped:Connect(function(dt)
 		quoteLbl.TextTransparency = 1 - fade
 		quoteStroke.Transparency = 1 - fade
 		local j = quoteRage and 4 or 1.5
-		quoteLbl.Position = UDim2.new(0.1, math.noise(t * 35, 7) * j * 2, 0, 290 + math.noise(t * 35, 8) * j * 2)
+		quoteLbl.Position = UDim2.new(0.1, math.noise(t * 35, 7) * j * 2, 0, 324 + math.noise(t * 35, 8) * j * 2)
 		quoteLbl.Rotation = quoteRage and math.noise(t * 25, 9) * 3 or 0
 	else
 		quoteLbl.TextTransparency = 1

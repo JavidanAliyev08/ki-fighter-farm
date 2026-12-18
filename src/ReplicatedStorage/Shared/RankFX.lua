@@ -129,14 +129,15 @@ function RankFX.Apply(model: Model, rank: string?)
 		EmissionDirection = Enum.NormalId.Top,
 		Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1.7 * s), NumberSequenceKeypoint.new(0.4, 2.9 * s), NumberSequenceKeypoint.new(1, 0.4 * s) }),
 		Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.15, w), NumberSequenceKeypoint.new(0.7, math.min(1, w + 0.2)), NumberSequenceKeypoint.new(1, 1) }),
-		Squash = NumberSequence.new({ NumberSequenceKeypoint.new(0, -0.4), NumberSequenceKeypoint.new(1, -0.9) }),
+		-- müsbət Squash = şaquli uzanır (alov dili); mənfi olanda alov yastılaşırdı
+		Squash = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.2), NumberSequenceKeypoint.new(1, 1.1) }),
 		Lifetime = NumberRange.new(0.55, 0.9),
 		Rate = fx.rate,
 		Speed = NumberRange.new(3, 6),
 		Acceleration = Vector3.new(0, 8, 0),
 		SpreadAngle = Vector2.new(12, 12),
-		Rotation = NumberRange.new(-25, 25),
-		RotSpeed = NumberRange.new(-60, 60),
+		Rotation = NumberRange.new(-12, 12),
+		RotSpeed = NumberRange.new(-25, 25),
 		ZOffset = -0.6,
 	})
 	-- parlaq nüvə: bədənə yaxın, daha ağ
@@ -150,7 +151,7 @@ function RankFX.Apply(model: Model, rank: string?)
 		EmissionDirection = Enum.NormalId.Top,
 		Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.9 * s), NumberSequenceKeypoint.new(1, 0.2 * s) }),
 		Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.2, math.min(1, w + 0.1)), NumberSequenceKeypoint.new(1, 1) }),
-		Squash = NumberSequence.new(-0.5),
+		Squash = NumberSequence.new(0.5),
 		Lifetime = NumberRange.new(0.35, 0.55),
 		Rate = math.floor(fx.rate * 0.6),
 		Speed = NumberRange.new(2, 4),
@@ -169,7 +170,7 @@ function RankFX.Apply(model: Model, rank: string?)
 		EmissionDirection = Enum.NormalId.Top,
 		Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 2.2 * s), NumberSequenceKeypoint.new(0.5, 3.4 * s), NumberSequenceKeypoint.new(1, 0.5 * s) }),
 		Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.2, math.min(1, w + 0.15)), NumberSequenceKeypoint.new(0.75, math.min(1, w + 0.35)), NumberSequenceKeypoint.new(1, 1) }),
-		Squash = NumberSequence.new({ NumberSequenceKeypoint.new(0, -0.5), NumberSequenceKeypoint.new(1, -1.2) }),
+		Squash = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.3), NumberSequenceKeypoint.new(1, 1.2) }),
 		Lifetime = NumberRange.new(0.6, 0.95),
 		Rate = math.floor(fx.rate * 0.7),
 		Speed = NumberRange.new(0.8, 1.6), -- silindr səthindən çölə (yavaş), yuxarı təcil alovu qaldırır
@@ -192,7 +193,7 @@ function RankFX.Apply(model: Model, rank: string?)
 			EmissionDirection = Enum.NormalId.Top,
 			Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.8 * s), NumberSequenceKeypoint.new(1, 2.4 * s) }),
 			Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.6), NumberSequenceKeypoint.new(1, 1) }),
-			Squash = NumberSequence.new(0.6),
+			Squash = NumberSequence.new(-0.6),
 			Lifetime = NumberRange.new(0.45, 0.75),
 			Rate = 16,
 			Speed = NumberRange.new(5, 8),
@@ -205,7 +206,7 @@ function RankFX.Apply(model: Model, rank: string?)
 		local light = Instance.new("PointLight")
 		light.Color = fx.light
 		light.Range = 14 * s
-		light.Brightness = 2.5
+		light.Brightness = 1.5 -- bir neçə fighter yan-yana duranda yer ağarmasın
 		light.Parent = vol
 	end
 	if fx.sparks then

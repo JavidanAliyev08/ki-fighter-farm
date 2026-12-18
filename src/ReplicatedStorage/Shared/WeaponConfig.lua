@@ -171,4 +171,26 @@ function WeaponConfig.RollDrop(rng: Random, source: string, floor: number?, shar
 	return nil
 end
 
+-- RollDrop-un hər silah üçün həqiqi şansı: { [weaponId] = 0..1 }. RollDrop dəyişsə, bura da dəyişməlidir.
+-- rolls = cəhd sayı (Wrath: 2), luck = boş qalanda əlavə cəhdin ehtimalı (Scavenger trait).
+function WeaponConfig.DropChances(source: string, floor: number?, share: number?, rolls: number?, luck: number?): { [string]: number }
+	floor = floor or math.huge
+	local out, sum = {}, 0
+	for _, w in ipairs(WeaponConfig.List) do
+		local chance = w[source]
+		if chance and floor >= (w.minFloor or 1) then
+			if share ~= nil then chance *= WeaponConfig.ShareMult(w.tier, share) end
+			local p = math.clamp(chance / 100, 0, 1 - sum)
+			out[w.id] = p
+			sum += p
+		end
+	end
+	local miss = 1 - sum
+	local factor = 0
+	for k = 0, (rolls or 1) - 1 do factor += miss ^ k end
+	factor += (luck or 0) * miss ^ (rolls or 1)
+	for id, p in pairs(out) do out[id] = p * factor end
+	return out
+end
+
 return WeaponConfig

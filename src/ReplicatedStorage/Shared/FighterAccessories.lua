@@ -39,6 +39,15 @@ Acc.ById = {
 	EgoVexar = { "GodRing", "Tail" },         -- Black Frieza
 	OzarPrime = { "GodRing" },                -- MUI Goku
 	VoidZarkon = { "GodRing", "Halo" },       -- Beerus / Zeno
+	-- Fusion (FusionConfig)
+	BrakkBerserker = { "FusionVest" },        -- SSB Gogeta
+	KidBubbo = { "FusionVest" },              -- Gotenks
+	SuperGogeta = { "FusionVest" },
+	SilverSignKairo = { "Potara", "Gloves" }, -- SSB Vegito
+	SuperVegito = { "Potara", "Gloves" },
+	PiccoloNail = { "SplitGi", "Turban", "Cape" },
+	Tiencha = { "SplitGi", "ThirdEye", "Scar" },
+	Gokule = { "SplitGi", "Mustache", "ChampBelt", "Cape" },
 }
 
 local function part(m: Model, bone: string, name: string, size: Vector3, cf: CFrame, color: Color3, props: { [string]: any }?, class: string?)
@@ -156,6 +165,99 @@ function BUILD.Scarf(m, _c)
 	local col = RGB(240, 140, 40)
 	part(m, "Chest", "Scarf", V(0.42, 1.05, 1.05), CFrame.new(0, 5.12, 0) * VERT, col, { Shape = Enum.PartType.Cylinder, Material = Enum.Material.Fabric })
 	part(m, "Chest", "ScarfTail", V(0.32, 1.2, 0.08), CFrame.new(0.38, 4.5, 0.6) * A(0.2, 0, 0.1), col, FAB)
+end
+
+-- Fusion görünüşləri ---------------------------------------------------------
+local function remove(m: Model, names: { string })
+	for _, c in ipairs(m:GetChildren()) do
+		if table.find(names, c.Name) then c:Destroy() end
+	end
+end
+
+-- Metamoran yeleği: açıq sinə, yastıqlı çiyinlər və kənarlar
+function BUILD.FusionVest(m, c)
+	local col = c.vest or RGB(240, 120, 40)
+	remove(m, { "Undershirt", "Lapel", "Emblem", "EmblemMark" })
+	part(m, "Chest", "VestSkin", V(0.8, 1.5, 0.08), CFrame.new(0, 4.4, -0.57), c.skin)
+	part(m, "Chest", "VestAbs", V(0.6, 0.7, 0.08), CFrame.new(0, 3.5, -0.48), c.skin)
+	part(m, "Chest", "VestLine", V(0.05, 1.3, 0.03), CFrame.new(0, 4.35, -0.62), c.skin:Lerp(RGB(0, 0, 0), 0.25))
+	part(m, "Chest", "VestCollar", V(1.5, 0.34, 0.5), CFrame.new(0, 5.12, 0.42), col, FAB)
+	for _, sx in ipairs({ -1, 1 }) do
+		part(m, "Chest", "VestEdge", V(0.3, 1.75, 0.18), CFrame.new(0.52 * sx, 4.35, -0.58) * A(0, 0, 0.1 * sx), col, FAB)
+		part(m, "Chest", "VestPad", V(1.05, 0.42, 1.36), CFrame.new(1.05 * sx, 5.18, 0) * A(0, 0, -0.3 * sx), col, FAB)
+		part(m, "Chest", "VestPadEnd", V(1.3, 0.46, 0.46), CFrame.new(1.55 * sx, 5.0, 0) * A(0, math.pi / 2, 0), col, { Shape = Enum.PartType.Cylinder, Material = Enum.Material.Fabric })
+	end
+end
+
+-- Potara sırğaları
+function BUILD.Potara(m, _c)
+	for _, sx in ipairs({ -1, 1 }) do
+		part(m, "Head", "PotaraStud", V(0.12, 0.16, 0.12), CFrame.new(HC + V(0.76 * sx, -0.26, 0.02)), RGB(255, 215, 90), { Material = Enum.Material.Metal })
+		part(m, "Head", "PotaraOrb", V(0.28, 0.28, 0.28), CFrame.new(HC + V(0.78 * sx, -0.47, 0.02)), RGB(255, 190, 50), { Shape = Enum.PartType.Ball, Material = Enum.Material.Neon })
+	end
+end
+
+-- ağ əlcəklər (dirsəyə yaxın)
+function BUILD.Gloves(m, _c)
+	for _, p in ipairs(m:GetChildren()) do
+		if p:IsA("BasePart") and (p.Name == "Hand" or p.Name == "Thumb" or p.Name == "Knuckles" or p.Name == "Wristband") then p.Color = RGB(245, 245, 250) end
+	end
+	for _, sx in ipairs({ -1, 1 }) do
+		part(m, sx > 0 and "LArmR" or "LArmL", "Glove", V(0.82, 0.42, 0.82), CFrame.new(1.33 * sx, 3.05, 0), RGB(245, 245, 250), FAB)
+	end
+end
+
+-- bədənin sağ yarısı ikinci valideynin paltarında
+function BUILD.SplitGi(m, c)
+	local s = c.split
+	if not s then return end
+	for _, p in ipairs(m:GetChildren()) do
+		if p:IsA("BasePart") and p.Position.X > 0.2 then
+			if p.Name == "Shoulder" then p.Color = s[1] elseif p.Name == "Thigh" or p.Name == "Shin" then p.Color = s[2] end
+		end
+	end
+	part(m, "Chest", "SplitTorso", V(1.16, 1.36, 1.2), CFrame.new(0.58, 4.5, 0), s[1], FAB)
+	part(m, "Chest", "SplitBelly", V(0.88, 0.82, 1.0), CFrame.new(0.44, 3.55, 0), s[1], FAB)
+	part(m, "Pelvis", "SplitHip", V(1.02, 0.62, 1.1), CFrame.new(0.51, 2.72, 0), s[2], FAB)
+end
+
+-- Piccolo-nun ağ çalması (antenalar altında qalır)
+function BUILD.Turban(m, _c)
+	remove(m, { "Antenna", "AntennaTip" })
+	part(m, "Head", "TurbanBand", V(0.5, 1.62, 1.62), CFrame.new(HC + V(0, 0.45, 0.03)) * VERT, RGB(242, 242, 246), { Shape = Enum.PartType.Cylinder, Material = Enum.Material.Fabric })
+	part(m, "Head", "TurbanTop", V(1.3, 1.3, 1.3), CFrame.new(HC + V(0, 0.72, 0.05)), RGB(110, 60, 160), { Shape = Enum.PartType.Ball, Material = Enum.Material.Fabric })
+end
+
+function BUILD.ThirdEye(m, _c)
+	part(m, "Head", "ThirdEye", V(0.2, 0.3, 0.08), CFrame.new(HC + V(0, 0.36, -0.6)) * A(0.35, 0, 0), RGB(250, 250, 250))
+	part(m, "Head", "ThirdIris", V(0.1, 0.16, 0.05), CFrame.new(HC + V(0, 0.36, -0.645)) * A(0.35, 0, 0), RGB(25, 22, 28))
+end
+
+function BUILD.Scar(m, _c)
+	for _, r in ipairs({ 0.75, -0.75 }) do
+		part(m, "Head", "Scar", V(0.05, 0.28, 0.04), CFrame.new(HC + V(0.4, -0.24, -0.57)) * A(0, -0.6, 0) * A(0, 0, r), RGB(170, 95, 80))
+	end
+	part(m, "Head", "Scar", V(0.05, 0.36, 0.04), CFrame.new(HC + V(-0.33, 0.02, -0.67)) * A(0, 0.5, 0), RGB(170, 95, 80))
+end
+
+-- Mr. Satan: bığ + saqqal, çempion kəməri
+function BUILD.Mustache(m, _c)
+	local col = RGB(35, 26, 24)
+	for _, sx in ipairs({ -1, 1 }) do
+		part(m, "Head", "Mustache", V(0.34, 0.13, 0.12), CFrame.new(HC + V(0.17 * sx, -0.27, -0.66)) * A(0, -0.2 * sx, -0.35 * sx), col)
+		part(m, "Head", "Sideburn", V(0.1, 0.55, 0.3), CFrame.new(HC + V(0.63 * sx, -0.25, -0.2)), col)
+	end
+	part(m, "Head", "Beard", V(0.42, 0.26, 0.2), CFrame.new(HC + V(0, -0.6, -0.5)), col)
+end
+
+function BUILD.ChampBelt(m, _c)
+	remove(m, { "BeltKnot", "BeltTail" })
+	local gold = { Material = Enum.Material.Metal }
+	part(m, "Pelvis", "BeltPlate", V(0.14, 0.95, 0.95), CFrame.new(0, 3.12, -0.64) * A(0, math.pi / 2, 0), RGB(240, 190, 60), { Shape = Enum.PartType.Cylinder, Material = Enum.Material.Metal })
+	part(m, "Pelvis", "BeltGem", V(0.36, 0.36, 0.2), CFrame.new(0, 3.12, -0.72), RGB(220, 40, 50), NEON)
+	for _, sx in ipairs({ -1, 1 }) do
+		part(m, "Pelvis", "BeltSide", V(0.42, 0.4, 0.12), CFrame.new(0.72 * sx, 3.12, -0.6), RGB(240, 190, 60), gold)
+	end
 end
 
 function Acc.Apply(m: Model, id: string, c: { [string]: any })

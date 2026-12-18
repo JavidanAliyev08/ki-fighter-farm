@@ -43,6 +43,8 @@ task.spawn(function()
 	local pg = player:WaitForChild("PlayerGui")
 	while true do
 		task.wait(0.3)
+		-- boss döyüşündə boss bar + drop plitələri (LegendaryHUD) həmin yerdədir: banner döyüş bitənə qədər gizlənir
+		banner.Visible = player:GetAttribute("LegendaryState") ~= "Fight" and player:GetAttribute("BlackGokuState") ~= "Fight"
 		if gui.Enabled then
 			local us = gui:FindFirstChildOfClass("UIScale")
 			local k = (us and us.Scale > 0) and us.Scale or 1

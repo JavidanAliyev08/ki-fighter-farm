@@ -1,29 +1,42 @@
 -- LocalScript: StarterPlayer/StarterPlayerScripts/FusionUI
--- Fusion Dance (ExtrasConfig.Fusion): Kami's Lookout-da Piccolo-nun promptu ("PiccoloFusion") -> panel.
--- Öyrənilməyibsə LEARN (Actions.FusionLearn, learnCost Ki). Sonra: 1) host seç, 2) eyni rarity-li partner seç,
--- 3) FU-SION-HA -> Actions.FusionDance(host, part). Aktiv olanda sol aşağıda kiçik taymer. Data: Remotes.DataUpdate.
+-- Piccolo Fusion pəncərəsi (Kami's Lookout, prompt "PiccoloFusion"). Siyahı, xərc və nəticə: Shared/FusionConfig.
+-- Solda fusion-lar (READY / çatışmayan fighter) və oyunçunun fusion unitləri (Split), sağda cüt -> yeni fighter + tələblər.
+-- FUSE -> Actions.FusionDance(recipe, aUid, bUid), SPLIT -> Actions.FusionSplit(uid). Səhnə: EvolutionCutscene.client.lua.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local TweenService = game:GetService("TweenService")
+local CollectionService = game:GetService("CollectionService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("GameConfig"))
 local TowerConfig = require(Shared:WaitForChild("TowerConfig"))
-local X = require(Shared:WaitForChild("ExtrasConfig"))
+local RankConfig = require(Shared:WaitForChild("RankConfig"))
+local ZenkaiConfig = require(Shared:WaitForChild("ZenkaiConfig"))
+local WeaponConfig = require(Shared:WaitForChild("WeaponConfig"))
+local TraitConfig = require(Shared:WaitForChild("TraitConfig"))
+local FusionConfig = require(Shared:WaitForChild("FusionConfig"))
+local FighterBuilder = require(Shared:WaitForChild("FighterBuilder"))
+local PanelStyle = require(Shared:WaitForChild("PanelStyle"))
+local ButtonStyle = require(Shared:WaitForChild("ButtonStyle"))
+local ConfirmDialog = require(Shared:WaitForChild("ConfirmDialog"))
 local Remotes = ReplicatedStorage:WaitForChild("Remotes")
 local RequestFn = Remotes:WaitForChild("Request")
 local DataEvent = Remotes:WaitForChild("DataUpdate")
 
 local player = Players.LocalPlayer
-local FC = X.Fusion
 local FONT = Enum.Font.FredokaOne
 local GOLD = Color3.fromRGB(255, 210, 80)
-local TEAL = Color3.fromRGB(90, 220, 200)
+local TEAL = Color3.fromRGB(40, 170, 150)
+local GOOD, BAD = Color3.fromRGB(120, 255, 150), Color3.fromRGB(255, 130, 120)
+local SOFT, GREY = Color3.fromRGB(205, 205, 225), Color3.fromRGB(90, 88, 110)
+local DARK = Color3.fromRGB(26, 22, 40)
+local LEFT = Enum.TextXAlignment.Left
 
-local state = { inventory = {}, fusion = {}, learned = false }
-local pickHost, pickPart = nil, nil
+local state = { inventory = {}, coins = 0, balls = 0, shards = 0, evoItems = {}, learned = false }
+local selected = nil :: string? -- recipe.id və ya fusion unitinin uid-i ("uid:..." )
+local pick = {} -- [recipeId .. "a"/"b"] = oyunçunun seçdiyi nüsxə
+local busy = false
 
-local function corner(p, r) local c = Instance.new("UICorner"); c.CornerRadius = UDim.new(0, r or 10); c.Parent = p end
+---------------------------------------------------------------- UI köməkçiləri
 local function label(parent, text, size, pos, color)
 	local l = Instance.new("TextLabel")
 	l.BackgroundTransparency = 1; l.Font = FONT; l.TextScaled = true
@@ -33,225 +46,398 @@ local function label(parent, text, size, pos, color)
 	local s = Instance.new("UIStroke"); s.Thickness = 1.5; s.Parent = l
 	return l
 end
+local function button(parent, text, size, pos, color)
+	local b = Instance.new("TextButton")
+	b.Font = FONT; b.TextScaled = true; b.Text = text
+	b.Size = size; b.Position = pos or UDim2.new()
+	b.BackgroundColor3 = color; b.TextColor3 = Color3.new(1, 1, 1)
+	b.Parent = parent
+	ButtonStyle.apply(b, color)
+	local p = Instance.new("UIPadding")
+	p.PaddingTop = UDim.new(0, 6); p.PaddingBottom = UDim.new(0, 6); p.PaddingLeft = UDim.new(0, 8); p.PaddingRight = UDim.new(0, 8)
+	p.Parent = b
+	return b
+end
+local function rarityColor(id: string): Color3
+	local f = Config.FighterById[id]
+	local r = f and Config.RarityById[f.rarity]
+	return r and r.color or Color3.new(1, 1, 1)
+end
 
 local gui = Instance.new("ScreenGui")
 gui.Name = "FusionUI"
 gui.ResetOnSpawn = false
+gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 gui.DisplayOrder = 6
 gui.Parent = player:WaitForChild("PlayerGui")
 
----------------------------------------------------------------- aktiv fusion taymeri (sol aşağı, kiçik; düymə yoxdur — pəncərə Piccolo-da açılır)
-local timer = label(gui, "", UDim2.fromOffset(260, 24), UDim2.new(0, 140, 1, -180), TEAL)
-timer.AnchorPoint = Vector2.new(0, 1) -- BeerusUI bonus yazısının (1,-150) üstündə
-timer.TextXAlignment = Enum.TextXAlignment.Left
-timer.Visible = false
+-- kiçik ekranda bütün pəncərə birlikdə kiçilir (win-in öz PopScale-i var, ona görə ayrıca tutucu)
+local holder = Instance.new("Frame")
+holder.BackgroundTransparency = 1
+holder.Position = UDim2.fromScale(0.5, 0.53)
+holder.Size = UDim2.new()
+holder.Parent = gui
+local fitScale = Instance.new("UIScale"); fitScale.Parent = holder
+local function fit()
+	local us = gui:FindFirstChildOfClass("UIScale")
+	local k = us and us.Scale > 0 and us.Scale or 1
+	fitScale.Scale = math.clamp(math.min(gui.AbsoluteSize.X / k / 880, gui.AbsoluteSize.Y / k / 610), 0.4, 1)
+end
+fit()
+gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit)
 
----------------------------------------------------------------- panel
-local panel = Instance.new("Frame")
-panel.AnchorPoint = Vector2.new(0.5, 0.5)
-panel.Position = UDim2.fromScale(0.5, 0.5)
-panel.Size = UDim2.fromOffset(560, 430)
-panel.BackgroundColor3 = Color3.fromRGB(28, 26, 40)
-panel.Visible = false
-panel.Parent = gui
-corner(panel, 16)
-do local s = Instance.new("UIStroke"); s.Color = TEAL; s.Thickness = 3; s.Parent = panel end
-do local c = Instance.new("UISizeConstraint"); c.MaxSize = Vector2.new(560, 430); c.Parent = panel end
+local win = Instance.new("Frame")
+win.AnchorPoint = Vector2.new(0.5, 0.5)
+win.Size = UDim2.fromOffset(840, 540)
+win.BackgroundColor3 = Color3.fromRGB(44, 34, 70)
+win.Visible = false
+win.Parent = holder
+local header = PanelStyle.window(win, TEAL, "Master Orun • Fusion", "🕺")
+local closeBtn = button(header, "X", UDim2.fromOffset(42, 40), UDim2.new(1, -48, 0, 4), Color3.fromRGB(230, 70, 70))
 
-label(panel, "🕺 FUSION DANCE", UDim2.new(1, -70, 0, 32), UDim2.fromOffset(16, 10), TEAL).TextXAlignment = Enum.TextXAlignment.Left
-local hint = label(panel, "", UDim2.new(1, -32, 0, 34), UDim2.fromOffset(16, 46), Color3.fromRGB(215, 215, 235))
-hint.TextXAlignment = Enum.TextXAlignment.Left
-hint.TextWrapped = true
-local close = Instance.new("TextButton")
-close.AnchorPoint = Vector2.new(1, 0); close.Position = UDim2.new(1, -10, 0, 10); close.Size = UDim2.fromOffset(32, 32)
-close.BackgroundColor3 = Color3.fromRGB(200, 50, 60); close.Font = FONT; close.TextScaled = true; close.TextColor3 = Color3.new(1, 1, 1); close.Text = "X"
-close.Parent = panel
-corner(close, 16)
-
+-- sol: siyahı
 local list = Instance.new("ScrollingFrame")
-list.Position = UDim2.fromOffset(16, 88)
-list.Size = UDim2.new(1, -32, 1, -170)
-list.BackgroundColor3 = Color3.fromRGB(20, 18, 30)
+list.Position = UDim2.fromOffset(14, 66)
+list.Size = UDim2.fromOffset(260, 460)
+list.BackgroundColor3 = DARK
 list.BorderSizePixel = 0
 list.ScrollBarThickness = 6
 list.AutomaticCanvasSize = Enum.AutomaticSize.Y
 list.CanvasSize = UDim2.new()
-list.Parent = panel
-corner(list, 10)
-do local l = Instance.new("UIListLayout"); l.Padding = UDim.new(0, 4); l.SortOrder = Enum.SortOrder.LayoutOrder; l.Parent = list end
-do local p = Instance.new("UIPadding"); p.PaddingTop = UDim.new(0, 4); p.PaddingLeft = UDim.new(0, 4); p.PaddingRight = UDim.new(0, 10); p.Parent = list end
+list.Parent = win
+PanelStyle.corner(list, 12)
+do
+	local l = Instance.new("UIListLayout"); l.Padding = UDim.new(0, 6); l.SortOrder = Enum.SortOrder.LayoutOrder; l.Parent = list
+	local p = Instance.new("UIPadding")
+	p.PaddingTop = UDim.new(0, 6); p.PaddingBottom = UDim.new(0, 6); p.PaddingLeft = UDim.new(0, 6); p.PaddingRight = UDim.new(0, 12)
+	p.Parent = list
+end
 
-local result = label(panel, "", UDim2.new(1, -200, 0, 28), UDim2.new(0, 16, 1, -70), GOLD)
-result.TextXAlignment = Enum.TextXAlignment.Left
-local fuseBtn = Instance.new("TextButton")
-fuseBtn.AnchorPoint = Vector2.new(1, 1); fuseBtn.Position = UDim2.new(1, -16, 1, -16); fuseBtn.Size = UDim2.fromOffset(170, 50)
-fuseBtn.BackgroundColor3 = Color3.fromRGB(40, 170, 150); fuseBtn.Font = FONT; fuseBtn.TextScaled = true; fuseBtn.TextColor3 = Color3.new(1, 1, 1)
-fuseBtn.Text = "FU-SION-HA!"
-fuseBtn.Parent = panel
-corner(fuseBtn, 12)
-local status = label(panel, "", UDim2.new(1, -200, 0, 22), UDim2.new(0, 16, 1, -38), Color3.fromRGB(255, 130, 120))
-status.TextXAlignment = Enum.TextXAlignment.Left
+-- sağ: cüt -> nəticə
+local title = label(win, "", UDim2.fromOffset(540, 26), UDim2.fromOffset(286, 64), GOLD)
+title.TextXAlignment = LEFT
+local lore = label(win, "", UDim2.fromOffset(540, 34), UDim2.fromOffset(286, 92), SOFT)
+lore.Font = Enum.Font.GothamMedium
+lore.TextScaled = false
+lore.TextSize = 14
+lore.TextWrapped = true
+lore.TextXAlignment = LEFT
+lore.TextYAlignment = Enum.TextYAlignment.Top
 
----------------------------------------------------------------- məlumat
+local function slot(x: number, w: number)
+	local s = {}
+	local hit = Instance.new("TextButton")
+	hit.Text = ""
+	hit.AutoButtonColor = false
+	hit.Position = UDim2.fromOffset(x, 132)
+	hit.Size = UDim2.fromOffset(w, 206)
+	hit.BackgroundColor3 = DARK
+	hit.Parent = win
+	PanelStyle.corner(hit, 12)
+	s.hit = hit
+	s.stroke = PanelStyle.stroke(hit, GREY, 2)
+	local vp = Instance.new("ViewportFrame")
+	vp.BackgroundTransparency = 1
+	vp.Size = UDim2.new(1, -8, 0, 142)
+	vp.Position = UDim2.fromOffset(4, 4)
+	vp.Ambient = Color3.fromRGB(170, 170, 190)
+	vp.LightColor = Color3.new(1, 1, 1)
+	vp.LightDirection = Vector3.new(-1, -1, 1)
+	vp.Parent = hit
+	local cam = Instance.new("Camera"); cam.FieldOfView = 40; cam.Parent = vp
+	vp.CurrentCamera = cam
+	s.vp, s.cam = vp, cam
+	s.name = label(hit, "", UDim2.new(1, -10, 0, 18), UDim2.fromOffset(5, 148))
+	s.info = label(hit, "", UDim2.new(1, -10, 0, 15), UDim2.fromOffset(5, 168), SOFT)
+	s.more = label(hit, "", UDim2.new(1, -10, 0, 14), UDim2.fromOffset(5, 186), GOLD)
+	return s
+end
+local slotA, slotB, slotTo = slot(286, 148), slot(462, 148), slot(654, 172)
+local plus = label(win, "+", UDim2.fromOffset(24, 40), UDim2.fromOffset(436, 200), GOLD)
+local arrow = label(win, "=", UDim2.fromOffset(38, 40), UDim2.fromOffset(613, 200), GOLD)
+
+local reqs = Instance.new("Frame")
+reqs.Position = UDim2.fromOffset(286, 348)
+reqs.Size = UDim2.fromOffset(540, 108)
+reqs.BackgroundColor3 = DARK
+reqs.Parent = win
+PanelStyle.corner(reqs, 12)
+do
+	local g = Instance.new("UIGridLayout")
+	g.CellSize = UDim2.new(0.5, -6, 0, 22); g.CellPadding = UDim2.fromOffset(6, 4); g.SortOrder = Enum.SortOrder.LayoutOrder; g.Parent = reqs
+	local p = Instance.new("UIPadding")
+	p.PaddingTop = UDim.new(0, 6); p.PaddingLeft = UDim.new(0, 10); p.PaddingRight = UDim.new(0, 6); p.Parent = reqs
+end
+local status = label(win, "", UDim2.fromOffset(310, 50), UDim2.fromOffset(286, 470), BAD)
+status.TextScaled = false
+status.TextSize = 16
+status.TextWrapped = true
+status.TextXAlignment = LEFT
+local goBtn = button(win, "", UDim2.fromOffset(220, 54), UDim2.fromOffset(606, 468), TEAL)
+
+---------------------------------------------------------------- hesab
 local function fmt(n) return Config.FormatNumber(math.floor(n)) end
-local function nameOf(item)
-	return item and Config.DisplayName(item.id, item.variant) or "?"
+local function incomeOf(it): number
+	return Config.ItemBaseIncome(it) * RankConfig.Mult(it.rank) * ZenkaiConfig.FighterIncomeMult(it.zk) * WeaponConfig.KiMult(it.weapon) * TraitConfig.KiMult(it.trait)
 end
-local function rarityOf(item)
-	local f = item and Config.FighterById[item.id]
-	return f and f.rarity or "?"
+local function statText(it): string
+	return ("⚔ %s  +%s/s"):format(fmt(TowerConfig.ItemPower(it)), fmt(incomeOf(it)))
 end
-local function active(): boolean
-	return state.fusion.untilT ~= nil and workspace:GetServerTimeNow() < state.fusion.untilT
-end
-local function cooldownLeft(): number
-	return math.max(0, (state.fusion.cdUntil or 0) - workspace:GetServerTimeNow())
-end
--- fusion çarpanı olmadan güc (seçim üçün)
-local function basePower(item)
-	local copy = table.clone(item)
-	copy.fuseUntil, copy.fuseRole = nil, nil
-	return TowerConfig.ItemPower(copy)
-end
-
-local rows = {}
-local function render()
-	for _, r in ipairs(rows) do r:Destroy() end
-	rows = {}
-	local now = workspace:GetServerTimeNow()
-	if active() then
-		local h, p = state.inventory[state.fusion.host], state.inventory[state.fusion.part]
-		hint.Text = ("%s + %s are fused! %d:%02d left."):format(nameOf(h), nameOf(p), (state.fusion.untilT - now) // 60, math.floor((state.fusion.untilT - now) % 60))
-		result.Text = h and ("Fusion Power: " .. fmt(TowerConfig.ItemPower(h))) or ""
-		fuseBtn.Visible = false
-		return
-	end
-	fuseBtn.Visible = true
-	if not state.learned then
-		hint.Text = "Piccolo: \"Want to learn the Fusion Dance? Prove your dedication first.\" (" .. fmt(FC.learnCost) .. " Ki)"
-		fuseBtn.Text = "LEARN (" .. fmt(FC.learnCost) .. ")"
-		result.Text = "Fusion = two fighters of the same rarity become one: x" .. FC.powerMult .. " Power & x" .. (FC.incomeMult or 1) .. " Ki for " .. FC.duration // 60 .. " min"
-		return
-	end
-	fuseBtn.Text = "FU-SION-HA!"
-	local cd = cooldownLeft()
-	if cd > 0 then
-		hint.Text = ("Your fighters are worn out. Next fusion in %d min."):format(math.ceil(cd / 60))
-	elseif not pickHost then
-		hint.Text = "1) Pick the fighter who leads the fusion (Lv " .. FC.minLevel .. "+). Fusion = x" .. FC.powerMult .. " Power & x" .. (FC.incomeMult or 1) .. " Ki for " .. FC.duration // 60 .. " min."
-	else
-		hint.Text = "2) Pick a partner of the SAME rarity (" .. rarityOf(state.inventory[pickHost]) .. "). The partner hides inside the fusion."
-	end
-	-- güclüdən zəifə, ən çox 40
-	local items = {}
+-- bu id-nin nüsxələri, güclüdən zəifə
+local function copies(id: string?)
+	local out = {}
+	if not id then return out end
 	for uid, it in pairs(state.inventory) do
-		if Config.FighterById[it.id] then table.insert(items, { uid = uid, it = it, p = basePower(it) }) end
+		if it.id == id then table.insert(out, { uid = uid, it = it, p = TowerConfig.ItemPower(it) }) end
 	end
-	table.sort(items, function(a, b) return a.p > b.p end)
-	local hostRar = pickHost and state.inventory[pickHost] and rarityOf(state.inventory[pickHost])
-	for i = 1, math.min(40, #items) do
-		local e = items[i]
-		local ok = (e.it.level or 1) >= FC.minLevel and (not hostRar or rarityOf(e.it) == hostRar)
-		local b = Instance.new("TextButton")
-		b.LayoutOrder = i
-		b.Size = UDim2.new(1, 0, 0, 34)
-		b.Font = FONT
-		b.TextScaled = true
-		b.TextXAlignment = Enum.TextXAlignment.Left
-		b.TextColor3 = ok and Color3.new(1, 1, 1) or Color3.fromRGB(120, 120, 135)
-		local sel = e.uid == pickHost and "  [LEAD]" or (e.uid == pickPart and "  [PARTNER]" or "")
-		b.Text = ("  %s  •  %s  •  Lv %d  •  ⚔ %s%s"):format(nameOf(e.it), rarityOf(e.it), e.it.level or 1, fmt(e.p), sel)
-		b.BackgroundColor3 = (e.uid == pickHost or e.uid == pickPart) and Color3.fromRGB(40, 120, 110) or Color3.fromRGB(45, 42, 64)
-		b.Parent = list
-		corner(b, 8)
-		b.Activated:Connect(function()
-			if not ok then return end
-			if not pickHost or e.uid == pickHost then
-				pickHost = (pickHost == e.uid) and nil or e.uid
-				pickPart = nil
-			else
-				pickPart = (pickPart == e.uid) and nil or e.uid
-			end
-			render()
-		end)
-		table.insert(rows, b)
+	table.sort(out, function(x, y)
+		if x.p ~= y.p then return x.p > y.p end
+		return (tonumber(x.uid) or 0) < (tonumber(y.uid) or 0)
+	end)
+	return out
+end
+local function chosen(r, side: string)
+	local l = copies(r[side])
+	local want = pick[r.id .. side]
+	for i, c in ipairs(l) do
+		if c.uid == want then return c, l, i end
 	end
-	local h = pickHost and state.inventory[pickHost]
-	result.Text = (h and pickPart) and ("Fusion Power: " .. fmt(basePower(h) * FC.powerMult)) or ""
+	return l[1], l, 1
+end
+local function check(r)
+	local a, b = chosen(r, "a"), chosen(r, "b")
+	local rows, all, msg = FusionConfig.Check(r, state, a and a.it, b and b.it)
+	return rows, all, msg, a, b
 end
 
-fuseBtn.Activated:Connect(function()
-	if not state.learned then
-		local ok, res = pcall(RequestFn.InvokeServer, RequestFn, "FusionLearn")
-		if ok and type(res) == "table" and res.ok then
-			state.learned = true
-			status.Text = ""
-			render()
-		else
-			status.Text = (ok and type(res) == "table" and res.msg) or "Request failed"
+-- 3D önizləmə. dim = oyunçuda yoxdur (tünd siluet)
+local function show(s, id: string?, variant: string?, dim: boolean?)
+	local sig = tostring(id) .. tostring(variant) .. tostring(dim)
+	if s.sig == sig then return end
+	s.sig = sig
+	if s.model then s.model:Destroy() s.model = nil end
+	if not id then return end
+	local ok, m = pcall(FighterBuilder.Build, id, 1, CFrame.new(), variant or "Normal")
+	if not ok or not m then return end
+	CollectionService:RemoveTag(m, "KFF_Fighter")
+	FighterBuilder.Pose(m)
+	for _, d in ipairs(m:GetDescendants()) do
+		if d:IsA("BillboardGui") or d.Name == "Aura" then
+			d:Destroy()
+		elseif dim and d:IsA("BasePart") then
+			d.Color = Color3.fromRGB(45, 42, 62)
+			d.Material = Enum.Material.SmoothPlastic
+			if d:IsA("MeshPart") then d.TextureID = "" end
 		end
+	end
+	m.Parent = s.vp
+	s.model = m
+	local c = m:GetPivot().Position + Vector3.new(0, 3.5 * m:GetScale(), 0)
+	s.cam.CFrame = CFrame.lookAt(c + Vector3.new(2.4, 1, -12) * m:GetScale(), c)
+end
+
+---------------------------------------------------------------- göstər
+local render
+local function clear(f)
+	for _, c in ipairs(f:GetChildren()) do
+		if c:IsA("GuiButton") or c:IsA("TextLabel") then c:Destroy() end
+	end
+end
+local function listRow(order: number, key: string, name: string, color: Color3, sub: string, subColor: Color3)
+	local b = Instance.new("TextButton")
+	b.LayoutOrder = order
+	b.Size = UDim2.new(1, 0, 0, 50)
+	b.Text = ""
+	b.BackgroundColor3 = selected == key and Color3.fromRGB(38, 110, 100) or Color3.fromRGB(46, 42, 66)
+	b.Parent = list
+	PanelStyle.corner(b, 8)
+	PanelStyle.stroke(b, selected == key and GOLD or color, selected == key and 2 or 1)
+	label(b, name, UDim2.new(1, -12, 0, 20), UDim2.fromOffset(6, 5), color).TextXAlignment = LEFT
+	label(b, sub, UDim2.new(1, -12, 0, 15), UDim2.fromOffset(6, 28), subColor).TextXAlignment = LEFT
+	b.Activated:Connect(function()
+		selected = key
+		status.Text = ""
+		render(true)
+	end)
+end
+
+local function renderList()
+	clear(list)
+	for i, r in ipairs(FusionConfig.List) do
+		local _, all, _, a, b = check(r)
+		local sub, c
+		if all then sub, c = "READY TO FUSE", GOOD
+		elseif a and (b or not r.b) then sub, c = "Pair found, cost missing", GOLD
+		elseif a or b then sub, c = "1 of 2 fighters", SOFT
+		else sub, c = r.b and "0 of 2 fighters" or "Fighter missing", Color3.fromRGB(150, 148, 170) end
+		listRow(i, r.id, FusionConfig.Kinds[r.kind].icon .. " " .. FusionConfig.NameOf(r.to) .. (r.whatIf and "  (what if)" or ""), rarityColor(r.to), sub, c)
+	end
+	local units = {}
+	for uid, it in pairs(state.inventory) do
+		if it.parts then table.insert(units, { uid = uid, it = it }) end
+	end
+	if #units > 0 then
+		label(list, "Your fusions", UDim2.new(1, 0, 0, 24), nil, GOLD).LayoutOrder = 99
+		table.sort(units, function(x, y) return (tonumber(x.uid) or 0) < (tonumber(y.uid) or 0) end)
+		for i, u in ipairs(units) do
+			listRow(100 + i, "uid:" .. u.uid, Config.DisplayName(u.it.id, u.it.variant), rarityColor(u.it.id), "Lv " .. (u.it.level or 1) .. "  •  tap to split", SOFT)
+		end
+	end
+end
+
+local function fill(s, id: string?, it, count: number?, index: number?)
+	s.hit.Visible = id ~= nil
+	if not id then show(s, nil) return end
+	show(s, id, it and it.variant, it == nil)
+	s.name.Text = Config.DisplayName(id, it and it.variant)
+	s.name.TextColor3 = rarityColor(id)
+	s.stroke.Color = it and rarityColor(id) or GREY
+	s.info.Text = it and statText(it) or "You don't have this one"
+	s.info.TextColor3 = it and SOFT or BAD
+	s.more.Text = (count or 0) > 1 and ("Copy %d/%d  (tap)"):format(index or 1, count) or (it and "Lv " .. (it.level or 1) or "")
+end
+
+local lastSig = ""
+render = function(force: boolean?)
+	local uid = selected and selected:match("^uid:(.+)$")
+	if uid and not (state.inventory[uid] and state.inventory[uid].parts) then selected, uid = nil, nil end
+	if not selected then selected = FusionConfig.List[1].id end
+	-- data hər saniyə gəlir: yalnız dəyişəndə yenidən qur
+	local sig = { tostring(selected), tostring(state.learned), tostring(state.balls), tostring(state.shards), fmt(state.coins) }
+	for u, it in pairs(state.inventory) do
+		table.insert(sig, u .. it.id .. (it.level or 1) .. (it.zk or 0) .. tostring(it.variant) .. tostring(it.rank) .. tostring(it.weapon) .. tostring(it.trait) .. (it.htcY or 0))
+	end
+	for id, n in pairs(state.evoItems) do table.insert(sig, id .. n) end
+	table.sort(sig)
+	local s = table.concat(sig, "|")
+	if s == lastSig and not force then return end
+	lastSig = s
+
+	renderList()
+	clear(reqs)
+	if uid then
+		local it = state.inventory[uid]
+		title.Text = "Split " .. Config.DisplayName(it.id, it.variant)
+		lore.Text = "The fighters go back to what they were before the fusion. New levels, Zenkai and rank go to the first one. The fusion cost is not returned."
+		fill(slotA, it.parts.a.id, it.parts.a)
+		fill(slotB, it.parts.b and it.parts.b.id, it.parts.b)
+		fill(slotTo, it.id, it)
+		plus.Visible, arrow.Text = it.parts.b ~= nil, "="
+		goBtn.Text = "SPLIT"
+		goBtn.BackgroundColor3 = Color3.fromRGB(230, 110, 70)
 		return
 	end
-	if not pickHost or not pickPart then status.Text = "Pick a lead and a partner first" return end
-	local ok, res = pcall(RequestFn.InvokeServer, RequestFn, "FusionDance", pickHost, pickPart)
-	if ok and type(res) == "table" and res.ok then
-		status.Text = ""
-		pickHost, pickPart = nil, nil
-		-- rəqs: panel parlayır
-		local flash = Instance.new("Frame")
-		flash.Size = UDim2.fromScale(1, 1); flash.BackgroundColor3 = Color3.fromRGB(255, 255, 220); flash.BorderSizePixel = 0; flash.ZIndex = 10
-		flash.Parent = panel
-		corner(flash, 16)
-		TweenService:Create(flash, TweenInfo.new(0.9), { BackgroundTransparency = 1 }):Play()
-		task.delay(1, function() flash:Destroy() end)
-	else
-		status.Text = (ok and type(res) == "table" and res.msg) or "Request failed"
+	local r = FusionConfig.ById[selected :: string]
+	local rows, all, _, a, b = check(r)
+	title.Text = FusionConfig.Kinds[r.kind].name .. ": " .. FusionConfig.NameOf(r.to)
+	lore.Text = r.lore .. (r.b and "" or " Both kids are in this one card.")
+	local _, la, ia = chosen(r, "a")
+	local _, lb, ib = chosen(r, "b")
+	fill(slotA, r.a, a and a.it, #la, ia)
+	fill(slotB, r.b, b and b.it, #lb, ib)
+	plus.Visible, arrow.Text = r.b ~= nil, "="
+	local result = a and (b or not r.b) and FusionConfig.Result(r, a.it, b and b.it) or nil
+	fill(slotTo, r.to, result)
+	if not result then
+		show(slotTo, r.to)
+		slotTo.info.Text, slotTo.info.TextColor3 = "One new fighter", SOFT
 	end
+	for i, q in ipairs(rows) do
+		local l = label(reqs, (q.ok and "✓ " or "✗ ") .. q.text, UDim2.new(), nil, q.ok and GOOD or BAD)
+		l.LayoutOrder = i
+		l.TextXAlignment = LEFT
+		l.TextScaled = false
+		l.TextSize = 15
+		l.TextTruncate = Enum.TextTruncate.AtEnd
+	end
+	if state.learned then
+		goBtn.Text = "FU-SION-HA!"
+		goBtn.BackgroundColor3 = all and TEAL or GREY
+	else
+		goBtn.Text = "LEARN  " .. fmt(FusionConfig.LearnCost) .. " " .. Config.CurrencyName
+		goBtn.BackgroundColor3 = state.coins >= FusionConfig.LearnCost and TEAL or GREY
+	end
+end
+
+for side, s in pairs({ a = slotA, b = slotB }) do
+	s.hit.Activated:Connect(function()
+		local r = FusionConfig.ById[selected or ""]
+		if not r or not r[side] then return end
+		local _, l, i = chosen(r, side)
+		if #l < 2 then return end
+		pick[r.id .. side] = l[i % #l + 1].uid
+		render(true)
+	end)
+end
+
+---------------------------------------------------------------- server
+local function request(...)
+	if busy then return nil end
+	busy = true
+	local ok, res = pcall(RequestFn.InvokeServer, RequestFn, ...)
+	busy = false
+	if not ok or type(res) ~= "table" then res = { ok = false, msg = "Request failed" } end
+	status.Text = res.ok and "" or (res.msg or "Failed")
+	return res
+end
+
+goBtn.Activated:Connect(function()
+	if busy or not selected then return end
+	local uid = selected:match("^uid:(.+)$")
+	if uid then
+		ConfirmDialog.ask("Split this fusion? The fusion cost is not returned.", function()
+			local res = request("FusionSplit", uid)
+			if res and res.ok then selected = nil render(true) end
+		end)
+		return
+	end
+	if not state.learned then
+		local res = request("FusionLearn")
+		if res and res.ok then state.learned = true render(true) end
+		return
+	end
+	local r = FusionConfig.ById[selected]
+	local _, all, msg, a, b = check(r)
+	if not all then status.Text = msg or "Not ready yet" return end
+	local names = Config.DisplayName(r.a, a.it.variant) .. (b and " and " .. Config.DisplayName(r.b, b.it.variant) or "")
+	ConfirmDialog.ask(("Fuse %s into %s? They become one fighter. Master Orun can split them later."):format(names, FusionConfig.NameOf(r.to)), function()
+		local res = request("FusionDance", r.id, a.uid, b and b.uid)
+		if res and res.ok then
+			selected = "uid:" .. res.uid
+			win.Visible = false -- səhnə başlayır
+		end
+	end)
 end)
 
--- Kami's Lookout-da Piccolo-nun promptu (KamiLookout.server.lua) pəncərəni açır
+---------------------------------------------------------------- açılış
 game:GetService("ProximityPromptService").PromptTriggered:Connect(function(prompt)
-	if prompt.Name == "PiccoloFusion" then
-		panel.Visible = true
+	if prompt.Name == "PiccoloFusion" and not win.Visible then
 		status.Text = ""
-		render()
+		win.Visible = true
+		render(true)
 	end
 end)
-close.Activated:Connect(function() panel.Visible = false end)
+closeBtn.Activated:Connect(function() win.Visible = false end)
 -- Piccolo-dan uzaqlaşanda pəncərə bağlanır
 task.spawn(function()
 	while true do
 		task.wait(0.5)
-		if panel.Visible then
+		if win.Visible then
 			local L = workspace:FindFirstChild("KamiLookout")
 			local spot = L and L:FindFirstChild("PiccoloSpot")
 			local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
-			if not spot or not root or (root.Position - spot.Position).Magnitude > FC.piccoloRange + 10 then panel.Visible = false end
+			if not spot or not root or (root.Position - spot.Position).Magnitude > FusionConfig.PiccoloRange + 10 then win.Visible = false end
 		end
 	end
 end)
 
 DataEvent.OnClientEvent:Connect(function(d)
 	if type(d) ~= "table" then return end
-	if d.Inventory then state.inventory = d.Inventory end
-	if d.Fusion then state.fusion = d.Fusion end
+	if type(d.Inventory) == "table" then state.inventory = d.Inventory end
+	state.coins = tonumber(d.Coins) or state.coins
+	state.balls = tonumber(d.DragonBalls) or state.balls
+	if type(d.Traits) == "table" then state.shards = tonumber(d.Traits.Shards) or state.shards end
+	if type(d.EvoItems) == "table" then state.evoItems = d.EvoItems end
 	if d.FusionLearned ~= nil then state.learned = d.FusionLearned == true end
-	if pickHost and not state.inventory[pickHost] then pickHost = nil end
-	if pickPart and not state.inventory[pickPart] then pickPart = nil end
-end)
-
--- aktiv fusion taymeri + açıq paneli yenilə
-task.spawn(function()
-	while true do
-		task.wait(1)
-		if active() then
-			local left = state.fusion.untilT - workspace:GetServerTimeNow()
-			local h = state.inventory[state.fusion.host]
-			timer.Text = ("🕺 Fusion: %s  %d:%02d"):format(h and nameOf(h) or "?", left // 60, math.floor(left % 60))
-			timer.Visible = true
-			if panel.Visible then render() end
-		else
-			timer.Visible = false
-		end
-	end
+	if win.Visible then render() end
 end)

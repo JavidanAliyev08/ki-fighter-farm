@@ -1,12 +1,13 @@
 --!strict
 -- Ki Fighter Farm - shared boss-fight feedback (client only):
 --   damageNumber  - floating 3D number that pops, drifts up and fades
---   sparks        - pooled ParticleEmitter burst at a world point
---   impactRing    - small flat ring on a hit point (faces the camera)
+--   sparks        - pooled ParticleEmitter burst at a world point (Shared/Vfx)
+--   impactRing    - hollow ring + flash + streaks on a hit point (Shared/Vfx)
 --   kiTrail       - glowing trail on a moving ki ball part
 --   hurtVignette  - red screen edges when the local character takes damage
 local TweenService = game:GetService("TweenService")
 local Players = game:GetService("Players")
+local Vfx = require(script.Parent:WaitForChild("Vfx")) :: any
 
 local M = {}
 
@@ -37,14 +38,14 @@ end
 -- Damage numbers -------------------------------------------------------------
 local MAX_NUMBERS = 14
 local liveNumbers: { BillboardGui } = {}
-function M.damageNumber(pos: Vector3, text: string, color: Color3, big: boolean?)
+function M.damageNumber(pos: Vector3, text: string, color: Color3, big: boolean?, scale: number?)
 	while #liveNumbers >= MAX_NUMBERS do
 		local old = table.remove(liveNumbers, 1)
 		if old then old:Destroy() end
 	end
 	local holder = anchored("DmgNum", Vector3.new(0.2, 0.2, 0.2), CFrame.new(pos))
 	local bb = Instance.new("BillboardGui")
-	bb.Size = UDim2.fromOffset(big and 260 or 170, big and 80 or 50)
+	bb.Size = UDim2.fromOffset((big and 260 or 170) * (scale or 1), (big and 80 or 50) * (scale or 1))
 	bb.AlwaysOnTop = true
 	bb.LightInfluence = 0
 	bb.MaxDistance = 400
@@ -84,52 +85,13 @@ function M.damageNumber(pos: Vector3, text: string, color: Color3, big: boolean?
 	end)
 end
 
--- Sparks (one pooled emitter, moved to each hit point) -----------------------
-local sparkPart: Part? = nil
-local sparkEmitter: ParticleEmitter? = nil
-local function emitter(): ParticleEmitter
-	if sparkPart and sparkPart.Parent and sparkEmitter then return sparkEmitter end
-	local p = anchored("Sparks", Vector3.new(0.2, 0.2, 0.2), CFrame.new())
-	local a = Instance.new("Attachment"); a.Parent = p
-	local pe = Instance.new("ParticleEmitter")
-	pe.Texture = "rbxasset://textures/particles/sparkles_main.dds"
-	pe.LightEmission = 1
-	pe.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.9), NumberSequenceKeypoint.new(1, 0) })
-	pe.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0), NumberSequenceKeypoint.new(1, 1) })
-	pe.Lifetime = NumberRange.new(0.25, 0.5)
-	pe.Speed = NumberRange.new(18, 34)
-	pe.SpreadAngle = Vector2.new(180, 180)
-	pe.Drag = 6
-	pe.Acceleration = Vector3.new(0, -20, 0)
-	pe.Rate = 0
-	pe.LockedToPart = false
-	pe.Parent = a
-	p.Parent = fxFolder()
-	sparkPart, sparkEmitter = p, pe
-	return pe
-end
+-- Sparks / impact ring come from the shared pooled kit (Shared/Vfx) --------------
 function M.sparks(pos: Vector3, color: Color3, count: number?)
-	local pe = emitter()
-	;(sparkPart :: Part).CFrame = CFrame.new(pos)
-	pe.Color = ColorSequence.new(Color3.new(1, 1, 1), color)
-	pe:Emit(count or 8)
+	Vfx.burst("spark", pos, color, count or 8)
 end
-
--- Impact ring that faces the camera ------------------------------------------
+-- hollow ring + flash + speed streaks, faces the camera; size = ring diameter in studs
 function M.impactRing(pos: Vector3, color: Color3, size: number?)
-	local cam = workspace.CurrentCamera
-	local look = cam and CFrame.lookAt(pos, cam.CFrame.Position) or CFrame.new(pos)
-	-- cylinder axis is X: turn it to face the camera
-	local cf = look * CFrame.Angles(0, math.rad(90), 0)
-	local r = anchored("ImpactRing", Vector3.new(0.15, 0.6, 0.6), cf)
-	r.Shape = Enum.PartType.Cylinder
-	r.Material = Enum.Material.Neon
-	r.Color = color
-	r.Transparency = 0.15
-	r.Parent = fxFolder()
-	local d = size or 5
-	TweenService:Create(r, TweenInfo.new(0.22, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), { Size = Vector3.new(0.05, d, d), Transparency = 1 }):Play()
-	task.delay(0.25, function() r:Destroy() end)
+	Vfx.impact(pos, color, math.clamp(((size or 5) - 3) / 6, 0, 1))
 end
 
 -- Glowing trail on a moving part (ki balls) ----------------------------------

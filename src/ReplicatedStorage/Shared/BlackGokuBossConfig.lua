@@ -10,8 +10,8 @@ local C = {}
 
 C.Name = "GOKU BLACK"
 C.Title = "The Calamity from the Future"
-C.MaxHP = 5e11            -- 500B (Broly: 150B)
-C.DpsPerPower = 14        -- hər saniyə: EffectivePower(boss gücü) × bu. Balans (2026-12): ~25M güc 6 nəfər ~7-9 dəq (hər 2 faza), əvvəl 9.7
+C.MaxHP = 5e11            -- 500B (Broly: 300B)
+C.DpsPerPower = 18.5      -- hər saniyə: EffectivePower(boss gücü) × bu. Balans (2026-12): ~25M güc 6 nəfər ~7-9 dəq (hər 2 faza), əvvəl 14: boss zərbəni az alırdı (+32%)
 C.PlayerDmgMult = 0.75    -- bütün skill-lərin oyunçuya zərəri × bu (balans: boss çox güclü idi)
 -- Zərər əyrisi (Broly ilə eyni): güc DamageRef-dən yuxarı olanda zərər (güc/ref)^DamageExp ilə artır (5.8B solo: ~30 s -> ~5 dəq)
 C.DamageRef = 25e6

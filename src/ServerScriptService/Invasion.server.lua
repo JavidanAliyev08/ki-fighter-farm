@@ -188,6 +188,8 @@ local function finish(won: boolean)
 			api("AddKi", p, ki)
 			Notify.Send(p, won and ("🏆 Golden Frieza retreats! You dealt %d%% of the damage: +%d Ki"):format(math.floor(share * 100 + 0.5), ki)
 				or ("Frieza escaped with his army... +%d Ki for fighting back"):format(ki), won and "success" or "info")
+			-- Frieza Namek Dragon Ball-larını ovlayırdı: qalibiyyətdə 10%+ ziyan verən hər kəsə 1 Namek top (FarmLife / Porunga)
+			if won and share >= 0.1 then api("AddNamekBalls", p, 1, "Frieza Force") end
 		end
 	end
 	damage = {}

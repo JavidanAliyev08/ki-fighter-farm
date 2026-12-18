@@ -17,6 +17,8 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local C = require(Shared:WaitForChild("BlackGokuBossConfig"))
 local Models = require(Shared:WaitForChild("CalamityModels"))
 local CombatFx = require(Shared:WaitForChild("CombatFx"))
+local CameraShake = require(Shared:WaitForChild("CameraShake"))
+local Vfx = require(Shared:WaitForChild("Vfx"))
 local Rig = require(Shared:WaitForChild("FighterRig"))
 local FX = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("BlackGokuFX") :: RemoteEvent
 
@@ -76,28 +78,7 @@ local live = {} -- fn(nowServer) -> davam edirmi
 local function addLive(fn) table.insert(live, fn) end
 
 ---------------------------------------------------------------- ekran titrəməsi
-local shakes = {}
-local function shake(amp: number, dur: number) table.insert(shakes, { os.clock(), amp, dur }) end
-local function shakeNear(pos: Vector3, radius: number, amp: number, dur: number)
-	local r = myRoot()
-	if not r then return end
-	local d = (r.Position - pos).Magnitude
-	if d < radius then shake(amp * (1 - d / radius * 0.7), dur) end
-end
-RunService:BindToRenderStep("KFF_BlackGokuShake", Enum.RenderPriority.Camera.Value + 2, function()
-	if #shakes == 0 then return end
-	local t = os.clock()
-	local amp = 0
-	for i = #shakes, 1, -1 do
-		local s = shakes[i]
-		local k = (t - s[1]) / s[3]
-		if k >= 1 then table.remove(shakes, i) else amp = math.max(amp, s[2] * (1 - k)) end
-	end
-	if amp > 0 then
-		local cam = workspace.CurrentCamera
-		cam.CFrame = cam.CFrame * CFrame.new(math.noise(t * 25, 1) * amp, math.noise(t * 25, 2) * amp, 0) * CFrame.Angles(0, 0, math.noise(t * 20, 3) * amp * 0.025)
-	end
-end)
+local shake, shakeNear = CameraShake.add, CameraShake.near -- ortaq titrəmə (Shared/CameraShake)
 
 ---------------------------------------------------------------- skill adı xəbərdarlığı (Broly ilə eyni üslub)
 local warnGui = Instance.new("ScreenGui")
@@ -406,20 +387,12 @@ local function debris(pos: Vector3, r: number, color: Color3)
 end
 
 local function shockwave(pos: Vector3, r: number, color: Color3, dur: number?)
-	local d0 = dur or 0.4
-	local w = part(color, V(0.5, 1, 1), CFrame.new(pos.X, pos.Y - 0.4, pos.Z) * AXIS_Y, { Shape = CYL, Transparency = 0.2 })
-	local w2 = part(WHITE, V(0.6, 1, 1), CFrame.new(pos.X, pos.Y - 0.38, pos.Z) * AXIS_Y, { Shape = CYL, Transparency = 0.5 })
-	local t0 = os.clock()
-	addLive(function()
-		local k = (os.clock() - t0) / d0
-		if k >= 1 then w:Destroy(); w2:Destroy(); return false end
-		local d = r * 2 * (1 - (1 - k) ^ 2)
-		w.Size = V(0.5 + 2.2 * (1 - k), d, d)
-		w.Transparency = 0.2 + 0.8 * k
-		w2.Size = V(0.6, d * 0.92, d * 0.92)
-		w2.Transparency = 0.5 + 0.5 * k
-		return true
-	end)
+	-- içi boş halqalar (Shared/Vfx): yeri örtmür, xəbərdarlıq zonaları görünən qalır
+	local d = (dur or 0.4) * 1.25
+	local ground = V(pos.X, pos.Y - 0.3, pos.Z)
+	Vfx.groundRing(ground, color, r, d, math.clamp(r * 0.1, 0.8, 5))
+	Vfx.groundRing(ground + V(0, 0.4, 0), Color3.new(1, 1, 1), r * 0.8, d * 0.8, math.clamp(r * 0.035, 0.3, 1.6))
+	Vfx.burst("dust", ground, Color3.fromRGB(150, 140, 132), math.clamp(math.floor(r * 0.5), 8, 24), math.clamp(r * 0.1, 1, 4))
 end
 
 -- Black-in Ki partlayışı: qara qabıq + bənövşəyi kürə + ağ-çəhrayı nüvə + halqa + qırıqlar
@@ -427,7 +400,8 @@ local function explosion(pos: Vector3, r: number, color: Color3, noLight: boolea
 	local shell = part(KI_DARK, V(1, 1, 1), CFrame.new(pos), { Shape = BALL, Material = Enum.Material.Glass, Transparency = 0.3 })
 	local ball = part(color, V(1, 1, 1), CFrame.new(pos), { Shape = BALL, Transparency = 0.1 })
 	local core = part(WHITE, V(1, 1, 1), CFrame.new(pos), { Shape = BALL, Transparency = 0.05 })
-	local ring = part(color, V(0.4, 1, 1), CFrame.new(pos + V(0, 0.3, 0)) * AXIS_Y, { Shape = CYL, Transparency = 0.2 })
+	Vfx.ring(CFrame.new(pos + V(0, 0.3, 0)), color, r * 1.35, 0.5, math.clamp(r * 0.12, 0.4, 2.5))
+	Vfx.burst("ember", pos, color, math.clamp(math.floor(r), 6, 18), math.clamp(r * 0.08, 0.8, 2.2))
 	if not noDebris then debris(pos, r, color) end
 	if r >= 10 then shockwave(pos, r * 1.7, color) end
 	local light = Instance.new("PointLight")
@@ -440,7 +414,7 @@ local function explosion(pos: Vector3, r: number, color: Color3, noLight: boolea
 	addLive(function()
 		local k = (os.clock() - t0) / 0.6
 		if k >= 1 then
-			shell:Destroy(); ball:Destroy(); core:Destroy(); ring:Destroy()
+			shell:Destroy(); ball:Destroy(); core:Destroy()
 			return false
 		end
 		local e = 1 - (1 - k) ^ 3
@@ -452,9 +426,6 @@ local function explosion(pos: Vector3, r: number, color: Color3, noLight: boolea
 		local cd = d * 0.55 * (1 - k)
 		core.Size = V(cd, cd, cd)
 		core.Transparency = 0.05 + 0.95 * k
-		local rd = r * 2.7 * e
-		ring.Size = V(0.4, rd, rd)
-		ring.Transparency = 0.2 + 0.8 * k
 		light.Brightness = noLight and 0 or 6 * (1 - k)
 		return true
 	end)
@@ -1235,6 +1206,7 @@ local function onSkill(data)
 end
 
 FX.OnClientEvent:Connect(function(kind: string, data)
+	if player:GetAttribute("CutsceneWalk") == 0 then return end -- Rose cutscene-inə baxır
 	if kind == "Skill" and type(data) == "table" then
 		local ok, err = pcall(onSkill, data)
 		if not ok then warn("[BlackGokuBoss] " .. tostring(err)) end
@@ -1272,9 +1244,13 @@ end)
 -- server anchor "RiftCF" (krater mərkəzinin 60 stud üstü); toqquşmasız, yalnız görüntü. Cutscene zamanı cutscene özü çəkir.
 local rift: Model? = nil
 local riftCF: CFrame? = nil
+-- bu oyunçu hələ Rose cutscene-inə baxır (başqası skip edib, boss artıq döyüşür): döyüş görüntüsü cutscene-ə qarışmasın
+local function watchingCutscene(): boolean
+	return player:GetAttribute("CutsceneWalk") == 0
+end
 local function updateRift(anchor: BasePart?)
 	local cf = anchor and anchor:GetAttribute("RiftCF")
-	local want = anchor ~= nil and anchor:GetAttribute("Stage") == 2 and anchor:GetAttribute("Phase") ~= "Transform" and typeof(cf) == "CFrame"
+	local want = anchor ~= nil and anchor:GetAttribute("Stage") == 2 and anchor:GetAttribute("Phase") ~= "Transform" and not watchingCutscene() and typeof(cf) == "CFrame"
 	if want and (not rift or riftCF ~= cf) then
 		if rift then rift:Destroy() end
 		riftCF = cf
@@ -1294,7 +1270,7 @@ RunService.RenderStepped:Connect(function(dt)
 	pcall(updateRift, anchor)
 	if not anchor or not r or (r.Position - anchor.Position).Magnitude > 900 then
 		destroyBoss()
-	elseif anchor:GetAttribute("Phase") == "Transform" then
+	elseif anchor:GetAttribute("Phase") == "Transform" or watchingCutscene() then
 		-- Rose transformasiya cutscene-i gedir (BlackGokuRoseCutscene.client.lua öz modelini çəkir)
 		destroyBoss()
 	else

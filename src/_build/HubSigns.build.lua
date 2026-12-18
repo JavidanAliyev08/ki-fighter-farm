@@ -31,9 +31,18 @@ return function()
 	local params = RaycastParams.new()
 	params.FilterType = Enum.RaycastFilterType.Exclude
 	local function ground(x: number, z: number, fromY: number): number?
-		params.FilterDescendantsInstances = { root }
-		local hit = workspace:Raycast(V(x, fromY + 60, z), V(0, -160, 0), params)
-		return hit and hit.Position.Y or nil
+		local exclude: { Instance } = { root }
+		for _ = 1, 20 do
+			params.FilterDescendantsInstances = exclude
+			local hit = workspace:Raycast(V(x, fromY + 60, z), V(0, -160, 0), params)
+			if not hit then return nil end
+			local inst = hit.Instance
+			if inst:IsA("Terrain") or (inst.CanCollide and inst.Transparency < 0.9) then
+				return hit.Position.Y
+			end
+			table.insert(exclude, inst)
+		end
+		return nil
 	end
 
 	local function part(parent: Instance, name: string, size: Vector3, cf: CFrame, color: Color3, props: { [string]: any }?, class: string?)
@@ -77,7 +86,7 @@ return function()
 	post.Name = "Signpost"
 	post.Parent = root
 	part(post, "Base", V(4.2, 0.8, 4.2), CFrame.new(base + V(0, 0.4, 0)), RGB(120, 120, 130), { Material = Enum.Material.Slate })
-	part(post, "Pole", V(1.2, 20, 1.2), CFrame.new(base + V(0, 10, 0)), WOOD, { Material = Enum.Material.Wood })
+	part(post, "Pole", V(1.2, 19.2, 1.2), CFrame.new(base + V(0, 10.4, 0)), WOOD, { Material = Enum.Material.Wood })
 	local orb = part(post, "TopOrb", V(2.6, 2.6, 2.6), CFrame.new(base + V(0, 21, 0)), RGB(255, 150, 40), { Shape = Enum.PartType.Ball, Material = Enum.Material.Neon })
 	local l = Instance.new("PointLight"); l.Color = orb.Color; l.Range = 18; l.Brightness = 1.4; l.Parent = orb
 	-- 4 star dots on the orb like a dragon ball
@@ -101,7 +110,7 @@ return function()
 			local bcf = CFrame.new(base + V(0, boardY - boards * 1.75, 0)) * yaw * CFrame.Angles(0, math.pi / 2, 0) * CFrame.new(4.1, 0, 0)
 			local board = part(post, "Board_" .. name, V(7, 1.5, 0.3), bcf, WOOD, { Material = Enum.Material.Wood })
 			part(post, "Tip", V(0.9, 0.9, 0.3), bcf * CFrame.new(3.5, 0, 0) * CFrame.Angles(0, 0, math.rad(45)), WOOD, { Material = Enum.Material.Wood })
-			part(post, "Stripe", V(7, 0.18, 0.32), bcf * CFrame.new(0, -0.62, 0), col, { Material = Enum.Material.Neon })
+			part(post, "Stripe", V(7.14, 0.18, 0.36), bcf * CFrame.new(0, -0.62, 0), col, { Material = Enum.Material.Neon })
 			for _, face in ipairs({ Enum.NormalId.Front, Enum.NormalId.Back }) do
 				local sg = Instance.new("SurfaceGui")
 				sg.Face = face
@@ -132,11 +141,25 @@ return function()
 				local s = 12
 				while s < maxLen do
 					local q = base + dir * s
-					local y = ground(q.X, q.Z, base.Y)
+					local y0 = ground(q.X, q.Z, base.Y)
+					local qA = q - dir * 1.5
+					local qB = q + dir * 1.5
+					local yA = ground(qA.X, qA.Z, base.Y) or y0
+					local yB = ground(qB.X, qB.Z, base.Y) or y0
+					local y = (y0 and yA and yB) and math.max(y0, yA, yB) or y0
 					if y and math.abs(y - base.Y) < 6 then
-						local dash = part(trail, "Dash", V(0.12, 0.9, 3.2), CFrame.new(q.X, y + 0.08, q.Z) * yaw, col,
-							{ Material = Enum.Material.Neon, Transparency = 0.35, CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false })
-						dash.Size = V(0.9, 0.1, 3.2)
+						if yA and yB and math.abs(yA - yB) > 1.0 and y0 then
+							part(trail, "Dash", V(0.9, 0.1, 3.2), CFrame.new(q.X, y0 + 0.16, q.Z) * yaw, col,
+								{ Material = Enum.Material.Neon, Transparency = 0.35, CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false })
+						else
+							local pA = V(qA.X, (yA or y) + 0.16, qA.Z)
+							local pB = V(qB.X, (yB or y) + 0.16, qB.Z)
+							local mid = (pA + pB) * 0.5
+							local midY = math.max(mid.Y, y + 0.16)
+							local cf = CFrame.lookAt(V(mid.X, midY, mid.Z), V(pB.X, midY + (pB.Y - pA.Y) * 0.5, pB.Z))
+							part(trail, "Dash", V(0.9, 0.1, 3.2), cf, col,
+								{ Material = Enum.Material.Neon, Transparency = 0.35, CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false })
+						end
 					end
 					s += step
 				end

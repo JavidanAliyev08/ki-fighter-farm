@@ -238,6 +238,13 @@ F("BrakkBerserker",     "Super Saiyan Blue Gogeta",      "Secret", 5450, 600000,
 F("EgoVexar",           "Black Frieza",                  "Secret", 4000, 400000, "Vexar", "Ego", RGB(40, 60, 140), RGB(150, 60, 220), "Upswept", VIOLET)
 F("VoidZarkon",         "Beerus / Grand Zeno",           "Secret", 5900, 650000, "Zarkon", "Void", RGB(20, 20, 25), RGB(120, 40, 180), "Horns", RGB(90, 0, 160))
 
+-- Fusion only (FusionConfig, Piccolo): kapsuldan çıxmır -------------------
+F("Tiencha",     "Tiencha",                   "Epic",      70,   2400,   nil, "Fusion", ORANGE, BLACK, "Long", nil)
+F("Gokule",      "Gokule",                    "Epic",      135,  4200,   nil, "Fusion", ORANGE, BLACK, "Spikes", GOLD)
+F("PiccoloNail", "Piccolo (Fused with Nail)", "Legendary", 320,  10500,  nil, "Fusion", VIOLET, nil, "Antenna", EMERALD)
+F("SuperGogeta", "Super Gogeta",              "Divine",    1450, 88000,  nil, "Fusion", AZURE, GOLD, "TallSpikes", GOLD)
+F("SuperVegito", "Super Vegito",              "Divine",    1650, 100000, nil, "Fusion", AZURE, GOLD, "Upswept", GOLD)
+
 ---------------------------------------------------------------------------
 -- DRAGON BALL LOOKS: yuxarıdakı F(...) sətirlərinin rəngləri köhnə placeholder personajlardandır.
 -- Bu cədvəl hər fighteri adına uyğun görünüşə gətirir (FighterBuilder: body = üst/gi, pants = alt,
@@ -325,6 +332,19 @@ do
 		EgoVexar = { body = RGB(35, 35, 40), pants = RGB(35, 35, 40), skin = RGB(35, 35, 40), trim = RGB(160, 70, 230), hairStyle = "Bald", aura = RGB(150, 60, 220) },
 		VoidZarkon = { name = "Beerus (God of Destruction)", body = RGB(30, 30, 35), pants = WHITE, trim = RGB(220, 170, 60), skin = RGB(150, 110, 190), hair = RGB(150, 110, 190), hairStyle = "Ears", aura = RGB(150, 60, 220) },
 	}
+	-- Fusion unitləri (fusion = true: Index mükafatı bunları tələb etmir). split = bədənin sağ yarısının rəngləri { üst, alt }
+	for id, look in pairs({
+		Tiencha = { body = GI, pants = GI_D, trim = GI_TRIM, split = { RGB(60, 120, 70), RGB(220, 200, 140) }, hair = BLK, hairStyle = "Long" },
+		Gokule = { body = GI, pants = GI_D, trim = RGB(220, 170, 40), split = { WHITE, WHITE }, cape = RGB(190, 35, 45), hair = BLK, hairStyle = "Spikes", aura = RGB(255, 190, 90) },
+		PiccoloNail = { body = PURPLE_GI, pants = PURPLE_GI, trim = SASH, split = { RGB(40, 75, 150), RGB(40, 75, 150) }, skin = RGB(90, 190, 80), hair = NAMEK, hairStyle = "Antenna", aura = RGB(130, 255, 120) },
+		SuperGogeta = { body = RGB(25, 35, 75), pants = WHITE, trim = RGB(70, 150, 220), vest = GI, hair = GOLD_H, hairStyle = "TallSpikes", aura = GOLD_H },
+		SuperVegito = { body = RGB(35, 60, 170), pants = RGB(35, 60, 170), trim = GI, hair = GOLD_H, hairStyle = "Upswept", aura = RGB(255, 235, 110) },
+	}) do
+		look.fusion = true
+		Looks[id] = look
+	end
+	Looks.BrakkBerserker.vest = GI
+	Looks.KidBubbo.body, Looks.KidBubbo.vest = RGB(45, 95, 190), RGB(250, 200, 60)
 	for id, look in pairs(Looks) do
 		local f = Config.FighterById[id]
 		if f then

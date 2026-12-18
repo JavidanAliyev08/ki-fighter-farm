@@ -1,10 +1,10 @@
 -- Script: ServerScriptService/KamiLookout
 -- Kami's Lookout (_build/KamiLookout.build.lua): Celestial Isle-dakı LookoutPad -> Arrival, ReturnPad -> Celestial Isle.
--- NPC-lər: Piccolo (PiccoloSpot-da havada meditasiya edir, prompt "PiccoloFusion" -> FusionUI.client.lua pəncərəni açır),
--- Dende (Yer kürəsinin qoruyucusu, qısa söhbət). Fusion öyrənmək / etmək GameServer Actions FusionLearn / FusionDance.
-local Players = game:GetService("Players")
+-- NPC-lər (görünüş: Shared/LookoutNpcs): Orun = fusion ustası (PiccoloSpot, prompt "PiccoloFusion" -> FusionUI.client.lua),
+-- Lumi = bulud gözətçisi (DendeSpot, qısa söhbət). Fusion öyrənmək / etmək GameServer Actions FusionLearn / FusionDance.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
+local LookoutNpcs = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("LookoutNpcs"))
 local Notify = require(script.Parent:WaitForChild("Modules"):WaitForChild("Notify"))
 
 local function storyRemote(): RemoteEvent
@@ -51,63 +51,39 @@ local function prompt(parent: Instance, name: string, action: string, object: st
 	return pp
 end
 
--- sadə Namekian NPC (R15), bütün hissələr anchored
-local function namekian(name: string, gi: Color3, pants: Color3, cf: CFrame, opts: { cape: boolean?, scale: number?, float: number? }): Model?
-	local ok, m = pcall(function()
-		local d = Instance.new("HumanoidDescription")
-		local skin = Color3.fromRGB(110, 190, 90)
-		d.HeadColor = skin
-		d.LeftArmColor = skin
-		d.RightArmColor = skin
-		d.TorsoColor = gi
-		d.LeftLegColor = pants
-		d.RightLegColor = pants
-		return Players:CreateHumanoidModelFromDescription(d, Enum.HumanoidRigType.R15)
-	end)
-	if not ok or not m then return nil end
-	m.Name = name
-	local hum = m:FindFirstChildOfClass("Humanoid")
-	if hum then
-		hum.DisplayName = name
-		hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.Viewer
-		hum.MaxHealth = 1e9
-		hum.Health = 1e9
+-- NPC lövbəri: görünməz kök + ad. Bədəni client qurur (LookoutNpcs.client.lua)
+local function npc(id: string, spot: BasePart, L: Instance): BasePart
+	local info = LookoutNpcs.List[id]
+	local m = Instance.new("Model")
+	m.Name = id
+	local root = Instance.new("Part")
+	root.Name = "HumanoidRootPart"
+	root.Size = Vector3.new(2, 2, 2)
+	root.CFrame = spot.CFrame
+	root.Transparency = 1
+	root.Anchored, root.CanCollide, root.CanTouch, root.CanQuery = true, false, false, false
+	root.Parent = m
+	m.PrimaryPart = root
+	local bb = Instance.new("BillboardGui")
+	bb.Name = "NameTag"
+	bb.Size = UDim2.fromScale(7, 1.5)
+	bb.StudsOffsetWorldSpace = Vector3.new(0, (info.float or 0) + 7.6 * info.scale - 1.4, 0)
+	bb.MaxDistance = 70
+	bb.Parent = root
+	for i, text in ipairs({ info.name, info.title }) do
+		local t = Instance.new("TextLabel")
+		t.BackgroundTransparency = 1
+		t.Size = UDim2.fromScale(1, i == 1 and 0.6 or 0.4)
+		t.Position = UDim2.fromScale(0, i == 1 and 0 or 0.6)
+		t.Font = Enum.Font.GothamBlack
+		t.TextScaled = true
+		t.Text = text
+		t.TextColor3 = i == 1 and Color3.new(1, 1, 1) or info.color
+		t.TextStrokeTransparency = 0.3
+		t.Parent = bb
 	end
-	pcall(function() m:ScaleTo(opts.scale or 1) end)
-	m:PivotTo(cf * CFrame.new(0, opts.float or 0, 0))
-	local head = m:FindFirstChild("Head") :: BasePart?
-	local torso = m:FindFirstChild("UpperTorso") :: BasePart?
-	local function add(size: Vector3, rel: CFrame, color: Color3, to: BasePart, mat: Enum.Material?)
-		local p = Instance.new("Part")
-		p.Size = size
-		p.CFrame = to.CFrame * rel
-		p.Color = color
-		p.Material = mat or Enum.Material.SmoothPlastic
-		p.CanCollide = false
-		p.Anchored = true
-		p.Parent = m
-		return p
-	end
-	local s = opts.scale or 1
-	if head then
-		-- antenalar
-		add(Vector3.new(0.18, 0.9, 0.18) * s, CFrame.new(-0.35 * s, 0.9 * s, -0.25 * s) * CFrame.Angles(math.rad(-25), 0, math.rad(15)), Color3.fromRGB(110, 190, 90), head)
-		add(Vector3.new(0.18, 0.9, 0.18) * s, CFrame.new(0.35 * s, 0.9 * s, -0.25 * s) * CFrame.Angles(math.rad(-25), 0, math.rad(-15)), Color3.fromRGB(110, 190, 90), head)
-		if opts.cape then
-			-- ağ çalma
-			add(Vector3.new(1.5, 1.0, 1.5) * s, CFrame.new(0, 0.55 * s, 0), Color3.fromRGB(245, 245, 245), head, Enum.Material.Fabric)
-		end
-	end
-	if torso and opts.cape then
-		-- ağ plaş + çiyinliklər
-		add(Vector3.new(2.6, 5.2, 0.25) * s, CFrame.new(0, -1.6 * s, 0.75 * s) * CFrame.Angles(math.rad(8), 0, 0), Color3.fromRGB(240, 240, 240), torso, Enum.Material.Fabric)
-		add(Vector3.new(3.2, 0.6, 1.6) * s, CFrame.new(0, 0.85 * s, 0), Color3.fromRGB(240, 240, 240), torso, Enum.Material.Fabric)
-		add(Vector3.new(2.1, 0.35, 1.15) * s, CFrame.new(0, -0.55 * s, 0), Color3.fromRGB(80, 140, 220), torso, Enum.Material.Fabric) -- kəmər
-	end
-	for _, d in ipairs(m:GetDescendants()) do
-		if d:IsA("BasePart") then d.Anchored = true d.CanCollide = false end
-	end
-	return m
+	m.Parent = L
+	return root
 end
 
 local function setup()
@@ -135,47 +111,23 @@ local function setup()
 	end
 
 	-- köhnə NPC-ləri sil
-	for _, n in ipairs({ "Piccolo", "Dende" }) do
+	for _, n in ipairs({ "Piccolo", "Dende", "Orun", "Lumi" }) do
 		local old = L:FindFirstChild(n)
 		if old then old:Destroy() end
 	end
 	local ps = L:FindFirstChild("PiccoloSpot") :: BasePart?
 	if ps then
-		local pic = namekian("Piccolo", Color3.fromRGB(90, 50, 140), Color3.fromRGB(90, 50, 140), ps.CFrame, { cape = true, scale = 1.25, float = 2.2 })
-		if pic then
-			pic.Parent = L
-			local root = pic:FindFirstChild("HumanoidRootPart")
-			if root then
-				local pp = prompt(root, "PiccoloFusion", "Fusion Dance", "Piccolo", 16)
-				pp.KeyboardKeyCode = Enum.KeyCode.E
-			end
-			-- meditasiya: yavaşca yuxarı-aşağı süzülür
-			task.spawn(function()
-				local base = pic:GetPivot()
-				local t0 = os.clock()
-				while pic.Parent do
-					pic:PivotTo(base * CFrame.new(0, math.sin((os.clock() - t0) * 1.2) * 0.6, 0))
-					task.wait(0.1)
-				end
-			end)
-		end
+		prompt(npc("Orun", ps, L), "PiccoloFusion", "Fusion Dance", "Master Orun", 16).KeyboardKeyCode = Enum.KeyCode.E
 	end
 	local ds = L:FindFirstChild("DendeSpot") :: BasePart?
 	if ds then
-		local den = namekian("Dende", Color3.fromRGB(230, 230, 240), Color3.fromRGB(230, 230, 240), ds.CFrame, { scale = 0.9 })
-		if den then
-			den.Parent = L
-			local root = den:FindFirstChild("HumanoidRootPart")
-			if root then
-				prompt(root, "TalkDende", "Talk", "Dende (Guardian of Earth)", 14).Triggered:Connect(function(p)
-					story:FireClient(p, "Dende", {
-						"Welcome to the Lookout! I watch over the whole planet from up here.",
-						"Mr. Piccolo is meditating at the edge. He knows the Metamoran Fusion Dance...",
-						"Bring him two fighters of equal power and he'll teach you how to fuse them!",
-					})
-				end)
-			end
-		end
+		prompt(npc("Lumi", ds, L), "TalkLumi", "Talk", "Lumi (Cloud Keeper)", 14).Triggered:Connect(function(p)
+			story:FireClient(p, "Lumi", {
+				"Welcome to the Lookout! I light the lanterns and herd the clouds up here.",
+				"Master Orun is meditating at the edge. He knows the Fusion Dance...",
+				"Bring him two fighters that belong together and he'll make them one!",
+			})
+		end)
 	end
 end
 

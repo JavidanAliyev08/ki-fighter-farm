@@ -160,7 +160,7 @@ return function()
 	end
 	local gy, isTerrain = groundHit(center, ignore)
 	local G = Vector3.new(center.X, gy, center.Z)
-	local floorY = isTerrain and (gy - TERRAIN_DEPTH) or (gy + 0.05)
+	local floorY = isTerrain and (gy - TERRAIN_DEPTH) or (gy + 0.30)
 	local bodyY = floorY + 1.0
 	local rng = Random.new(4815)
 
@@ -201,7 +201,7 @@ return function()
 		local dir = Vector3.new(math.cos(a), 0, math.sin(a))
 		local start = G + Vector3.new(dir.X * CRACK_LENGTH * 0.35, 0, dir.Z * CRACK_WIDTH * 0.6)
 		local mid = start + dir * len / 2
-		local p = part(crack, "BranchCrack", Vector3.new(0.7, 0.12, len), CFrame.lookAt(Vector3.new(mid.X, gy + 0.06, mid.Z), Vector3.new(mid.X, gy + 0.06, mid.Z) + dir), ROCK_DARK, Enum.Material.Basalt)
+		local p = part(crack, "BranchCrack", Vector3.new(0.7, 0.12, len), CFrame.lookAt(Vector3.new(mid.X, gy + 0.12, mid.Z), Vector3.new(mid.X, gy + 0.12, mid.Z) + dir), ROCK_DARK, Enum.Material.Basalt)
 		p.CanCollide = false
 	end
 	for _, d in ipairs(crack:GetDescendants()) do

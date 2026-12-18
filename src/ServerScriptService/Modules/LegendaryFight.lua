@@ -66,7 +66,8 @@ local function fighters(): { Player }
 	local list = {}
 	if not S then return list end
 	for _, p in ipairs(Players:GetPlayers()) do
-		if p:GetAttribute("LegendaryState") == "Fight" then
+		-- S.watching: Rage cutscene-inə hələ baxan oyunçu (başqası skip edib) nə vurur, nə vurulur, nə də hədəf olur
+		if p:GetAttribute("LegendaryState") == "Fight" and not (S.watching and S.watching[p]) then
 			local root = rootOf(p)
 			if root and (flat(root.Position, 0) - flat(S.center, 0)).Magnitude < C.FightRange then -- üfüqi (uçanlar da sayılır)
 				table.insert(list, p)
@@ -202,7 +203,7 @@ end
 -- ani teleport (client böyük sıçrayışı görüb afterimage VFX çəkir)
 -- pos.Y = ayaq hündürlüyü: havadakı hədəfin yanına havada çıxır, yerdəkinə yerdə (və ya S.hover hündürlüyündə)
 local function blinkTo(pos: Vector3, lookAt: Vector3)
-	if not S or S.phase ~= "Fight" then return end
+	if not S or S.phase ~= "Fight" or S.transforming then return end -- cutscene gedəndə boss yerində qalır
 	local y = AirCombat.BossY(pos.Y, S.center.Y, S.hover)
 	pos = clampArena(pos)
 	pos = Vector3.new(pos.X, y, pos.Z)
@@ -256,9 +257,9 @@ Skills.LariatRush = function(sk, target: Vector3, t0: number)
 	len = (flat(finish, 0) - flat(o, 0)).Magnitude
 	-- bossu zərbə anında hədəfə doğru sürüşdür
 	task.delay(math.max(0, t0 + sk.windup - now()), function()
-		if not S or S.phase ~= "Fight" then return end
 		local steps = 8
 		for i = 1, steps do
+			if not S or S.phase ~= "Fight" or S.transforming then return end
 			local p = o:Lerp(finish, i / steps)
 			setBossCF(CFrame.lookAt(p, p + d))
 			task.wait(0.05)
@@ -453,7 +454,7 @@ end
 
 local function cast(name: string, target: Vector3?)
 	local sk = C.Skills[name]
-	if not sk or not S then return end
+	if not sk or not S or S.transforming then return end
 	local t0 = now()
 	local list = fighters()
 	if not target then
@@ -690,7 +691,6 @@ local function beginTransform()
 	setBossCF(CFrame.new(flat(S.cf.Position, S.center.Y)) * S.cf.Rotation)
 	S.transforming = true
 	S.transformAt = now()
-	S.transformEndAt = now() + C.Phase2.cutsceneWait
 	bindSkip()
 	-- Phase 1-də qalan vaxt donur (Phase 2 başlayanda davam edir)
 	if S.endsAt then
@@ -718,6 +718,8 @@ local function beginTransform()
 			end
 		end
 	end
+	S.watching = {}
+	for _, p in ipairs(viewers) do S.watching[p] = true end
 	local token = {}
 	S.transformToken = token
 	local done = false
@@ -727,6 +729,7 @@ local function beginTransform()
 		done = true
 		if conn then conn:Disconnect() end
 		if S and S.transformToken == token then
+			S.watching = nil -- cutscene bitdi: hamı döyüşdədir
 			enterPhase2()
 			-- cutscene-i görməyənlərə kosmik səma + Phase 2 musiqisi
 			local remotes = ReplicatedStorage:FindFirstChild("Remotes")
@@ -789,14 +792,14 @@ local function updateBoard()
 	S.anchor:SetAttribute("Board", ok and json or "[]")
 end
 
--- hamı ölüb (qatılanların heç biri canlı deyil): hamısı sıfırlanır
+-- wipe: döyüşə qoşulanlar var, amma arenada döyüşən qalmayıb. Bazada dirilən oyunçu (RespawnTime 3 san) döyüşdə sayılmır;
+-- cutscene-ə baxan varsa wipe deyil.
 local function allDead(): boolean
-	local any = false
-	for p in pairs(S.damage) do
-		any = true
-		if rootOf(p) then return false end
+	if next(S.damage) == nil then return false end
+	for p in pairs(S.watching or {}) do
+		if p.Parent and p:GetAttribute("LegendaryState") == "Fight" and rootOf(p) then return false end
 	end
-	return any
+	return true
 end
 
 -- Wipe-dan sonra Broly tam canına qayıdır; rage, öldürmələr, zərər cədvəli və vaxt sıfırlanır (qələbə yoxdur)
@@ -811,6 +814,7 @@ local function resetBoss()
 		local b = rageBindable("BrolyRageTrigger")
 		if b then b:Fire("Reset") end
 	end
+	S.watching = nil
 	S.maxHp = C.MaxHP
 	S.hp = C.MaxHP
 	S.bonusApplied = false
@@ -901,7 +905,7 @@ local function loop()
 		-- rage
 		if immune then
 			S.anchor:SetAttribute("Rage", 100 * math.max(0, S.rageUntil - t) / C.Rage.duration)
-		else
+		elseif #list > 0 then -- boş arenada Rage dolmur
 			S.rage = math.min(100, S.rage + C.Rage.perSecond * C.Tick)
 			S.anchor:SetAttribute("Rage", S.rage)
 			if S.rage >= 100 then enterRage() end
@@ -1052,6 +1056,7 @@ function Fight.Join(player: Player)
 		S.endsAt = now() + C.TimeLimit
 		S.anchor:SetAttribute("EndsAt", S.endsAt)
 	end
+	if S.watching then S.watching[player] = nil end
 	S.damage[player] = S.damage[player] or 0
 	S.names[player] = player.DisplayName
 	local squad = api("GetSquad", player, C.SquadOwn) or {}
@@ -1061,9 +1066,11 @@ end
 
 -- Fərdi skip: skip edən oyunçu dərhal Phase 2 döyüşündədir; boss Phase 2-yə keçir, digərləri cutscene-i izləyir
 function Fight.SkipRage(player: Player)
-	if not S or not S.transforming then return end
+	if not S then return end
+	if S.watching then S.watching[player] = nil end
+	if not S.transforming then return end -- boss artıq Phase 2-dədir: oyunçu sadəcə döyüşə qoşulur
+	-- baxanlar S.watching-dədir (fighters() onları saymır), ona görə boss gözləmədən skip edənlə döyüşür
 	enterPhase2(true)
-	S.busyUntil = S.transformEndAt or now()
 	fx:FireClient(player, "Phase2")
 end
 

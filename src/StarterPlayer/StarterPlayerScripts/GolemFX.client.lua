@@ -10,6 +10,9 @@ local Debris = game:GetService("Debris")
 
 local player = Players.LocalPlayer
 local fx = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("GolemFX") :: RemoteEvent
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local CameraShake = require(Shared:WaitForChild("CameraShake"))
+local Vfx = require(Shared:WaitForChild("Vfx"))
 
 local V = Vector3.new
 local RGB = Color3.fromRGB
@@ -74,23 +77,8 @@ local function onUpdate(fn: (number) -> boolean)
 end
 
 ---------------------------------------------------------------- kamera titrəməsi
-local shakeUntil, shakePower = 0, 0
-RunService:BindToRenderStep("GolemShake", Enum.RenderPriority.Camera.Value + 1, function()
-	local left = shakeUntil - os.clock()
-	if left <= 0 then return end
-	local cam = Workspace.CurrentCamera
-	local k = shakePower * math.min(1, left / 0.35)
-	cam.CFrame *= CFrame.Angles(math.rad((math.random() - 0.5) * k), math.rad((math.random() - 0.5) * k), 0)
-end)
-
 local function shake(c: Vector3, r: number, power: number)
-	local char = player.Character
-	local root = char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
-	if not root then return end
-	local d = (root.Position - c).Magnitude
-	if d > r * 2.2 then return end
-	shakePower = math.max(shakePower * (shakeUntil > os.clock() and 1 or 0), power * (1 - d / (r * 2.2)))
-	shakeUntil = os.clock() + 0.35
+	CameraShake.near(c, r * 2.2, power * 0.6, 0.45)
 end
 
 ---------------------------------------------------------------- xəbərdarlıq dairəsi (zərbə anına qədər dolur)
@@ -116,15 +104,14 @@ end
 ---------------------------------------------------------------- zərbə: şok dalğası + daşlar + işıq
 local function impact(c: Vector3, r: number, power: number)
 	local t0 = now()
-	local wave = part({ Name = "GolemWave", Size = V(0.3, 1, 1), CFrame = CFrame.new(c + V(0, 0.3, 0)) * FLAT,
-		Shape = Enum.PartType.Cylinder, Color = LAVA, Material = Enum.Material.Neon, Transparency = 0.2 })
+	Vfx.blast(c + V(0, 0.4, 0), LAVA, r * 1.15)
 	local dust = part({ Name = "GolemDust", Size = V(1, 1, 1), CFrame = CFrame.new(c), Shape = Enum.PartType.Ball,
 		Color = RGB(120, 100, 90), Material = Enum.Material.SmoothPlastic, Transparency = 0.35 })
 	local light = Instance.new("PointLight")
 	light.Color = LAVA
 	light.Range = r * 2
 	light.Brightness = 6
-	light.Parent = wave
+	light.Parent = dust
 	local rocks = {}
 	for _ = 1, 7 do
 		local a = math.random() * math.pi * 2
@@ -142,14 +129,10 @@ local function impact(c: Vector3, r: number, power: number)
 		local dt = t - last
 		last = t
 		if k >= 1.6 then
-			wave:Destroy()
 			dust:Destroy()
 			for _, rk in ipairs(rocks) do rk.p:Destroy() end
 			return true
 		end
-		local w = r * 2.3 * easeOut(clamp01(k))
-		wave.Size = V(0.3, w, w)
-		wave.Transparency = 0.2 + 0.8 * clamp01(k)
 		light.Brightness = 6 * (1 - clamp01(k))
 		local ds = r * 0.9 * easeOut(clamp01(k))
 		dust.Size = V(ds, ds, ds) * 0.6 -- Ball forması bərabər ölçü tələb edir

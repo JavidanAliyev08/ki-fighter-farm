@@ -10,11 +10,13 @@ local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 local ProximityPromptService = game:GetService("ProximityPromptService")
 local TweenService = game:GetService("TweenService")
-local Debris = game:GetService("Debris")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local JointPose = require(Shared:WaitForChild("JointPose")) -- AnimationConstraint / Motor6D pozaları
 local F = require(Shared:WaitForChild("FlightConfig"))
 local VisualSettings = require(Shared:WaitForChild("VisualSettings"))
+local Vfx = require(Shared:WaitForChild("Vfx"))
+local CameraShake = require(Shared:WaitForChild("CameraShake"))
 local remote = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("Flight") :: RemoteEvent
 
 local player = Players.LocalPlayer
@@ -45,30 +47,10 @@ local function anyDown(list): boolean
 	return false
 end
 
-local function fxPart(color: Color3, size: Vector3, cf: CFrame, tr: number): Part
-	local p = Instance.new("Part")
-	p.Anchored = true
-	p.CanCollide = false
-	p.CanQuery = false
-	p.CanTouch = false
-	p.CastShadow = false
-	p.Material = Enum.Material.Neon
-	p.Color = color
-	p.Size = size
-	p.CFrame = cf
-	p.Transparency = tr
-	p.Parent = workspace
-	return p
-end
-
--- halqa partlayışı (qalxma / atılma / enmə)
-local function ring(pos: Vector3, color: Color3, size: number, axis: CFrame?)
-	local p = fxPart(color, V(0.2, 2, 2), CFrame.new(pos) * (axis or CFrame.Angles(0, 0, math.pi / 2)), 0.2)
-	p.Shape = Enum.PartType.Cylinder
-	TweenService:Create(p, TweenInfo.new(0.45, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-		Size = V(0.2, size, size), Transparency = 1,
-	}):Play()
-	Debris:AddItem(p, 0.5)
+-- halqa partlayışı (qalxma / atılma / enmə); dir = halqanın baxdığı istiqamət (yoxdursa yerə paralel)
+local function ring(pos: Vector3, color: Color3, size: number, dir: Vector3?)
+	local cf = dir and CFrame.lookAt(pos, pos + dir) * CFrame.Angles(math.pi / 2, 0, 0) or CFrame.new(pos)
+	Vfx.ring(cf, color, size / 2, 0.45)
 end
 
 local toastLbl: TextLabel? = nil
@@ -121,47 +103,53 @@ local POSE = {
 }
 local R6 = { ["Right Hip"] = "RightHip", ["Left Hip"] = "LeftHip", ["Right Shoulder"] = "RightShoulder", ["Left Shoulder"] = "LeftShoulder" }
 
-local motorCache = setmetatable({}, { __mode = "k" }) -- [char] = { [key] = Motor6D }
-local function motors(char: Model)
-	local m = motorCache[char]
-	if m then return m end
-	m = {}
-	for _, d in ipairs(char:GetDescendants()) do
-		if d:IsA("Motor6D") then
-			local key = POSE.hover[d.Name] and d.Name or R6[d.Name]
-			if key then m[key] = d end
-		end
-	end
-	motorCache[char] = m
-	return m
-end
+local _ = R6 -- R6 adları artıq JointPose-da uyğunlaşdırılır
 
 local function lerp(a: number, b: number, k: number): number
 	return a + (b - a) * k
 end
 
--- k = 0 hover .. 1 fast; boost = sürətli pozanın yerinə boost
+-- k = 0 hover .. 1 fast; boost = sürətli pozanın yerinə boost. Hər ikisi yumşaq dəyişir (poza sıçramır).
+local mix = setmetatable({}, { __mode = "k" }) -- [char] = { k, b0, b, t }
 local function applyPose(char: Model, k: number, boost: boolean, t: number)
-	local m = motors(char)
-	local fast = boost and POSE.boost or POSE.fast
-	local bob = math.sin(t * 2.2) * 4 * (1 - k)
-	for key, motor in pairs(m) do
-		if motor.Parent then
-			local a, b = POSE.hover[key], fast[key]
-			local x = lerp(a[1], b[1], k)
-			if key == "RightKnee" or key == "LeftKnee" then x += bob end
-			motor.Transform = CFrame.Angles(RAD(x), RAD(lerp(a[2], b[2], k)), RAD(lerp(a[3], b[3], k)))
+	local m = mix[char]
+	if not m then
+		m = { k = k, b0 = 0, b = 0, t = t }
+		mix[char] = m
+	end
+	local dt = math.clamp(t - m.t, 0, 0.1)
+	m.t = t
+	m.k += (k - m.k) * (1 - math.exp(-7 * dt))
+	-- iki pilləli: qol yumşaq başlayır, yumşaq dayanır
+	local f = 1 - math.exp(-15 * dt)
+	m.b0 += ((boost and 1 or 0) - m.b0) * f
+	m.b += (m.b0 - m.b) * f
+	k = m.k
+	local hover = 1 - k
+	local bob = math.sin(t * 2.2) * 4 * hover
+	local drift = math.sin(t * 1.3) * 3 * hover
+	local flutter = math.sin(t * 17) * 1.5 * k -- sürətli uçuşda külək titrəməsi
+	for key, a in pairs(POSE.hover) do
+		local f, b = POSE.fast[key], POSE.boost[key]
+		local x = lerp(a[1], lerp(f[1], b[1], m.b), k)
+		local y = lerp(a[2], lerp(f[2], b[2], m.b), k)
+		local z = lerp(a[3], lerp(f[3], b[3], m.b), k)
+		if key == "RightKnee" then
+			x += bob + flutter
+		elseif key == "LeftKnee" then
+			x += bob * 0.6 - flutter
+		elseif key == "RightShoulder" then
+			z += drift
+		elseif key == "LeftShoulder" then
+			z -= drift
 		end
+		JointPose.set(char, "flight", key, CFrame.Angles(RAD(x), RAD(y), RAD(z)), true)
 	end
 end
 
 local function clearPose(char: Model?)
 	if not char then return end
-	local m = motorCache[char]
-	if not m then return end
-	for _, motor in pairs(m) do
-		if motor.Parent then motor.Transform = CFrame.new() end
-	end
+	JointPose.clear(char, "flight")
 end
 
 ---------------------------------------------------------------- aura (öz və digər oyunçular)
@@ -194,7 +182,37 @@ local function addAura(root: BasePart): Attachment
 	boost.Rate = 0
 	boost.Parent = att
 	att.Parent = root
+	-- əllərdən qalan nazik iz: yalnız sürətli uçuşda görünür
+	for _, name in { "RightHand", "LeftHand" } do
+		local hand = root.Parent and root.Parent:FindFirstChild(name)
+		if hand and hand:IsA("BasePart") and not Vfx.low() then
+			local t0, t1 = Instance.new("Attachment"), Instance.new("Attachment")
+			t0.Name, t1.Name = "FlightTrailA", "FlightTrailB"
+			t0.Position, t1.Position = V(0, 0.18, 0), V(0, -0.18, 0)
+			local tr = Instance.new("Trail")
+			tr.Name = "FlightTrail"
+			tr.Attachment0, tr.Attachment1 = t0, t1
+			tr.Color = ColorSequence.new(Color3.new(1, 1, 1), F.Colors.Aura)
+			tr.Transparency = NumberSequence.new(0.45, 1)
+			tr.WidthScale = NumberSequence.new(1, 0)
+			tr.Lifetime = 0.35
+			tr.LightEmission = 1
+			tr.FaceCamera = true
+			tr.Enabled = false
+			t0.Parent, t1.Parent, tr.Parent = hand, hand, att
+			att.Destroying:Once(function()
+				t0:Destroy()
+				t1:Destroy()
+			end)
+		end
+	end
 	return att
+end
+
+local function setTrails(att: Instance, on: boolean)
+	for _, d in att:GetChildren() do
+		if d:IsA("Trail") and d.Enabled ~= on then d.Enabled = on end
+	end
 end
 
 ---------------------------------------------------------------- uçuş
@@ -262,13 +280,18 @@ local function startFly()
 		vel = onGround and V(v0.X, F.TakeoffImpulse, v0.Z) or v0,
 		t0 = os.clock(), dashUntil = 0, dashDir = Vector3.zero, lastDash = 0,
 		zone = nil, zoneAt = 0, ground = nil, groundAt = 0, yaw = ao.CFrame.LookVector,
-		wantDir = Vector3.zero, boosting = false, frac = 0,
+		wantDir = Vector3.zero, boosting = false, frac = 0, roll = 0,
 	}
 	hum.PlatformStand = true
 	hum.AutoRotate = false
 	player:SetAttribute("FlyLocal", true)
 	remote:FireServer("Start")
-	ring(root.Position - V(0, 2.8, 0), F.Colors.Aura, 12)
+	local feet = root.Position - V(0, 2.8, 0)
+	ring(feet, F.Colors.Aura, 12)
+	if onGround then
+		Vfx.burst("dust", feet, Color3.fromRGB(205, 190, 170), 14, 1.1)
+		CameraShake.add(0.35, 0.25)
+	end
 end
 
 local function toggle()
@@ -285,7 +308,8 @@ local function flyDash()
 	s.lastDash = os.clock()
 	s.dashDir = dir.Unit
 	s.dashUntil = os.clock() + F.DashTime
-	ring(s.root.Position, Color3.new(1, 1, 1), 9, CFrame.lookAt(Vector3.zero, s.dashDir) * CFrame.Angles(0, math.pi / 2, 0))
+	ring(s.root.Position, Color3.new(1, 1, 1), 9, s.dashDir)
+	Vfx.burst("streak", s.root.Position - s.dashDir, F.Colors.Aura, 10)
 	local boost = s.aura:FindFirstChild("Boost") :: ParticleEmitter?
 	if boost then boost:Emit(18) end
 end
@@ -337,6 +361,13 @@ RunService.Heartbeat:Connect(function(dt)
 	local down = not typing and (anyDown(F.DownKeys) or touchDown)
 	local boosting = not typing and (keyDown(F.BoostKey) or touchBoost) and dir.Magnitude > 0.05
 	s.wantDir = dir
+	-- Ki Boost başlayanda: səs səddi halqası + yüngül titrəmə
+	if boosting and not s.boosting and t - (s.boomAt or 0) > 0.6 then
+		s.boomAt = t
+		ring(pos, F.Colors.Boost, 14, dir)
+		Vfx.burst("streak", pos, F.Colors.Boost, 12)
+		CameraShake.add(0.45, 0.3)
+	end
 	s.boosting = boosting
 
 	local speed = math.min(F.MaxSpeed, math.max(F.Speed, hum.WalkSpeed * F.WalkMult) * (boosting and F.BoostMult or 1))
@@ -377,14 +408,19 @@ RunService.Heartbeat:Connect(function(dt)
 	-- bədən: hərəkət istiqamətinə dönür, sürətlə irəli əyilir
 	local hv = V(s.vel.X, 0, s.vel.Z)
 	local frac = math.clamp(hv.Magnitude / math.max(1, speed / (boosting and F.BoostMult or 1)), 0, 1)
+	local rollT = 0
 	if hv.Magnitude > 4 then
+		-- dönəndə bədən dönmə tərəfinə yatır (bank)
+		local turn = s.yaw.Magnitude > 1e-3 and math.atan2(s.yaw.Z * hv.X - s.yaw.X * hv.Z, s.yaw.X * hv.X + s.yaw.Z * hv.Z) or 0
+		rollT = math.clamp(turn / math.max(dt, 1 / 240) * 0.16, -0.6, 0.6) * frac
 		s.yaw = hv.Unit
 	elseif flatLook.Magnitude > 1e-3 then
 		s.yaw = s.yaw:Lerp(flatLook.Unit, math.min(1, dt * 4))
 	end
 	local tilt = RAD(boosting and F.BoostTilt or F.Tilt) * frac
 	if s.vel.Y < -10 and frac < 0.3 then tilt -= RAD(10) end
-	s.ao.CFrame = CFrame.lookAt(Vector3.zero, s.yaw.Magnitude > 1e-3 and s.yaw or V(0, 0, -1)) * CFrame.Angles(-tilt, 0, 0)
+	s.roll += (rollT - s.roll) * (1 - math.exp(-5 * dt))
+	s.ao.CFrame = CFrame.lookAt(Vector3.zero, s.yaw.Magnitude > 1e-3 and s.yaw or V(0, 0, -1)) * CFrame.Angles(-tilt, 0, 0) * CFrame.Angles(0, s.roll * 0.3, s.roll)
 	s.frac = frac
 
 	-- aura
@@ -392,6 +428,7 @@ RunService.Heartbeat:Connect(function(dt)
 	local bst = s.aura:FindFirstChild("Boost") :: ParticleEmitter?
 	if aura then aura.Rate = boosting and 60 or 30 end
 	if bst then bst.Rate = (boosting or t < s.dashUntil) and 80 or 0 end
+	setTrails(s.aura, boosting or t < s.dashUntil or frac > 0.75)
 
 	-- avtomatik enmə: aşağı düyməsi ilə və ya əsasən şaquli enərkən yerə yaxın (yerə yaxın irəli süzülmə enmir)
 	local descending = down or (s.vel.Y < -8 and hv.Magnitude < math.abs(s.vel.Y))
@@ -400,6 +437,7 @@ RunService.Heartbeat:Connect(function(dt)
 		local hit = workspace:Raycast(pos, V(0, -(3 + F.LandDistance), 0), landParams)
 		if hit and hit.Instance.CanCollide then
 			ring(hit.Position + V(0, 0.2, 0), Color3.fromRGB(230, 220, 200), 10)
+			Vfx.burst("dust", hit.Position + V(0, 0.2, 0), hit.Instance:IsA("BasePart") and hit.Instance.Color or Color3.fromRGB(205, 190, 170), 12, 1)
 			stopFly()
 		end
 	end
@@ -435,6 +473,7 @@ RunService.Stepped:Connect(function()
 				local hv = (root :: BasePart).AssemblyLinearVelocity
 				local hs = V(hv.X, 0, hv.Z).Magnitude
 				applyPose(char :: Model, math.clamp(hs / F.Speed, 0, 1), hs > F.Speed * 1.4, t)
+				if o.att then setTrails(o.att, hs > F.Speed * 0.75) end
 			elseif o then
 				if o.att then o.att:Destroy() end
 				clearPose(o.char)

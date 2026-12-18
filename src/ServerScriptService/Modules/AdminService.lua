@@ -193,6 +193,13 @@ function Actions.Extras(player: Player, mode)
 	return res
 end
 
+-- Farm life (FarmLife.Admin): mode = potions | namek | playtime | mutate | clearMut | missions | missionsReset | reset
+function Actions.Life(player: Player, mode)
+	local ok, res = callApi("AdminLife", player, tostring(mode))
+	if not ok or type(res) ~= "table" then return { ok = false, msg = "Failed" } end
+	return res
+end
+
 function Actions.ChamberOpen(player: Player)
 	local st = ReplicatedStorage:FindFirstChild("EventState")
 	if not st then return { ok = false, msg = "EventState not found" } end

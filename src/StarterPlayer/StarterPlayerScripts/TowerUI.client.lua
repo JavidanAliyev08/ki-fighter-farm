@@ -13,6 +13,8 @@ local Config = require(Shared:WaitForChild("GameConfig"))
 local RankConfig = require(Shared:WaitForChild("RankConfig"))
 local TowerConfig = require(Shared:WaitForChild("TowerConfig"))
 local TraitConfig = require(Shared:WaitForChild("TraitConfig"))
+local BossDrops = require(Shared:WaitForChild("BossDrops"))
+local BossDropsUI = require(Shared:WaitForChild("BossDropsUI"))
 local FighterBuilder = require(Shared:WaitForChild("FighterBuilder"))
 local ButtonStyle = require(Shared:WaitForChild("ButtonStyle"))
 local PanelStyle = require(Shared:WaitForChild("PanelStyle"))
@@ -192,8 +194,21 @@ local side = frame(win, UDim2.new(0.28, -12, 1, -80), UDim2.new(0.72, 0, 0, 68),
 corner(side, 12)
 local rewardTitle = label(side, "Floor 1", UDim2.new(0.9, 0, 0.1, 0), UDim2.new(0.05, 0, 0.02, 0))
 local rewardStatus = label(side, "", UDim2.new(0.9, 0, 0.06, 0), UDim2.new(0.05, 0, 0.12, 0), Color3.fromRGB(110, 255, 120))
-local rewardList = frame(side, UDim2.new(0.9, 0, 0.6, 0), UDim2.new(0.05, 0, 0.2, 0), CARD, 1)
+local rewardList = Instance.new("ScrollingFrame") -- boss mərtəbəsində drop siyahısı uzundur: sürüşür
+rewardList.Size = UDim2.new(0.94, 0, 0.6, 0)
+rewardList.Position = UDim2.new(0.05, 0, 0.2, 0)
+rewardList.BackgroundTransparency = 1
+rewardList.BorderSizePixel = 0
+rewardList.ScrollBarThickness = 5
+rewardList.ScrollBarImageColor3 = Color3.fromRGB(150, 150, 190)
+rewardList.AutomaticCanvasSize = Enum.AutomaticSize.Y
+rewardList.CanvasSize = UDim2.new()
+rewardList.Parent = side
 do
+	local pad = Instance.new("UIPadding")
+	pad.PaddingTop, pad.PaddingBottom = UDim.new(0, 2), UDim.new(0, 2)
+	pad.PaddingLeft, pad.PaddingRight = UDim.new(0, 2), UDim.new(0, 10)
+	pad.Parent = rewardList
 	local l = Instance.new("UIListLayout")
 	l.Padding = UDim.new(0, 6)
 	l.SortOrder = Enum.SortOrder.LayoutOrder
@@ -267,6 +282,16 @@ local function rewardText(r)
 	return "💊", (cube and cube.name or tostring(r.id)), (cube and cube.color) or Color3.new(1, 1, 1)
 end
 
+-- Boss / mini-boss mərtəbəsinin drop şansları (server TowerFight qaydası: ilk keçid zəmanətli, Wrath 2 cəhd, Scavenger)
+local function bossDrops(floor: number)
+	local items = {}
+	for _, uid in pairs(state.team) do
+		if state.inventory[uid] then table.insert(items, state.inventory[uid]) end
+	end
+	local wrath = os.time() < (tonumber(player:GetAttribute("WrathUntil")) or 0)
+	return BossDrops.Tower(floor, TowerConfig.Enemy(floor, state.cycle).kind, floor > (state.best or 0), wrath, TraitConfig.DropLuck(items))
+end
+
 local function nextBossFrom(floor: number)
 	for f = floor, MAX do
 		local b = TowerConfig.Bosses[f]
@@ -321,6 +346,9 @@ local function refresh()
 	end
 	local shards = (TraitConfig.Shards[enemy.kind] or TraitConfig.Shards.grunt) * (first and TraitConfig.Shards.FirstClearMult or 1)
 	rewardCard(#rewards + 1, "🔮", "+" .. shards .. " Trait Shard" .. (shards > 1 and "s" or ""), Color3.fromRGB(190, 120, 255))
+	for i, d in ipairs(bossDrops(floor)) do
+		rewardCard(#rewards + 1 + i, d.icon, BossDrops.Percent(d.chance) .. "  " .. d.name, d.color)
+	end
 	local bf, b = nextBossFrom(floor)
 	nextBossLabel.Text = bf and ("Next Boss: Floor " .. bf .. "\n" .. b.name) or "Budokai complete!"
 
@@ -497,6 +525,16 @@ local teamCard = fighterCard(0.23, Color3.fromRGB(245, 245, 250), Color3.fromRGB
 local enemyCard = fighterCard(0.77, Color3.fromRGB(235, 50, 70), Color3.fromRGB(45, 18, 24), Color3.fromRGB(150, 45, 60))
 enemyCard.fill.BackgroundColor3 = Color3.fromRGB(230, 60, 80)
 
+-- Boss bar-ının altında drop plitələri (yalnız boss / mini-boss)
+local dropRow = Instance.new("Frame")
+dropRow.Name = "Drops"
+dropRow.BackgroundTransparency = 1
+dropRow.AnchorPoint = Vector2.new(0.5, 0)
+dropRow.Position = UDim2.fromScale(0.77, 0.85)
+dropRow.Size = UDim2.fromScale(0.42, 0.1)
+dropRow.Parent = bGui
+local dropStrip = BossDropsUI.new(dropRow)
+
 local function roundBtn(b)
 	local c = b:FindFirstChildOfClass("UICorner") or Instance.new("UICorner")
 	c.CornerRadius = UDim.new(1, 0)
@@ -591,6 +629,8 @@ local function playBattle(res, tok): boolean
 	setModel(enemyCard, eModel)
 	enemyCard.power.Text = "⚔️ " .. fmt(res.enemyPower)
 	enemyCard.order.Text = enemy.kind == "boss" and "👑" or (enemy.kind == "mini" and "💀" or "")
+	-- ən nadir 6 əşya (telefonda oxunsun); tam siyahı Budokai pəncərəsinin mükafat siyahısındadır
+	dropStrip.set(table.move(res.drops or {}, 1, 6, 1, {}))
 	local eMax = res.enemyPower * HITS
 	local eHp = eMax
 	setHp(enemyCard, eHp, eMax)
@@ -672,6 +712,7 @@ local function fight()
 		local waitFor = TowerConfig.FightCooldown + 0.1 - (os.clock() - lastCall)
 		if waitFor > 0 then task.wait(waitFor) end
 		lastCall = os.clock()
+		local drops = bossDrops(state.floor) -- döyüşdən əvvəlki şanslar (cavabdan sonra best artıq yenilənir)
 		local ok, res = pcall(RequestFn.InvokeServer, RequestFn, "TowerFight", team, state.floor)
 		if not alive(tok) then return end
 		if not ok or type(res) ~= "table" or not res.ok then
@@ -689,6 +730,7 @@ local function fight()
 				state.downed[uid] = os.time() + TowerConfig.KORecoverSeconds
 			end
 		lastRes = res
+		res.drops = drops
 		if not playBattle(res, tok) then return end
 		local nextFloor = res.win
 			if res.win and res.cycled then

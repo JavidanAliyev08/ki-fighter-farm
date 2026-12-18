@@ -9,7 +9,7 @@ local C = {}
 
 C.Name = "THE LEGENDARY SUPER SAIYAN"
 C.MaxHP = 3e11          -- 300B
-C.DpsPerPower = 10        -- hər saniyə: EffectivePower(boss gücü) × bu. Balans (2026-12): ~25M güc 5 nəfər ~4-6 dəq, solo ~20 dəq (əvvəl 6.8)
+C.DpsPerPower = 13        -- hər saniyə: EffectivePower(boss gücü) × bu. Balans (2026-12): ~25M güc 5 nəfər ~4-6 dəq, solo ~20 dəq (bu vaxtlar 10 ilə idi; +30%: boss zərbəni az alırdı)
 C.PlayerDmgMult = 0.75    -- bütün skill-lərin oyunçuya zərəri × bu (balans: boss çox güclü idi)
 -- Zərər əyrisi: güc DamageRef-dən yuxarı olanda zərər (güc/ref)^DamageExp ilə artır — late game boss-u saniyələrə keçmir
 -- (5.8B güc solo: ~1 dəq -> ~4 dəq), 8-16 saatlıq oyunçulara az təsir edir
