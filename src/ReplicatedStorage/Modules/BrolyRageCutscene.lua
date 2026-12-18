@@ -66,7 +66,7 @@ M.Shots = {
 	{ cam = "Cam6", t = 24.0, dur = 5.0, style = "Dolly", back = 5, rise = -1, fov = { 56, 50 }, blend = 0.7, ease = "Quad" },
 	-- 29-42: ki günbəzi -> qırmızı gözlər -> yaşıl sütun -> yuxarıdan görünüş -> xaç partlayışı -> səma
 	{ cam = "Cam7", t = 29.0, dur = 2.2, style = "BehindPlayer", back = 14, rise = 5, lookY = 7, fallback = "Cam3", fov = { 62, 58 }, blend = 0.25, ease = "Sine" },
-	{ cam = "Cam7", t = 31.2, dur = 1.8, style = "Pan", pitch = 8, fov = { 30, 24 }, ease = "Sine" },
+	{ cam = "Cam7", t = 31.2, dur = 1.8, style = "Pan", pitch = 4, face = 8, fov = { 34, 28 }, ease = "Sine" },
 	{ cam = "Cam8", t = 33.0, dur = 3.0, style = "BehindPlayer", back = 16, rise = 4, lookY = 24, fallback = "Cam8", fov = { 64, 70 }, blend = 0.3, ease = "Sine" },
 	{ cam = "Cam8", t = 36.0, dur = 2.0, style = "TopDown", height = 30, toHeight = 15, fov = { 62, 52 }, ease = "Quad", dir = "Out" },
 	{ cam = "Cam9", t = 38.0, dur = 1.3, style = "Front", dist = 75, fov = { 70, 78 }, ease = "Quart", dir = "Out" },
