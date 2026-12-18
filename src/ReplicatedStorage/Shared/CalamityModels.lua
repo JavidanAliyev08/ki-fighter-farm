@@ -5,6 +5,7 @@
 --   CalamityModels.Poser(model)         -> { Apply(pose, base?) }  Rig.Solve + BulkMoveTo ilə pozalama
 --   CalamityModels.SuperShenron(origin, target) -> dragon { model, Update(t), jaw, headExtra, headNow, SetEyes(k), SetAlpha(a), MouthPos(), Sparkle(n) }
 -- Modellər "KFF_Fighter" tag-ı ALMIR (FighterIdle onlara toxunmur).
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Rig = require(script.Parent:WaitForChild("FighterRig"))
 
 local M = {}
@@ -288,24 +289,473 @@ local function place(m: Model, cf: CFrame, scale: number?): Model
 	return m
 end
 
+-- Mesh başların üzü: şablondakı yapışdırılmış gözlər səthdən aralı idi (bəbək havada qalırdı, Rosé-də iki cüt göz).
+-- Nöqtələr mesh-ə şüa atıb ölçülüb: p = səth nöqtəsi, n = normal (model fəzası, baş ref ölçüsündə olanda).
+-- Mesh dəyişsə (başqa MeshId) şablon olduğu kimi qalır: yeni mesh üçün nöqtələri yenidən ölçmək lazımdır.
+local FACE_PARTS = {
+	EyeWhite = true, LashTop = true, LashBot = true, Brow = true, EyeRim = true, Iris = true, Pupil = true,
+	EyeShine = true, MouthMain = true, MouthSmirk = true,
+}
+local FACES: { [string]: any } = {
+	Zamasu = {
+		mesh = "rbxassetid://92220715735267",
+		pos = V(0.10889, 6.37675, -0.26586), size = V(2.68943, 2.56044, 2.06617),
+		eyes = { { p = V(0.29, 5.86, -1.025), n = V(0.33, -0.14, -0.93) }, { p = V(-0.29, 5.86, -1.018), n = V(-0.33, -0.14, -0.93) } },
+		w = 0.42, h = 0.18, tilt = 0.18, iris = 0.135, white = RGB(250, 252, 255), lash = RGB(24, 28, 40), irisC = RGB(120, 132, 168),
+		-- sol gözün teksturadakı uzanmış izi
+		patch = { { p = V(-0.6, 5.9, -0.84), n = V(-0.68, -0.1, -0.72) } },
+		patchSize = V(0.34, 0.27, 0.1), skin = RGB(136, 168, 106),
+	},
+	-- 2-ci import (19.12): 180° tərs gəlib, ayaq mesh-lərində yad çubuqlar var (ayaqlar Rosé modelindən götürülür)
+	GokuBlack2 = {
+		mesh = "rbxassetid://109230354625507", flip = true, legsFrom = "GokuBlackRose", socket = 0.74,
+		pos = V(0.01221, 6.83185, 0.02869), size = V(2.81916, 3.06782, 2.93825),
+		eyes = { { p = V(0.33, 6.08, -0.935), n = V(0.47, -0.08, -0.88) }, { p = V(-0.35, 6.08, -0.925), n = V(-0.47, -0.08, -0.88) } },
+		iris = 0.13, irisC = RGB(48, 44, 58),
+	},
+	GokuBlack = {
+		-- göz ağı və qaşlar teksturada düzgün çəkilib: yalnız bəbəklər
+		mesh = "rbxassetid://99841330602180",
+		pos = V(0.05755, 6.5838, 0.08567), size = V(3.68296, 2.98177, 2.71799),
+		eyes = { { p = V(0.35, 5.815, -0.854), n = V(0.49, -0.08, -0.87) }, { p = V(-0.33, 5.815, -0.866), n = V(-0.46, -0.08, -0.88) } },
+		iris = 0.11, irisC = RGB(48, 44, 58),
+		handSkin = RGB(201, 155, 125), handZ = { R = -0.07, L = 0.05 },
+	},
+	GokuBlackRose = {
+		mesh = "rbxassetid://84406456805371",
+		pos = V(0.0623, 6.84063, 0.03881), size = V(2.8891, 3.15799, 2.73477),
+		eyes = { { p = V(0.29, 6.04, -0.885), n = V(0.384, -0.08, -0.92) }, { p = V(-0.29, 6.04, -0.888), n = V(-0.384, -0.08, -0.92) } },
+		w = 0.36, h = 0.18, tilt = 0.2, iris = 0.135, white = RGB(252, 252, 255), lash = RGB(20, 16, 24), irisC = RGB(150, 138, 178),
+		handSkin = RGB(196, 177, 159), handZ = { R = -0.07, L = 0.05 },
+		brow = RGB(236, 96, 172), mouth = { p = V(0.02, 5.62, -0.872), n = V(0.02, -0.15, -0.99) },
+		-- teksturadakı köhnə gözlər üzün yanındadır: dəri rəngli örtük
+		patch = { { p = V(0.55, 6.27, -0.74), n = V(0.72, -0.04, -0.69) }, { p = V(-0.55, 6.27, -0.725), n = V(-0.72, -0.04, -0.69) } },
+		patchSize = V(0.54, 0.42, 0.08), skin = RGB(200, 179, 168),
+	},
+}
+
+local function fitFace(m: Model, name: string)
+	local head = m:FindFirstChild("head_geom", true)
+	if not (head and head:IsA("MeshPart")) then return end
+	local f = nil
+	for key, spec in pairs(FACES) do
+		if spec.mesh == head.MeshId and key:find(name, 1, true) == 1 then f = spec end
+	end
+	if not f then
+		warn(("[CalamityModels] %s: yeni baş mesh-i (%s), FACES-də nöqtələri yoxdur"):format(name, head.MeshId))
+		return
+	end
+	for _, d in ipairs(m:GetDescendants()) do
+		if d:IsA("BasePart") and FACE_PARTS[d.Name] then d:Destroy() end
+	end
+	if f.flip then
+		for _, d in ipairs(m:GetDescendants()) do
+			if d:IsA("BasePart") and d:GetAttribute("Bone") and not d.Name:find("^Socket") then
+				d.CFrame = A(0, PI, 0) * d.CFrame
+			end
+		end
+	end
+	if f.socket then
+		for _, d in ipairs(m:GetDescendants()) do
+			if d:IsA("BasePart") and d.Name:find("^SocketShoulder") then d.Size *= f.socket end
+		end
+	end
+	local donor = f.legsFrom and ReplicatedStorage.GokuBlackMeshes:FindFirstChild(f.legsFrom)
+	if donor then
+		for _, nm in ipairs({ "left_leg_geom", "right_leg_geom" }) do
+			local old, new = m:FindFirstChild(nm, true), donor:FindFirstChild(nm, true)
+			if old and new then
+				local leg = new:Clone()
+				leg.Parent = old.Parent
+				old:Destroy()
+			end
+		end
+	end
+	local k = head.Size / f.size
+	-- out = səthdən çıxan hissə; ellipsoidin qalanı başın içində qalır, ona görə yandan da aralı görünmür
+	local function blob(nm: string, e: any, x: number, y: number, size: Vector3, out: number, roll: number, color: Color3, neon: boolean?)
+		local pos = head.Position + (e.p - f.pos) * k
+		local cf = CFrame.lookAt(pos, pos + e.n) * A(0, 0, roll) * CFrame.new(x, y, size.Z / 2 - out)
+		local p = newPart(m, nm, size, cf, color, { CastShadow = false, Material = neon and Enum.Material.Neon or Enum.Material.SmoothPlastic })
+		local sm = Instance.new("SpecialMesh")
+		sm.MeshType = Enum.MeshType.Sphere
+		sm.Parent = p
+		p:SetAttribute("Bone", "Head")
+	end
+	-- yumruqların çöl tərəfində tekstura ləkəsi var (mavi / metal zolaq): dəri rəngli hamar örtük
+	for side, z in pairs(f.handZ or {}) do
+		local arm = m:FindFirstChild(side == "R" and "right_arm_geom" or "left_arm_geom", true)
+		if arm and arm:IsA("BasePart") then
+			local sx = side == "R" and 1 or -1
+			local p = newPart(m, "HandCover", V(0.52, 0.5, 1.08), CFrame.new(1.62 * sx, arm.Position.Y - arm.Size.Y / 2 + 0.17, z), f.handSkin, { CastShadow = false })
+			local sm = Instance.new("SpecialMesh")
+			sm.MeshType = Enum.MeshType.Sphere
+			sm.Parent = p
+			p:SetAttribute("Bone", "UArm" .. side)
+		end
+	end
+	for _, e in ipairs(f.patch or {}) do
+		blob("FacePatch", e, 0, 0, f.patchSize, 0.016, 0, f.skin)
+	end
+	if f.mouth then
+		blob("MouthMain", f.mouth, 0, 0, V(0.2, 0.032, 0.06), 0.02, 0, f.lash)
+		blob("MouthSmirk", f.mouth, 0.1, 0.018, V(0.09, 0.028, 0.06), 0.018, 0.5, f.lash)
+	end
+	for _, e in ipairs(f.eyes) do
+		local sx = e.p.X > 0 and 1 or -1
+		local i = f.iris
+		if f.white then
+			blob("EyeWhite", e, 0, 0, V(f.w, f.h, 0.08), 0.02, f.tilt * sx, f.white)
+			blob("LashTop", e, 0.01 * sx, f.h * 0.4, V(f.w * 1.1, 0.075, 0.09), 0.034, f.tilt * sx, f.lash)
+			blob("LashBot", e, 0, -f.h * 0.46, V(f.w * 0.72, 0.026, 0.08), 0.024, f.tilt * sx, f.lash)
+		end
+		if f.brow then
+			blob("Brow", e, 0.01 * sx, f.h * 0.46 + 0.1, V(f.w * 1.15, 0.085, 0.1), 0.04, (f.tilt + 0.12) * sx, f.brow)
+		end
+		blob("Iris", e, -0.02 * sx, 0, V(i, i * 1.08, 0.03), 0.034, 0, f.irisC)
+		blob("Pupil", e, -0.02 * sx, 0, V(i * 0.5, i * 0.56, 0.02), 0.038, 0, RGB(12, 12, 16))
+		blob("EyeShine", e, -0.02 * sx + i * 0.2, i * 0.24, V(i * 0.26, i * 0.26, 0.014), 0.042, 0, RGB(255, 255, 255), true)
+	end
+end
+
+local function fromTemplate(name: string): Model?
+	local folder = ReplicatedStorage:FindFirstChild("GokuBlackMeshes")
+	local tpl = folder and folder:FindFirstChild(name)
+	if tpl and tpl:IsA("Model") then
+		local m = tpl:Clone()
+		fitFace(m, name)
+		return m
+	end
+	return nil
+end
+
 function M.Zamasu(cf: CFrame, scale: number?): Model
-	return place(humanoid(ZAMASU), cf, scale)
+	return place(fromTemplate("Zamasu") or humanoid(ZAMASU), cf, scale)
+end
+
+local function meshTpl(name: string): MeshPart?
+	for _, rootName in ipairs({ "FighterMeshes", "VerdantBossMeshes" }) do
+		local root = ReplicatedStorage:FindFirstChild(rootName)
+		local t = root and root:FindFirstChild(name, true)
+		if t and t:IsA("MeshPart") then return t end
+	end
+	return nil
+end
+
+-- Ultra-detailed sculpted Goku Black (Base & Super Saiyan Rosé) matching Beerus/Frieza/Zamasu cel-shaded art style.
+-- Uses Blender MeshParts (FHead, FChest, FBoot, FistL/R, BrowL/R, HairMass, HairSpike) + smooth sculpted SpecialMesh details.
+-- Preserves FighterRig v2 Bone attributes, 2 "Palm" anchors (LArmL/R), and ^Spike/^Hair/Brow naming for BlackGokuRoseCutscene.
+local function gokuBlackSculpt(isRose: boolean): Model
+	local m = Instance.new("Model")
+	m.Name = isRose and "GokuBlackRose" or "GokuBlack"
+	m:SetAttribute("Rig", Rig.Version)
+	m:SetAttribute("LookV", 1)
+
+	local AT = CFrame.new
+	local bone = "Pelvis"
+	local function P(name: string, size: Vector3, cf: CFrame, color: Color3, props: { [string]: any }?, class: string?): BasePart
+		local p = newPart(m, name, size, cf, color, props, class)
+		p:SetAttribute("Bone", bone)
+		return p
+	end
+	local function S(name: string, size: Vector3, cf: CFrame, color: Color3, props: { [string]: any }?): BasePart
+		local p = P(name, size, cf, color, props)
+		local sm = Instance.new("SpecialMesh")
+		sm.MeshType = Enum.MeshType.Sphere
+		sm.Parent = p
+		return p
+	end
+	local function C(name: string, h: number, d: number, cf: CFrame, color: Color3, props: { [string]: any }?): BasePart
+		local pr = props and table.clone(props) or {}
+		pr.Shape = Enum.PartType.Cylinder
+		return P(name, V(h, d, d), cf * A(0, 0, PI / 2), color, pr)
+	end
+	local function MPart(tplName: string, name: string, size: Vector3, cf: CFrame, color: Color3, props: { [string]: any }?): BasePart?
+		local t = meshTpl(tplName)
+		if not t then return nil end
+		local p = t:Clone()
+		p.Name = name
+		p.Size = size
+		p.CFrame = cf
+		p.Color = color
+		p.Material = Enum.Material.SmoothPlastic
+		p.Anchored = true
+		p.CanCollide = false
+		p.CanTouch = false
+		p.CanQuery = false
+		p.Massless = true
+		if props then
+			for k, v in pairs(props) do (p :: any)[k] = v end
+		end
+		p:SetAttribute("Bone", bone)
+		p.Parent = m
+		return p
+	end
+
+	local INK        = RGB(14, 14, 20)
+	local SKIN       = isRose and RGB(246, 208, 182) or RGB(242, 200, 162)
+	local SKIN_SHADE = isRose and RGB(214, 170, 146) or RGB(206, 160, 124)
+	local GI         = RGB(74, 78, 94)
+	local GI_HI      = RGB(100, 106, 126)
+	local GI_SHADE   = RGB(50, 54, 68)
+	local GI_TRIM    = RGB(28, 30, 40)
+	local UNDER      = RGB(24, 24, 32)
+	local UNDER_HI   = RGB(42, 44, 56)
+	local PANTS      = RGB(34, 36, 46)
+	local PANTS_HI   = RGB(52, 56, 70)
+	local SASH       = RGB(186, 24, 46)
+	local SASH_HI    = RGB(224, 48, 72)
+	local SASH_DK    = RGB(116, 12, 28)
+	local BOOT_W     = RGB(240, 242, 250)
+	local BOOT_SHADE = RGB(194, 198, 214)
+	local BOOT_SOLE  = RGB(26, 28, 36)
+	local GOLD       = RGB(248, 206, 72)
+	local SILVER     = RGB(230, 238, 250)
+	local EMERALD    = RGB(48, 236, 128)
+	local EMERALD_HI = RGB(145, 255, 196)
+
+	local HAIR_BASE  = isRose and RGB(248, 92, 168) or RGB(24, 24, 32)
+	local HAIR_HI    = isRose and RGB(255, 182, 226) or RGB(58, 64, 86)
+	local HAIR_DK    = isRose and RGB(178, 32, 108) or RGB(14, 14, 20)
+	local BROW_C     = isRose and RGB(255, 118, 188) or RGB(18, 18, 24)
+	local IRIS_C     = isRose and RGB(192, 174, 206) or RGB(44, 40, 54)
+	local ROSE_GLOW  = RGB(255, 86, 182)
+
+	local METAL      = { Material = Enum.Material.Metal, Reflectance = 0.24 }
+	local NEON       = { Material = Enum.Material.Neon }
+	local GLASS      = { Material = Enum.Material.Glass, Reflectance = 0.25 }
+
+	local root = newPart(m, "HumanoidRootPart", V(2, 5.6, 1), AT(0, ROOT_Y, 0), GI, { Transparency = 1 })
+	root.PivotOffset = AT(0, -ROOT_Y, 0)
+	m.PrimaryPart = root
+
+	-- 1. Pelvis: 22-segment flared sleeveless gi skirt + layered crimson obi sash & knot
+	bone = "Pelvis"
+	S("HipsCore", V(1.98, 0.88, 1.14), AT(0, 2.74, 0), PANTS)
+	local segs = 22
+	local y0, y1 = 1.94, 2.98
+	local sh = y1 - y0
+	local yMid = (y0 + y1) / 2
+	for i = 1, segs do
+		local a = (i - 0.5) / segs * PI * 2
+		local sx, sz = math.sin(a), -math.cos(a)
+		if not (sz < -0.955) then
+			local pTop = V(sx * 1.02, y1, sz * 0.58)
+			local pBot = V(sx * 1.14, y0, sz * 0.68)
+			local mid = (pTop + pBot) / 2
+			local outDir = V(sx / 1.14, 0, sz / 0.68).Unit
+			local upDir = (pTop - pBot).Unit
+			local rightDir = upDir:Cross(outDir).Unit
+			local panelCF = CFrame.fromMatrix(mid, rightDir, upDir)
+			local panelW = 2 * PI * 1.12 / segs + 0.04
+			local col = (math.abs(sx) > 0.65) and GI_SHADE or ((sz < -0.4) and GI_HI or GI)
+			P("GiSkirt", V(panelW, (pTop - pBot).Magnitude, 0.09), panelCF, col)
+			P("GiSkirtHem", V(panelW + 0.01, 0.075, 0.11), panelCF * AT(0, -sh / 2 + 0.035, 0), GI_TRIM)
+			P("GiSkirtInk", V(panelW + 0.01, 0.028, 0.115), panelCF * AT(0, -sh / 2 + 0.08, 0), INK)
+		end
+	end
+	for _, sx in ipairs({ -1, 1 }) do
+		P("GiSlitTrim", V(0.065, sh + 0.02, 0.12), AT(0.24 * sx, yMid, -0.63) * A(-0.09, -0.14 * sx, -0.05 * sx), INK)
+	end
+
+	S("SashMain",  V(2.18, 0.44, 1.28), AT(0, 3.12, 0), SASH)
+	S("SashTop",   V(2.14, 0.13, 1.24), AT(0, 3.29, 0), SASH_HI)
+	S("SashBot",   V(2.20, 0.11, 1.30), AT(0, 2.95, 0), SASH_DK)
+	S("SashLine1", V(2.20, 0.04, 1.30), AT(0, 3.18, 0), SASH_DK)
+	S("SashLine2", V(2.21, 0.04, 1.31), AT(0, 3.04, 0), SASH_DK)
+	P("SashKnotBase", V(0.38, 0.36, 0.22), AT(-0.60, 3.10, -0.60) * A(0, 0.22, 0.08), SASH_HI)
+	P("SashKnotWrap", V(0.18, 0.40, 0.26), AT(-0.60, 3.10, -0.62) * A(0, 0.22, -0.06), SASH_DK)
+	P("SashKnotTop",  V(0.36, 0.06, 0.24), AT(-0.60, 3.28, -0.60) * A(0, 0.22, 0.08), INK)
+	P("SashTailA",     V(0.24, 1.16, 0.07), AT(-0.54, 2.46, -0.71) * A(-0.11, 0.16, 0.10), SASH)
+	P("SashTailAEdge", V(0.035, 1.16, 0.08), AT(-0.42, 2.46, -0.70) * A(-0.11, 0.16, 0.10), SASH_DK)
+	P("SashTailATip",  V(0.24, 0.22, 0.07), AT(-0.48, 1.80, -0.78) * A(-0.11, 0.16, 0.10) * A(PI, 0, 0), SASH, nil, "WedgePart")
+	P("SashTailB",     V(0.20, 0.88, 0.065), AT(-0.74, 2.58, -0.68) * A(-0.09, -0.16, -0.16), SASH_HI)
+	P("SashTailBTip",  V(0.20, 0.18, 0.065), AT(-0.81, 2.08, -0.73) * A(-0.09, -0.16, -0.16) * A(PI, 0, 0), SASH_HI, nil, "WedgePart")
+
+	-- 2. Legs: smooth baggy pants + canon white Kai boots (FBoot)
+	for _, sx in ipairs({ -1, 1 }) do
+		local side = sx > 0 and "R" or "L"
+		bone = "ULeg" .. side
+		S("Thigh",     V(0.98, 1.32, 1.06), AT(0.51 * sx, 2.22, 0), PANTS)
+		S("ThighFold", V(0.58, 0.86, 0.78), AT(0.56 * sx, 2.18, -0.16), PANTS_HI)
+
+		bone = "LLeg" .. side
+		S("Shin",          V(1.00, 1.16, 1.04), AT(0.52 * sx, 1.38, 0), PANTS)
+		S("PantsBillow",   V(1.08, 0.64, 1.08), AT(0.52 * sx, 1.04, 0), PANTS)
+		C("BootCuffDark",  0.14, 0.94, AT(0.52 * sx, 0.88, 0.01), BOOT_SOLE)
+		C("BootCuffWhite", 0.22, 0.90, AT(0.52 * sx, 0.74, 0.01), BOOT_W)
+		C("BootCuffRim",   0.04, 0.93, AT(0.52 * sx, 0.83, 0.01), INK)
+
+		bone = "Foot" .. side
+		local boot = MPart("FBoot", "Boot", V(0.86, 0.76, 1.38), AT(0.52 * sx, 0.39, -0.14), BOOT_W)
+		if not boot then
+			S("Boot", V(0.86, 0.74, 1.34), AT(0.52 * sx, 0.38, -0.14), BOOT_W)
+		end
+		P("BootFrontLine", V(0.05, 0.38, 0.64), AT(0.52 * sx, 0.36, -0.44) * A(0.32, 0, 0), BOOT_SHADE)
+		P("BootAnkleBand", V(0.88, 0.08, 0.94), AT(0.52 * sx, 0.64, 0.02), BOOT_SOLE)
+		P("BootSole",      V(0.88, 0.11, 1.40), AT(0.52 * sx, 0.055, -0.15), BOOT_SOLE)
+	end
+
+	-- 3. Chest: sculpted FChest + V-lapels + black turtleneck
+	bone = "Chest"
+	S("Abdomen",  V(1.74, 0.96, 1.02), AT(0, 3.56, 0), GI_SHADE)
+	P("AbCenter", V(0.055, 0.86, 0.08), AT(0, 3.64, -0.51), INK)
+
+	local chest = MPart("FChest", "Torso", V(2.28, 1.34, 1.16), AT(0, 4.46, 0), GI)
+	if not chest then
+		S("Torso", V(2.26, 1.36, 1.16), AT(0, 4.46, 0), GI)
+	end
+	for _, sx in ipairs({ -1, 1 }) do
+		P("GiShoulderTop",  V(0.72, 0.16, 1.16), AT(0.84 * sx, 5.06, 0) * A(0, 0, -0.12 * sx), GI_HI)
+		P("GiShoulderTrim", V(0.08, 1.06, 1.16), AT(1.12 * sx, 4.56, 0), GI_TRIM)
+		P("LapelBand",      V(0.26, 1.32, 0.09), AT(0.28 * sx, 4.50, -0.57) * A(0, 0, -0.34 * sx), GI_HI)
+		P("LapelInnerInk",  V(0.05, 1.34, 0.10), AT(0.16 * sx, 4.50, -0.59) * A(0, 0, -0.34 * sx), INK)
+		P("LapelOuterInk",  V(0.04, 1.30, 0.095), AT(0.40 * sx, 4.50, -0.575) * A(0, 0, -0.34 * sx), GI_SHADE)
+		P("ChestFold",      V(0.42, 0.035, 0.06), AT(0.68 * sx, 4.30, -0.56) * A(0, 0, 0.16 * sx), GI_SHADE)
+		P("BackSeam",       V(0.06, 1.24, 0.07), AT(0.46 * sx, 4.44, 0.56) * A(0, 0, 0.14 * sx), GI_TRIM)
+	end
+	P("UndershirtV",   V(0.68, 0.82, 0.08), AT(0, 4.78, -0.565), UNDER)
+	C("Turtleneck",    0.58, 0.86, AT(0, 5.14, 0), UNDER)
+	C("TurtleneckHi",  0.07, 0.89, AT(0, 5.38, 0), UNDER_HI)
+	C("TurtleneckRim", 0.04, 0.90, AT(0, 5.42, 0), INK)
+	C("Neck",          0.44, 0.62, AT(0, 5.44, 0), SKIN_SHADE)
+
+	-- 4. Arms: tailored sleeveless shoulder cap + sleek black sleeves + sculpted fists + Time Ring
+	for _, sx in ipairs({ -1, 1 }) do
+		local side = sx > 0 and "R" or "L"
+		bone = "UArm" .. side
+		P("ShoulderCap",   V(0.64, 0.42, 1.02), AT(1.18 * sx, 4.86, 0) * A(0, 0, -0.28 * sx), GI)
+		P("ShoulderCapHi", V(0.60, 0.09, 1.00), AT(1.16 * sx, 5.04, 0) * A(0, 0, -0.28 * sx), GI_HI)
+		P("ShoulderInk",   V(0.66, 0.055, 1.04), AT(1.22 * sx, 4.65, 0) * A(0, 0, -0.28 * sx), INK)
+		C("UpperArm",      1.16, 0.66, AT(1.32 * sx, 4.14, 0), UNDER)
+		S("ElbowSmooth",   V(0.64, 0.56, 0.64), AT(1.33 * sx, 3.56, 0), UNDER)
+
+		bone = "LArm" .. side
+		C("Forearm",   0.98, 0.60, AT(1.33 * sx, 3.10, 0), UNDER)
+		C("WristBand", 0.16, 0.65, AT(1.33 * sx, 2.64, 0), UNDER_HI)
+		C("WristInk",  0.045, 0.67, AT(1.33 * sx, 2.57, 0), INK)
+
+		local fist = MPart(sx > 0 and "FistL" or "FistR", "Hand", V(0.74, 0.72, 0.66), AT(1.33 * sx, 2.24, -0.02), SKIN)
+		if not fist then
+			S("Hand", V(0.66, 0.64, 0.66), AT(1.33 * sx, 2.24, 0), SKIN)
+		end
+		P("Palm", V(0.32, 0.32, 0.32), AT(1.33 * sx, 2.24, -0.06), SKIN, { Transparency = 1 })
+
+		-- Canon Silver Time Ring on right index finger
+		if sx > 0 then
+			C("TimeRing", 0.065, 0.21, AT(1.22, 2.15, -0.24) * A(0.45, 0, 0.15), SILVER, METAL)
+			S("TimeRingGlint", V(0.06, 0.06, 0.06), AT(1.21, 2.15, -0.33), RGB(255, 255, 255), NEON)
+		end
+	end
+
+	-- 5. Head: sculpted FHead + sharp anime face + emerald Potara earring
+	bone = "Head"
+	local HC = V(0, 5.94, 0)
+	local function hc(x: number, y: number, z: number): CFrame
+		return AT(HC + V(x, y, z))
+	end
+	local head = MPart("FHead", "Head", V(1.38, 1.48, 1.38), hc(0, -0.04, 0), SKIN)
+	if not head then
+		S("Head", V(1.38, 1.46, 1.38), hc(0, 0, 0), SKIN)
+	end
+	P("Nose",       V(0.10, 0.22, 0.12), hc(0, -0.09, -0.66) * A(0.14, 0, 0), SKIN_SHADE, nil, "WedgePart")
+	S("ChinShade",  V(0.24, 0.07, 0.07), hc(0, -0.50, -0.53), SKIN_SHADE)
+	P("MouthMain",  V(0.24, 0.032, 0.04), hc(-0.04, -0.35, -0.59) * A(0, 0, 0.08), INK)
+	P("MouthSmirk", V(0.13, 0.030, 0.04), hc(0.12, -0.315, -0.57) * A(0, -0.34, 0.42), INK)
+	P("LowerLip",   V(0.12, 0.020, 0.04), hc(-0.02, -0.40, -0.58), SKIN_SHADE)
+
+	for _, sx in ipairs({ -1, 1 }) do
+		local yaw = A(0, -0.34 * sx, 0)
+		local ec = hc(0.28 * sx, 0.00, -0.615) * yaw
+		P("LashTop",  V(0.39, 0.056, 0.05), ec * AT(0.01 * sx, 0.105, -0.016) * A(0, 0, 0.20 * sx), INK)
+		P("LashWing", V(0.13, 0.034, 0.05), ec * AT(0.20 * sx, 0.142, -0.012) * A(0, 0, 0.36 * sx), INK)
+		P("LashBot",  V(0.30, 0.026, 0.05), ec * AT(0, -0.082, -0.012) * A(0, 0, 0.08 * sx), INK)
+		S("EyeWhite", V(0.34, 0.185, 0.06), ec * AT(0, 0.008, 0), RGB(252, 252, 255))
+		S("Iris",     V(0.16, 0.175, 0.06), ec * AT(-0.02 * sx, 0.005, -0.014), IRIS_C)
+		S("Pupil",    V(0.075, 0.095, 0.06), ec * AT(-0.02 * sx, 0.005, -0.024), INK)
+		S("EyeShine", V(0.050, 0.050, 0.04), ec * AT(0.025 * sx, 0.042, -0.034), RGB(255, 255, 255), NEON)
+		P("EyeCrease",V(0.17, 0.020, 0.04), ec * AT(-0.02 * sx, -0.125, -0.005) * A(0, 0, 0.14 * sx), SKIN_SHADE)
+
+		local brow = MPart(sx > 0 and "BrowL" or "BrowR", "Brow", V(0.44, 0.115, 0.10), hc(0.28 * sx, 0.185, -0.61) * yaw * A(0, 0, 0.24 * sx), BROW_C)
+		if not brow then
+			P("Brow", V(0.42, 0.085, 0.08), hc(0.28 * sx, 0.185, -0.61) * yaw * A(0, 0, 0.24 * sx), BROW_C)
+		end
+		S("EarOuter", V(0.17, 0.36, 0.24), hc(0.67 * sx, -0.05, 0.02) * A(0, 0, -0.08 * sx), SKIN)
+		S("EarInner", V(0.09, 0.22, 0.14), hc(0.71 * sx, -0.06, -0.01), SKIN_SHADE)
+	end
+
+	-- Emerald & Gold Potara Earring (Left Ear: -X)
+	C("PotaraRing", 0.05, 0.20, hc(-0.72, -0.27, 0.03) * A(0, PI / 2, 0), GOLD, METAL)
+	C("PotaraStem", 0.12, 0.042, hc(-0.73, -0.37, 0.03), GOLD, METAL)
+	S("PotaraGem",  V(0.22, 0.24, 0.22), hc(-0.73, -0.49, 0.03), EMERALD, GLASS)
+	S("PotaraCore", V(0.12, 0.14, 0.12), hc(-0.73, -0.49, 0.03), EMERALD_HI, NEON)
+
+	-- 6. Hair: sculpted curved HairMass + HairSpike clusters (Base vs Super Saiyan Rosé)
+	local function addSpike(name: string, basePos: Vector3, rot: CFrame, w: number, h: number, depth: number, col: Color3, mat: Enum.Material?)
+		local cf = AT(HC + basePos) * rot * AT(0, h * 0.44, 0)
+		local p = MPart("HairSpike", name, V(w, h, depth), cf, col, mat and { Material = mat } or nil)
+		if not p then
+			S(name, V(w * 0.7, h, depth), cf, col, mat and { Material = mat } or nil)
+		end
+		return p
+	end
+
+	local cap = MPart("HairMass", "HairCap", V(1.62, 1.28, 1.66), hc(0, 0.28, 0.14), HAIR_DK)
+	if not cap then
+		S("HairCap", V(1.58, 1.50, 1.58), hc(0, 0.28, 0.16), HAIR_DK)
+	end
+	S("HairCrownFill", V(1.42, 0.72, 1.38), hc(0, 0.64, 0.12), HAIR_BASE)
+
+	for _, sx in ipairs({ -1, 1 }) do
+		addSpike("HairSideburn" .. (sx > 0 and "R" or "L"), V(0.61 * sx, 0.24, -0.22), A(-0.16, 0, -2.94 * sx), 0.24, 0.56, 0.18, HAIR_DK)
+	end
+
+	if isRose then
+		addSpike("SpikeCrownC",  V(0.00, 0.74, -0.14), A(-0.10, 0, 0.03),   0.74, 1.88, 0.48, HAIR_HI)
+		addSpike("SpikeCrownL1", V(-0.26, 0.70, -0.06),A(-0.08, 0.18, 0.30),0.66, 1.72, 0.46, HAIR_BASE)
+		addSpike("SpikeCrownR1", V(0.26, 0.70, -0.06), A(-0.08, -0.18,-0.30),0.66, 1.72, 0.46, HAIR_BASE)
+		addSpike("SpikeCrownL2", V(-0.52, 0.54, 0.04), A(0.04, 0.28, 0.62), 0.60, 1.52, 0.42, HAIR_HI)
+		addSpike("SpikeCrownR2", V(0.52, 0.54, 0.04),  A(0.04, -0.28,-0.62),0.60, 1.52, 0.42, HAIR_HI)
+		addSpike("SpikeSideL",   V(-0.62, 0.26, 0.14), A(0.16, 0.20, 0.98), 0.52, 1.26, 0.38, HAIR_DK)
+		addSpike("SpikeSideR",   V(0.62, 0.26, 0.14),  A(0.16, -0.20,-0.98),0.52, 1.26, 0.38, HAIR_DK)
+		addSpike("SpikeBackC1",  V(0.00, 0.76, 0.24),  A(0.30, 0, 0),       0.76, 1.84, 0.50, HAIR_BASE)
+		addSpike("SpikeBackL1",  V(-0.34, 0.66, 0.30), A(0.40, 0.22, 0.34), 0.64, 1.60, 0.44, HAIR_DK)
+		addSpike("SpikeBackR1",  V(0.34, 0.66, 0.30),  A(0.40, -0.22,-0.34),0.64, 1.60, 0.44, HAIR_DK)
+		addSpike("SpikeBackC2",  V(0.00, 0.44, 0.52),  A(0.78, 0, 0),       0.70, 1.46, 0.46, HAIR_HI)
+		addSpike("SpikeBackL2",  V(-0.42, 0.28, 0.52), A(0.92, 0.28, 0.44), 0.56, 1.22, 0.40, HAIR_BASE)
+		addSpike("SpikeBackR2",  V(0.42, 0.28, 0.52),  A(0.92, -0.28,-0.44),0.56, 1.22, 0.40, HAIR_BASE)
+		addSpike("SpikeNape",    V(0.00, 0.04, 0.62),  A(1.58, 0, 0),       0.60, 0.94, 0.38, HAIR_DK)
+		addSpike("HairBangMain", V(0.08, 0.62, -0.58), A(-2.76, 0, -0.16),  0.30, 0.62, 0.18, HAIR_HI)
+		addSpike("HairBangL",    V(-0.36, 0.56, -0.50),A(-2.58, 0, 0.42),   0.25, 0.48, 0.17, HAIR_BASE)
+		addSpike("HairBangR",    V(0.40, 0.54, -0.48), A(-2.54, 0, -0.44),  0.24, 0.46, 0.17, HAIR_BASE)
+		addSpike("SpikeGlowC",   V(0.00, 0.78, -0.02), A(0.08, 0, 0),       0.34, 1.56, 0.22, ROSE_GLOW, Enum.Material.Neon)
+	else
+		addSpike("SpikeTop1",   V(0.02, 0.72, -0.08), A(-0.20, 0, -0.12),  0.68, 1.44, 0.46, HAIR_BASE)
+		addSpike("SpikeTop2",   V(-0.26, 0.68, 0.08), A(0.16, 0.20, 0.40), 0.62, 1.34, 0.44, HAIR_HI)
+		addSpike("SpikeTop3",   V(0.28, 0.70, 0.12),  A(0.22, -0.20,-0.44),0.62, 1.40, 0.44, HAIR_BASE)
+		addSpike("SpikeWingR1", V(0.56, 0.50, 0.06),  A(0.06, -0.14,-0.98),0.60, 1.44, 0.42, HAIR_HI)
+		addSpike("SpikeWingR2", V(0.62, 0.18, 0.12),  A(0.12, -0.10,-1.34),0.56, 1.32, 0.40, HAIR_BASE)
+		addSpike("SpikeWingR3", V(0.54, -0.08, 0.22), A(0.24, 0, -1.68),   0.48, 1.02, 0.36, HAIR_DK)
+		addSpike("SpikeWingL1", V(-0.56, 0.46, 0.06), A(0.06, 0.14, 1.06), 0.60, 1.40, 0.42, HAIR_BASE)
+		addSpike("SpikeWingL2", V(-0.60, 0.12, 0.14), A(0.14, 0.10, 1.44), 0.54, 1.22, 0.38, HAIR_HI)
+		addSpike("SpikeBack1",  V(0.00, 0.58, 0.46),  A(0.72, 0, 0),       0.70, 1.38, 0.46, HAIR_DK)
+		addSpike("SpikeBackL",  V(-0.38, 0.34, 0.50), A(1.04, 0.24, 0.44), 0.58, 1.18, 0.40, HAIR_BASE)
+		addSpike("SpikeBackR",  V(0.38, 0.34, 0.50),  A(1.04, -0.24,-0.44),0.58, 1.18, 0.40, HAIR_HI)
+		addSpike("SpikeNape",   V(0.00, 0.06, 0.60),  A(1.74, 0, 0),       0.60, 0.94, 0.38, HAIR_DK)
+		addSpike("HairBang1",   V(0.06, 0.58, -0.57), A(-2.76, 0, -0.16),  0.28, 0.54, 0.18, HAIR_BASE)
+		addSpike("HairBang2",   V(-0.34, 0.56, -0.50),A(-2.58, 0, 0.38),   0.26, 0.48, 0.17, HAIR_DK)
+		addSpike("HairBang3",   V(0.38, 0.52, -0.48), A(-2.56, 0, -0.42),  0.25, 0.44, 0.17, HAIR_BASE)
+	end
+
+	return m
 end
 
 function M.GokuBlack(cf: CFrame, scale: number?): Model
-	return place(humanoid(GOKU_BLACK), cf, scale)
+	return place(fromTemplate("GokuBlack") or gokuBlackSculpt(false), cf, scale)
 end
 
--- Super Saiyan Rose (Phase 2): eyni bədən, çəhrayı (Rose) saç və qaşlar, boz-çəhrayı gözlər, saç 1.25x hündür
-local GOKU_ROSE = table.clone(GOKU_BLACK)
-GOKU_ROSE.name = "GokuBlackRose"
-GOKU_ROSE.hair = RGB(255, 115, 190)
-GOKU_ROSE.brow = RGB(255, 140, 205)
-GOKU_ROSE.iris = RGB(150, 120, 150);
-(GOKU_ROSE :: any).hairScale = 1.25
-
 function M.GokuBlackRose(cf: CFrame, scale: number?): Model
-	return place(humanoid(GOKU_ROSE), cf, scale)
+	return place(fromTemplate("GokuBlackRose") or gokuBlackSculpt(true), cf, scale)
 end
 
 -- Rose-un scythe slash-ının göydə qoyduğu yarıq: uzun, linza formalı kosmik yırtıq.
@@ -367,18 +817,55 @@ function M.RoseRift(cf: CFrame, length: number?, height: number?): Model
 end
 
 -- Rig v2 pozalama: Apply(pose, base?) — base = modelin pivotu (ayaq altı, irəli = LookVector)
+-- Bütöv qol / ayaq mesh-ləri (dirsəksiz, dizsiz): qol çiyindən həqiqi əl nöqtəsinə, ayaq isə topuq hədəfinə yönəlir.
+-- Sükunət pozasında nəticə dəyişmir.
+local HAND_Y = 2.24
+local function aim(rest: Vector3, dir: Vector3): CFrame
+	local axis = rest:Cross(dir)
+	if axis.Magnitude < 1e-6 then return CFrame.identity end
+	return CFrame.fromAxisAngle(axis.Unit, math.atan2(axis.Magnitude, rest:Dot(dir)))
+end
+local function aimArm(solved: { [string]: CFrame }, side: string)
+	local u = solved["UArm" .. side]
+	local j = Rig.Joints["UArm" .. side]
+	local hand = V(Rig.Joints["LArm" .. side].X, HAND_Y, 0)
+	local shoulder = u * j
+	local rest = u:VectorToWorldSpace(hand - j)
+	local dir = solved["LArm" .. side] * hand - shoulder
+	if dir.Magnitude < 0.2 then return end
+	solved["UArm" .. side] = CFrame.new(shoulder) * aim(rest, dir) * u.Rotation * CFrame.new(-j)
+end
+local function aimLeg(solved: { [string]: CFrame }, side: string)
+	local hipR, footR = Rig.Joints["ULeg" .. side], Rig.Joints["Foot" .. side]
+	local hip, ankle = solved.Pelvis * hipR, solved["Foot" .. side] * footR
+	local pel = solved.Pelvis.Rotation
+	local dir = ankle - hip
+	if dir.Magnitude < 0.2 then return end
+	solved["ULeg" .. side] = CFrame.new(ankle) * aim(pel * (footR - hipR), dir) * pel * CFrame.new(-footR)
+end
+
 function M.Poser(model: Model)
 	local cap = Rig.Capture(model)
 	if not cap then
 		return nil
 	end
 	local frames = {}
+	local has = {}
+	for _, b in ipairs(cap.bones) do has[b] = true end
+	local rigidArms, rigidLegs = {}, {}
+	for _, side in ipairs({ "R", "L" }) do
+		if has["UArm" .. side] and not has["LArm" .. side] then table.insert(rigidArms, side) end
+		if has["ULeg" .. side] and not has["LLeg" .. side] then table.insert(rigidLegs, side) end
+	end
 	local self = { base = cap.base }
 	function self.Apply(pose, base: CFrame?)
 		if base then
 			cap.base = base
 		end
-		Rig.Frames(cap, Rig.Solve(pose), frames)
+		local solved = Rig.Solve(pose)
+		for _, side in ipairs(rigidArms) do aimArm(solved, side) end
+		for _, side in ipairs(rigidLegs) do aimLeg(solved, side) end
+		Rig.Frames(cap, solved, frames)
 		workspace:BulkMoveTo(cap.parts, frames, Enum.BulkMoveMode.FireCFrameChanged)
 	end
 	return self

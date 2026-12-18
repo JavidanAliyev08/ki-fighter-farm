@@ -277,7 +277,8 @@ local ROSE_AURA = C.Colors.Rose or ROSE
 local function buildBoss(cf: CFrame, blink: number, stage: number)
 	-- Stage 2 = Super Saiyan Rose (çəhrayı saç, çəhrayı aura)
 	local m = stage == 2 and Models.GokuBlackRose(cf, 1) or Models.GokuBlack(cf, 1)
-	-- Ki Blade: sağ əlin uzantısı (LArmR sümüyü)
+	-- Ki Blade: sağ əlin uzantısı (6-hissəli MeshPart modeldə UArmR, klassik rigdə LArmR)
+	local bladeBone = m:FindFirstChild("right_arm_geom", true) and "UArmR" or "LArmR"
 	local blades = {}
 	for i, spec in ipairs({ { BLADE, V(0.16, 5.2, 0.62), 0.1 }, { WHITE, V(0.07, 4.9, 0.2), 0 }, { KI, V(0.3, 5.5, 0.95), 0.6 } }) do
 		local b = Instance.new("Part")
@@ -292,7 +293,7 @@ local function buildBoss(cf: CFrame, blink: number, stage: number)
 		b.Size = spec[2]
 		b.CFrame = cf * CFrame.new(1.33, 2.0 - spec[2].Y / 2, -0.05)
 		b.Transparency = 1
-		b:SetAttribute("Bone", "LArmR")
+		b:SetAttribute("Bone", bladeBone)
 		b:SetAttribute("On", spec[3])
 		b.Parent = m
 		table.insert(blades, b)
@@ -321,7 +322,7 @@ local function buildBoss(cf: CFrame, blink: number, stage: number)
 	local light = Instance.new("PointLight")
 	light.Color = KI
 	light.Range = 30
-	light.Brightness = 1.6
+	light.Brightness = 0.5
 	light.Shadows = false
 	light.Parent = root
 	CombatFx.setBossModel(m)
@@ -407,7 +408,7 @@ local function explosion(pos: Vector3, r: number, color: Color3, noLight: boolea
 	local light = Instance.new("PointLight")
 	light.Color = color
 	light.Range = math.min(60, r * 2.2)
-	light.Brightness = noLight and 0 or 6
+	light.Brightness = noLight and 0 or 2.5 -- güclü işıq açıq rəngli boss modelini ağardır
 	light.Enabled = not noLight
 	light.Parent = core
 	local t0 = os.clock()
@@ -426,7 +427,7 @@ local function explosion(pos: Vector3, r: number, color: Color3, noLight: boolea
 		local cd = d * 0.55 * (1 - k)
 		core.Size = V(cd, cd, cd)
 		core.Transparency = 0.05 + 0.95 * k
-		light.Brightness = noLight and 0 or 6 * (1 - k)
+		light.Brightness = noLight and 0 or 2.5 * (1 - k)
 		return true
 	end)
 	shakeNear(pos, r * 4, math.min(2.5, r / 9), 0.45)
@@ -483,7 +484,7 @@ local function projectile(fromFn: () -> Vector3, to: Vector3, t1: number, size: 
 	local glow = Instance.new("PointLight")
 	glow.Color = color
 	glow.Range = math.min(40, size * 5)
-	glow.Brightness = 3
+	glow.Brightness = 1.5
 	glow.Parent = ball
 	local lastTrail = 0
 	addLive(function(n)
@@ -527,7 +528,7 @@ local function charge(fromFn: () -> Vector3, t0: number, t1: number, size: numbe
 	local light = Instance.new("PointLight")
 	light.Color = color
 	light.Range = math.min(50, size * 4)
-	light.Brightness = 4
+	light.Brightness = 0.8
 	light.Parent = core
 	local motes = {}
 	for i = 1, 14 do
@@ -549,7 +550,7 @@ local function charge(fromFn: () -> Vector3, t0: number, t1: number, size: numbe
 		shell.CFrame = ball.CFrame
 		core.Size = V(d * 0.55, d * 0.55, d * 0.55)
 		core.CFrame = ball.CFrame
-		light.Brightness = 2 + 7 * k
+		light.Brightness = 0.8 + 2.2 * k
 		for _, m in ipairs(motes) do
 			local f = (os.clock() * 2.6 + m.ph) % 1
 			local p = c + m.dir * (size * 2.8 * (1 - f) + d * 0.4)
@@ -592,7 +593,7 @@ local function kameBeam(fromFn: () -> Vector3, to: Vector3, w: number, dur: numb
 	local light = Instance.new("PointLight")
 	light.Color = KI_CORE
 	light.Range = 60
-	light.Brightness = 7
+	light.Brightness = 3
 	light.Parent = muzzle
 	local t0 = os.clock()
 	addLive(function()
@@ -617,7 +618,7 @@ local function kameBeam(fromFn: () -> Vector3, to: Vector3, w: number, dur: numb
 		muzzle.Size = V(md, md, md)
 		muzzle.CFrame = CFrame.new(from)
 		muzzle.Transparency = 0.1 + 0.9 * k
-		light.Brightness = 7 * (1 - k)
+		light.Brightness = 3 * (1 - k)
 		for i, r in ipairs(rings) do
 			local f = (u * 3 + i / #rings) % 1
 			r.CFrame = look * CFrame.new(0, 0, -len * f) * CFrame.Angles(0, math.pi / 2, 0) * CFrame.Angles(u * 12, 0, 0)
@@ -884,7 +885,7 @@ local function stepBoss(anchor: BasePart, dt: number)
 	boss.aura.Rate = defeated and 0 or (boss.raging and 34 or 16)
 	boss.auraRage.Rate = (boss.raging and not defeated) and 55 or 0
 	boss.light.Color = (boss.raging or boss.stage == 2) and ROSE or KI
-	boss.light.Brightness = defeated and 0.5 or (boss.raging and 2.6 or 1.6)
+	boss.light.Brightness = defeated and 0.3 or (boss.raging and 1.1 or 0.5) -- açıq rəngli mesh model güclü işıqda ağarırdı
 	if boss.raging and not defeated and math.random() < dt * 16 then
 		lightning(chestPoint() + V(math.random() - 0.5, math.random() - 0.3, math.random() - 0.5) * 6 * SCALE * 0.5, 2.5 * SCALE)
 	end

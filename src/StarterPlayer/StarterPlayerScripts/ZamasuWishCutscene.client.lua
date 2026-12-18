@@ -210,10 +210,23 @@ local function play(info)
 		end
 	end
 	local zamCol = {}
+	local zamHasMesh = false
 	for _, d in ipairs(zam:GetDescendants()) do
 		if d:IsA("BasePart") then
 			zamCol[d] = d.Color
+			if d:IsA("MeshPart") then zamHasMesh = true end
 		end
+	end
+	local zamGlow: Highlight? = nil
+	if zamHasMesh then
+		local hl = Instance.new("Highlight")
+		hl.FillColor = RGB(255, 250, 225)
+		hl.OutlineColor = GOLD
+		hl.FillTransparency = 1
+		hl.OutlineTransparency = 1
+		hl.DepthMode = Enum.HighlightDepthMode.Occluded
+		hl.Parent = zam
+		zamGlow = hl
 	end
 	local function keyLight(m: Model, color: Color3, range: number, brightness: number): PointLight
 		local l = Instance.new("PointLight")
@@ -793,15 +806,20 @@ local function play(info)
 			zPose.Apply(p, zCF * CFrame.new(0, lift, 0))
 			if t >= 23.0 then
 				local k = prog(t, 23.0, 24.4)
-				local white = RGB(255, 250, 225)
-				for part, col in pairs(zamCol) do
-					part.Color = col:Lerp(white, k)
-				end
-				once("zamNeon", t, 23.9, function()
-					for part in pairs(zamCol) do
-						part.Material = Enum.Material.Neon
+				if zamGlow then
+					zamGlow.FillTransparency = 1 - 0.85 * k
+					zamGlow.OutlineTransparency = 1 - 0.95 * k
+				else
+					local white = RGB(255, 250, 225)
+					for part, col in pairs(zamCol) do
+						part.Color = col:Lerp(white, k)
 					end
-				end)
+					once("zamNeon", t, 23.9, function()
+						for part in pairs(zamCol) do
+							part.Material = Enum.Material.Neon
+						end
+					end)
+				end
 			end
 		end
 
@@ -841,7 +859,7 @@ local function play(info)
 				part.Transparency = t0
 			end
 			blkShown = true
-			blkLight.Brightness = 1.6
+			blkLight.Brightness = 0.6
 			if beam then beam:Destroy() beam = nil end
 			for _, o in ipairs(orbit) do o:Destroy() end
 			orbit = {}

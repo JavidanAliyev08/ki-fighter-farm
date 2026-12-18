@@ -239,9 +239,10 @@ local function play(data)
 	local scythe = {}
 	local scytheTip = nil
 	do
+		local armBone = rose:FindFirstChild("right_arm_geom", true) and "UArmR" or "LArmR"
 		local function sp(name: string, size: Vector3, lcf: CFrame, color: Color3, tr: number, ord: number)
 			local p = part(rose, color, size * s, feet * CFrame.new(lcf.Position * s) * lcf.Rotation, { Name = name, Transparency = 1 })
-			p:SetAttribute("Bone", "LArmR")
+			p:SetAttribute("Bone", armBone)
 			table.insert(scythe, { p = p, tr = tr, ord = ord })
 			return p
 		end
@@ -281,12 +282,23 @@ local function play(data)
 			d.Transparency = 1
 		end
 	end
-	-- Black-in saçı / qaşları (transformasiyada çəhrayılaşır)
+	-- Black-in saçı / qaşları (transformasiyada çəhrayılaşır; MeshPart modeldə Highlight ilə Rosé parıltısı)
 	local hairParts = {}
 	for _, d in ipairs(blk:GetDescendants()) do
 		if d:IsA("BasePart") and (d.Name:match("^Spike") or d.Name:match("^Hair") or d.Name == "Brow") then
 			hairParts[d] = d.Color
 		end
+	end
+	local blkRoseGlow: Highlight? = nil
+	if next(hairParts) == nil then
+		local hl = Instance.new("Highlight")
+		hl.FillColor = ROSE
+		hl.OutlineColor = ROSE_CORE
+		hl.FillTransparency = 1
+		hl.OutlineTransparency = 1
+		hl.DepthMode = Enum.HighlightDepthMode.Occluded
+		hl.Parent = blk
+		blkRoseGlow = hl
 	end
 	-- aura (Black: qara-bənövşəyi, Rose: çəhrayı)
 	local function aura(m: Model, c0: Color3, c1: Color3): ParticleEmitter
@@ -313,7 +325,7 @@ local function play(data)
 	local light = Instance.new("PointLight")
 	light.Color = KI
 	light.Range = 40
-	light.Brightness = 2
+	light.Brightness = 0.5 -- mesh model açıq rənglidir: güclü işıq üzü tam ağardırdı
 	light.Shadows = false
 	light.Parent = blk.PrimaryPart
 	local roseLight = Instance.new("PointLight")
@@ -346,7 +358,7 @@ local function play(data)
 	local bloom = Instance.new("BloomEffect")
 	bloom.Name = "KFF_RoseBloom"
 	bloom.Size = 32
-	bloom.Threshold = 1.2
+	bloom.Threshold = 1.9
 	bloom.Intensity = 0.4
 	local dof = Instance.new("DepthOfFieldEffect")
 	dof.Name = "KFF_RoseDOF"
@@ -356,7 +368,7 @@ local function play(data)
 	local SAT = { { 0, 0 }, { 4.5, 0 }, { 4.75, -0.7 }, { 7.5, -0.7 }, { 7.7, 0.1 }, { 9, 0 }, { 20.4, 0 }, { 20.7, 0.25 }, { 28, 0.3 }, { 29.6, 0.1 }, { 44, 0.1 } }
 	local CON = { { 0, 0.05 }, { 4.5, 0.05 }, { 4.75, 0.3 }, { 7.5, 0.3 }, { 8, 0.1 }, { 18, 0.15 }, { 27.9, 0.35 }, { 29.6, 0.12 } }
 	local BRI = { { 0, 0 }, { 4.5, 0 }, { 4.75, -0.06 }, { 7.5, -0.06 }, { 7.65, 0.15 }, { 8.3, 0 }, { 17.6, 0 }, { 20.3, -0.08 }, { 20.6, 0.05 }, { 27.6, 0.1 }, { 28.05, 0.45 }, { 29.4, 0 } }
-	local BLOOM = { { 0, 0.4 }, { 7.5, 0.4 }, { 7.65, 1.4 }, { 8.4, 0.5 }, { 20.4, 0.5 }, { 20.7, 1.2 }, { 26, 1.1 }, { 27.9, 2.2 }, { 28.1, 3 }, { 29.8, 0.9 }, { 39.6, 0.9 }, { 41, 1.3 }, { 43.7, 1.8 }, { 44.5, 0.8 } }
+	local BLOOM = { { 0, 0.4 }, { 7.5, 0.4 }, { 7.65, 1.4 }, { 8.4, 0.5 }, { 20.4, 0.5 }, { 20.7, 1.2 }, { 26, 1.1 }, { 27.9, 2.2 }, { 28.1, 3 }, { 29.8, 0.45 }, { 39.6, 0.45 }, { 41, 0.7 }, { 43.7, 1 }, { 44.5, 0.45 } }
 	local DOFI = { { 0, 0 }, { 4.5, 0 }, { 4.75, 0.75 }, { 7.5, 0.75 }, { 7.7, 0 }, { 34.8, 0 }, { 35.2, 0.4 }, { 38.4, 0.4 }, { 38.6, 0 } }
 	local TINT_SLOW, TINT_ROSE = RGB(205, 220, 255), RGB(255, 222, 240)
 
@@ -867,12 +879,16 @@ local function play(data)
 			end
 			bPose.Apply(bp, base)
 			blk.PrimaryPart.CFrame = base * CFrame.new(0, 2.8 * s, 0)
-			-- saç çəhrayılaşır
+			-- saç çəhrayılaşır (və ya MeshPart modeldə Rosé Highlight parlayır)
 			if t >= 22 then
 				local k = prog(t, 22, 25.5)
 				for p, col in pairs(hairParts) do
 					p.Color = col:Lerp(ROSE, k)
 					if k > 0.6 and p.Material ~= Enum.Material.Neon then p.Material = Enum.Material.Neon end
+				end
+				if blkRoseGlow then
+					blkRoseGlow.FillTransparency = 1 - 0.72 * k
+					blkRoseGlow.OutlineTransparency = 1 - 0.9 * k
 				end
 			end
 			if t < 4.6 then
@@ -892,7 +908,7 @@ local function play(data)
 				local ck = prog(t, 20.5, 25)
 				blkAura.Color = ColorSequence.new(KI:Lerp(ROSE, ck), KI_DARK:Lerp(ROSE_CORE, ck))
 				light.Color = KI:Lerp(ROSE, ck)
-				light.Brightness = 2 + 5 * prog(t, 20.5, 27.9)
+				light.Brightness = 0.5 + 3 * prog(t, 20.5, 27.9)
 				light.Range = 40 + 30 * ck
 			end
 		else
@@ -919,7 +935,7 @@ local function play(data)
 			end
 			rPose.Apply(rp, base)
 			rose.PrimaryPart.CFrame = base * CFrame.new(0, 2.8 * s, 0)
-			roseLight.Brightness = (t >= 42 and t < 44) and 7 or (2.5 + 1.5 * (1 - prog(t, 28, 31)))
+			roseLight.Brightness = (t >= 42 and t < 44) and 0.6 or (0.05 + 1.2 * (1 - prog(t, 28, 31)))
 		end
 		local bChest = (base * CFrame.new(0, 4.6 * s, 0)).Position
 		local bHead = (base * CFrame.new(0, 5.9 * s, 0)).Position
@@ -1150,7 +1166,7 @@ local function play(data)
 					end
 				end
 			end
-			scytheLight.Brightness = (t >= 42 and t < 44) and 9 or 4 * prog(t, 39.6, 40.8)
+			scytheLight.Brightness = (t >= 42 and t < 44) and 2 or 0.9 * prog(t, 39.6, 40.8)
 		end
 		once("formed", t, 40.8, function()
 			doFlash(ROSE, 0.7, 0.4)

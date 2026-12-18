@@ -212,7 +212,7 @@ local EYE_OPEN = { { 0, 0.3 }, { 6, 0.3 }, { 7, 0.15 }, { 8.6, 0.45 }, { 9.6, 0.
 local EYE_RED = { { 0, 0 }, { 12.1, 0 }, { 12.9, 1 } }
 local EYE_GLOW = { { 0, 0 }, { 29.3, 0 }, { 31, 0.5 }, { 35.5, 1 } }
 local MOUTH = { { 0, 0.05 }, { 29.2, 0.05 }, { 29.35, 1 }, { 31.4, 1 }, { 32, 0.2 }, { 35.3, 0.2 }, { 35.55, 1 }, { 41.6, 1 }, { 42.4, 0.08 } }
-local AURA = { { 0, 0 }, { 24, 0 }, { 24.5, 0.12 }, { 29.2, 0.12 }, { 29.4, 0.6 }, { 31.5, 0.4 }, { 33, 0.7 }, { 35.3, 1 }, { 35.5, 1.6 }, { 37, 1.15 }, { 42, 1 }, { 46, 0.9 }, { 48, 0.7 }, { 49.8, 0 } }
+local AURA = { { 0, 0 }, { 24, 0 }, { 24.5, 0.12 }, { 29.2, 0.12 }, { 29.4, 0.35 }, { 31.5, 0.12 }, { 33, 0.3 }, { 35.3, 0.5 }, { 35.5, 0.9 }, { 37, 0.35 }, { 42, 0.3 }, { 46, 0.25 }, { 48, 0.25 }, { 49.8, 0 } }
 local BREATH = { { 0, 3.5 }, { 12, 3.5 }, { 13, 2.2 }, { 24, 2.2 }, { 24.4, 0 }, { 42.5, 0 }, { 43.5, 1.4 }, { 46, 1.4 }, { 46.3, 0 } }
 local TREMBLE = { { 0, 0.6 }, { 3, 0.9 }, { 12, 0.7 }, { 19, 1.4 }, { 24, 2.4 }, { 29, 2 }, { 33, 2.6 }, { 38, 3 }, { 42, 1 }, { 42.6, 0 } }
 local LEG_SHAKE = { { 0, 0.2 }, { 24, 0.2 }, { 24.4, 1.8 }, { 29, 1.8 }, { 29.4, 0.3 } }
@@ -220,8 +220,8 @@ local TREMBLE_BONES = { "Chest", "Head", "ShoulderL", "ShoulderR", "ElbowL", "El
 local LEG_BONES = { "HipL", "HipR", "KneeL", "KneeR" }
 local RUMBLE = { { 0, 0.05 }, { 3, 0.14 }, { 7, 0.06 }, { 19, 0.12 }, { 24, 0.18 }, { 29.3, 0.3 }, { 33, 0.35 }, { 38, 0.4 }, { 42, 0.08 }, { 46, 0 } }
 local DUST = { { 0, 8 }, { 3, 18 }, { 7, 12 }, { 19, 25 }, { 24, 30 }, { 29.3, 60 }, { 31, 25 }, { 33, 40 }, { 35.5, 80 }, { 38, 50 }, { 42, 20 }, { 48, 0 } }
-local BLOOM = { { 0, 0.4 }, { 29.2, 0.4 }, { 29.4, 1.1 }, { 31, 0.6 }, { 35.3, 0.9 }, { 35.5, 2.3 }, { 37, 1.2 }, { 38.4, 2.5 }, { 40, 1.2 }, { 50, 0.8 } }
-local BLOOM_THRESHOLD = { { 0, 1.4 }, { 29, 1.2 }, { 35, 0.95 } }
+local BLOOM = { { 0, 0.4 }, { 29.2, 0.4 }, { 29.4, 0.7 }, { 31, 0.3 }, { 35.3, 0.4 }, { 35.5, 1.2 }, { 37, 0.4 }, { 38.4, 0.8 }, { 40, 0.35 }, { 50, 0.3 } }
+local BLOOM_THRESHOLD = { { 0, 1.4 }, { 29, 1.8 }, { 35, 2 } } -- aşağı hədd Broly-ni tam ağ ləkəyə çevirirdi
 local SATURATION = { { 0, -0.3 }, { 24, -0.2 }, { 33, 0 }, { 35.5, 0.15 }, { 42, -0.1 }, { 48, 0 } }
 local CONTRAST = { { 0, 0.12 }, { 38, 0.2 }, { 42, 0.35 }, { 48, 0.1 } }
 local DARKEN = { { 0, 0 }, { 42, -0.06 }, { 46, -0.06 }, { 48, 0 } }
@@ -1527,7 +1527,7 @@ local function startCutscene(data: { startAt: number, duration: number?, boss: M
 			end
 		end
 		if eyeLight then
-			eyeLight.Brightness = red * (t >= 46 and 5 or 2.5) * (1 - seg(t, 48.5, 49.6))
+			eyeLight.Brightness = red * (t >= 46 and 1.5 or 0.8) * (1 - seg(t, 48.5, 49.6))
 		end
 		bodyDustPart.CFrame = CFrame.new(rig:BoneCFrame("Pelvis").Position - V(0, 0.5, 0))
 
@@ -1581,7 +1581,7 @@ local function startCutscene(data: { startAt: number, duration: number?, boss: M
 			domeGlow.Size = V(2, 2, 2) * R * 0.97 * pulse
 			domeShell.Transparency = 0.15
 			domeGlow.Transparency = 0.72 + 0.05 * math.sin(t * 7)
-			domeLight.Brightness = 4
+			domeLight.Brightness = 1.5
 		else
 			domeShell.Transparency = 1
 			domeGlow.Transparency = 1
@@ -1612,7 +1612,7 @@ local function startCutscene(data: { startAt: number, duration: number?, boss: M
 			impactPart.CFrame = CFrame.lookAt(impact, impact + outDir)
 			if len > (impact - start).Magnitude * 0.95 then
 				impactSparks.Rate = 160
-				impactLight.Brightness = 6
+				impactLight.Brightness = 2.5
 				if math.random() < dt * 30 then
 					local tangent = outDir:Cross(V(math.random() - 0.5, math.random() - 0.5, math.random() - 0.5)).Unit
 					arc(impact, tangent, RGB(200, 245, 255), 1.6)
@@ -1651,7 +1651,7 @@ local function startCutscene(data: { startAt: number, duration: number?, boss: M
 			pillar.Transparency = 0.4 + 0.06 * math.sin(t * 9)
 			pillarCore.Size = V(PILLAR_H, pw * 0.45, pw * 0.45)
 			pillarCore.Transparency = 0.55
-			pillarLight.Brightness = 5
+			pillarLight.Brightness = 1.5
 		else
 			pillar.Transparency = 1
 			pillarCore.Transparency = 1

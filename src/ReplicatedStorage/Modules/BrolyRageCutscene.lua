@@ -128,7 +128,7 @@ M.Cosmic = {
 		Saturation = 0.2,
 		TintColor = Color3.fromRGB(235, 240, 255),
 	},
-	Bloom = { Intensity = 0.8, Size = 32, Threshold = 1.4 },
+	Bloom = { Intensity = 0.4, Size = 32, Threshold = 2 },
 	-- kosmik dekor (arenanın mərkəzinə nisbətən)
 	Planets = {
 		-- offset, diametr, rəng, material, halo rəngi, üzük
