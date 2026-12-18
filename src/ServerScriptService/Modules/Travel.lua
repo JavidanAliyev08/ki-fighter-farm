@@ -22,38 +22,55 @@ end
 -- Teleportda yerə düşməmək üçün: nöqtənin altındakı real döşəməni (toqquşan, görünən part / terrain) tapır və
 -- personajı öz boyuna görə (HipHeight + HumanoidRootPart yarısı) onun üstünə qoyur. Hündür avatarlar və sonradan
 -- dəyişmiş yer hündürlüyü artıq ayaqları döşəmənin içinə salmır. Yer tapılmasa köhnə qayda (nöqtənin özü).
+local function floorBelow(origin: Vector3, depth: number, exclude: { Instance }): (number?, Instance?)
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.IgnoreWater = true
+	local list = table.clone(exclude)
+	for _ = 1, 15 do
+		params.FilterDescendantsInstances = list
+		local hit = workspace:Raycast(origin, Vector3.new(0, -depth, 0), params)
+		if not hit then return nil, nil end
+		local inst = hit.Instance
+		if inst:IsA("Terrain") or (inst.CanCollide and inst.Transparency < 0.9) then
+			return hit.Position.Y, inst
+		end
+		table.insert(list, inst)
+	end
+	return nil, nil
+end
+
 local function landOn(char: Model, cf: CFrame): CFrame
 	local hum = char:FindFirstChildOfClass("Humanoid")
 	local root = char:FindFirstChild("HumanoidRootPart") :: BasePart?
 	if not hum or not root then return cf end
-	local params = RaycastParams.new()
-	params.FilterType = Enum.RaycastFilterType.Exclude
 	local exclude = { char }
 	for _, p in ipairs(game:GetService("Players"):GetPlayers()) do
 		if p.Character then table.insert(exclude, p.Character) end
 	end
-	local origin = cf.Position + Vector3.new(0, 6, 0)
-	local floorY
-	for _ = 1, 15 do
-		params.FilterDescendantsInstances = exclude
-		local hit = workspace:Raycast(origin, Vector3.new(0, -60, 0), params)
-		if not hit then break end
-		local inst = hit.Instance
-		if inst:IsA("Terrain") or (inst.CanCollide and inst.Transparency < 0.9) then
-			floorY = hit.Position.Y
-			break
-		end
-		table.insert(exclude, inst)
+	local pos = cf.Position
+	-- 1) nöqtənin yaxınlığından aşağı (binaların içi / damın altı üçün)
+	local floorY = floorBelow(pos + Vector3.new(0, 6, 0), 80, exclude)
+	-- 2) yuxarıdan: nöqtə terrainin İÇİNDƏ qalıbsa (build zamanı yer tapılmayıb), içəridən atılan ray səthi tapmır.
+	--    Yuxarıdan tapılan terrain səthi nöqtədən hündürdürsə, oyunçu ora qoyulur.
+	local highY, highInst = floorBelow(pos + Vector3.new(0, 200, 0), 400, exclude)
+	if highY and highInst and highInst:IsA("Terrain") and highY > pos.Y - 4 and (not floorY or highY > floorY + 0.5) then
+		floorY = highY
+	elseif not floorY then
+		floorY = highY
 	end
 	if not floorY then return cf end
 	-- R15: ayaq = root - root/2 - HipHeight; R6-da HipHeight 0-dır, ayaqlar 2 stud
 	local legs = hum.RigType == Enum.HumanoidRigType.R6 and 2 or hum.HipHeight
-	local y = floorY + legs + root.Size.Y / 2 + 0.3
-	return cf.Rotation + Vector3.new(cf.Position.X, y, cf.Position.Z)
+	local y = floorY + legs + root.Size.Y / 2 + 0.5
+	return cf.Rotation + Vector3.new(pos.X, y, pos.Z)
 end
 
 local function moveTo(char: Model, cf: CFrame)
 	local target = landOn(char, cf)
+	if math.abs(target.Position.Y - cf.Position.Y) > 4 then
+		print(("[Travel] teleport hündürlüyü düzəldildi: nöqtə y=%.1f -> %.1f"):format(cf.Position.Y, target.Position.Y))
+	end
 	for _, d in ipairs(char:GetDescendants()) do
 		if d:IsA("BasePart") then
 			d.AssemblyLinearVelocity = Vector3.zero
