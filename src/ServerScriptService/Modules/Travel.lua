@@ -19,6 +19,50 @@ local function pointCFrame(path: { string }): CFrame?
 	return nil
 end
 
+-- Teleportda yerə düşməmək üçün: nöqtənin altındakı real döşəməni (toqquşan, görünən part / terrain) tapır və
+-- personajı öz boyuna görə (HipHeight + HumanoidRootPart yarısı) onun üstünə qoyur. Hündür avatarlar və sonradan
+-- dəyişmiş yer hündürlüyü artıq ayaqları döşəmənin içinə salmır. Yer tapılmasa köhnə qayda (nöqtənin özü).
+local function landOn(char: Model, cf: CFrame): CFrame
+	local hum = char:FindFirstChildOfClass("Humanoid")
+	local root = char:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if not hum or not root then return cf end
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	local exclude = { char }
+	for _, p in ipairs(game:GetService("Players"):GetPlayers()) do
+		if p.Character then table.insert(exclude, p.Character) end
+	end
+	local origin = cf.Position + Vector3.new(0, 6, 0)
+	local floorY
+	for _ = 1, 15 do
+		params.FilterDescendantsInstances = exclude
+		local hit = workspace:Raycast(origin, Vector3.new(0, -60, 0), params)
+		if not hit then break end
+		local inst = hit.Instance
+		if inst:IsA("Terrain") or (inst.CanCollide and inst.Transparency < 0.9) then
+			floorY = hit.Position.Y
+			break
+		end
+		table.insert(exclude, inst)
+	end
+	if not floorY then return cf end
+	-- R15: ayaq = root - root/2 - HipHeight; R6-da HipHeight 0-dır, ayaqlar 2 stud
+	local legs = hum.RigType == Enum.HumanoidRigType.R6 and 2 or hum.HipHeight
+	local y = floorY + legs + root.Size.Y / 2 + 0.3
+	return cf.Rotation + Vector3.new(cf.Position.X, y, cf.Position.Z)
+end
+
+local function moveTo(char: Model, cf: CFrame)
+	local target = landOn(char, cf)
+	for _, d in ipairs(char:GetDescendants()) do
+		if d:IsA("BasePart") then
+			d.AssemblyLinearVelocity = Vector3.zero
+			d.AssemblyAngularVelocity = Vector3.zero
+		end
+	end
+	char:PivotTo(target)
+end
+
 local DESTINATIONS = {
 	Plaza = { "TeleportPoints", "Plaza" },
 	Sell = { "SellShop", "TeleportPoint" },
@@ -48,7 +92,7 @@ function Travel.Go(player: Player, destination: string)
 			return
 		end
 		if char then
-			char:PivotTo(CFrame.lookAt(sp.Position + Vector3.new(0, 3, 0), plot.PrimaryPart.Position + Vector3.new(0, 3, 0)))
+			moveTo(char, CFrame.lookAt(sp.Position + Vector3.new(0, 3, 0), plot.PrimaryPart.Position + Vector3.new(0, 3, 0)))
 		end
 		return
 	end
@@ -64,7 +108,7 @@ function Travel.Go(player: Player, destination: string)
 		return
 	end
 	if char then
-		char:PivotTo(cf)
+		moveTo(char, cf)
 	end
 end
 
