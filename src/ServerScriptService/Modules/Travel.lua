@@ -66,11 +66,19 @@ local function landOn(char: Model, cf: CFrame): CFrame
 	return cf.Rotation + Vector3.new(pos.X, y, pos.Z)
 end
 
-local function moveTo(char: Model, cf: CFrame)
+-- Teleport: (1) StreamingEnabled açıqdırsa hədəf ərazini əvvəlcə oyunçuya yüklə (yoxsa döşəmə hələ client-də yoxdur
+-- və personaj boşluğa düşür - KamiLookout / ToP / boss teleportları da belə edir), (2) real döşəmənin üstünə qoy,
+-- (3) 1 saniyə HumanoidRootPart-ı sabit saxla ki, döşəmə gec yüklənsə də düşməsin.
+local function moveTo(player: Player, char: Model, cf: CFrame)
 	local target = landOn(char, cf)
 	if math.abs(target.Position.Y - cf.Position.Y) > 4 then
 		print(("[Travel] teleport hündürlüyü düzəldildi: nöqtə y=%.1f -> %.1f"):format(cf.Position.Y, target.Position.Y))
 	end
+	if workspace.StreamingEnabled then
+		pcall(function() player:RequestStreamAroundAsync(target.Position, 5) end)
+	end
+	if not char.Parent then return end
+	local root = char:FindFirstChild("HumanoidRootPart") :: BasePart?
 	for _, d in ipairs(char:GetDescendants()) do
 		if d:IsA("BasePart") then
 			d.AssemblyLinearVelocity = Vector3.zero
@@ -78,6 +86,12 @@ local function moveTo(char: Model, cf: CFrame)
 		end
 	end
 	char:PivotTo(target)
+	if root and not root.Anchored then
+		root.Anchored = true
+		task.delay(1, function()
+			if root.Parent then root.Anchored = false end
+		end)
+	end
 end
 
 -- Market: TeleportPoints.Plaza terrain üzərindədir (oyunçular oradan yerin altına düşürdü). Ona görə Market düyməsi
@@ -135,7 +149,7 @@ function Travel.Go(player: Player, destination: string)
 			return
 		end
 		if char then
-			moveTo(char, CFrame.lookAt(sp.Position + Vector3.new(0, 3, 0), plot.PrimaryPart.Position + Vector3.new(0, 3, 0)))
+			moveTo(player, char, CFrame.lookAt(sp.Position + Vector3.new(0, 3, 0), plot.PrimaryPart.Position + Vector3.new(0, 3, 0)))
 		end
 		return
 	end
@@ -151,7 +165,7 @@ function Travel.Go(player: Player, destination: string)
 		return
 	end
 	if char then
-		moveTo(char, cf)
+		moveTo(player, char, cf)
 	end
 end
 
