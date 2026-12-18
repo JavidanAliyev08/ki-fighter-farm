@@ -46,7 +46,13 @@ local function pickStrongestFighter()
 			local okInc, inc = pcall(Config.GetIncome, fid, level, variant)
 			kiRate = (okInc and type(inc) == "number") and math.floor(inc) or 0
 		end
-		local power = TowerConfig.ItemPower({ id = fid, level = level, variant = variant })
+		local item = {
+			id = fid, level = level, variant = variant,
+			rank = panel:GetAttribute("Rank"), zk = panel:GetAttribute("Zk"), weapon = panel:GetAttribute("Weapon"),
+			trait = panel:GetAttribute("Trait"), mut = panel:GetAttribute("Mut"),
+			kiId = panel:GetAttribute("KiId"), kiMult = panel:GetAttribute("KiMult"), evoP = panel:GetAttribute("EvoP"),
+		}
+		local power = TowerConfig.ItemPower(item)
 
 		local better = false
 		if not best then
@@ -68,11 +74,18 @@ local function pickStrongestFighter()
 				power = power,
 				kiRate = kiRate,
 				ownerId = ownerId,
+				item = item,
 			}
 		end
 	end
 	return best
 end
+
+-- heykəl atributu -> item sahəsi (client heykəli pad-dakı kimi qurur: rank aurası, trait, silah, mutasiya)
+local EXTRA = {
+	FighterRank = "rank", FighterZk = "zk", FighterWeapon = "weapon", FighterTrait = "trait", FighterMut = "mut",
+	FighterKiId = "kiId", FighterKiMult = "kiMult", FighterEvoP = "evoP",
+}
 
 local function setAttrIfChanged(inst: Instance, key: string, value: any)
 	if inst:GetAttribute(key) ~= value then
@@ -100,6 +113,7 @@ local function updatePlaque(statue: Model, best, ownerName: string, teamPower: n
 	end
 
 	local varTag = (best.variant ~= "" and best.variant ~= "Normal") and ("[" .. best.variant .. "] ") or ""
+	if best.item.rank then varTag = "[" .. best.item.rank .. "] " .. varTag end
 	if nameLbl and nameLbl:IsA("TextLabel") then
 		nameLbl.Text = varTag .. best.name .. "  (Lv." .. best.level .. ")"
 	end
@@ -128,6 +142,7 @@ local function refresh()
 		setAttrIfChanged(statue, "FighterName", best.name)
 		setAttrIfChanged(statue, "FighterLevel", best.level)
 		setAttrIfChanged(statue, "FighterVariant", best.variant)
+		for key, field in EXTRA do setAttrIfChanged(statue, key, best.item[field]) end
 		setAttrIfChanged(statue, "FighterPower", best.power)
 		setAttrIfChanged(statue, "FighterKiPS", best.kiRate)
 		setAttrIfChanged(statue, "OwnerUserId", best.ownerId)
@@ -140,6 +155,7 @@ local function refresh()
 		setAttrIfChanged(statue, "FighterName", "")
 		setAttrIfChanged(statue, "FighterLevel", 1)
 		setAttrIfChanged(statue, "FighterVariant", "Normal")
+		for key in EXTRA do setAttrIfChanged(statue, key, nil) end
 		setAttrIfChanged(statue, "FighterPower", 0)
 		setAttrIfChanged(statue, "FighterKiPS", 0)
 		setAttrIfChanged(statue, "OwnerUserId", 0)

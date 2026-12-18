@@ -945,6 +945,15 @@ local function addPadUpgrade(plot: Model, pad: BasePart, holder: Folder, slot: s
 	panel:SetAttribute("Level", item.level)
 	panel:SetAttribute("Variant", item.variant or "Normal")
 	panel:SetAttribute("OwnerUserId", plot:GetAttribute("OwnerUserId") or 0)
+	-- ChampionStatue.server.lua heykəli tam eyni qurur (rank aurası, trait, silah, mutasiya, evolution gücü)
+	panel:SetAttribute("Rank", item.rank)
+	panel:SetAttribute("Zk", item.zk)
+	panel:SetAttribute("Weapon", item.weapon)
+	panel:SetAttribute("Trait", item.trait)
+	panel:SetAttribute("Mut", item.mut)
+	panel:SetAttribute("KiId", item.kiId)
+	panel:SetAttribute("KiMult", item.kiMult)
+	panel:SetAttribute("EvoP", item.evoP)
 
 	local rim = Instance.new("Part")
 	rim.Name = "Rim"
