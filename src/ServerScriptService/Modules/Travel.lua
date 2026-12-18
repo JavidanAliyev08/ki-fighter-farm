@@ -80,6 +80,32 @@ local function moveTo(char: Model, cf: CFrame)
 	char:PivotTo(target)
 end
 
+-- Market: TeleportPoints.Plaza terrain üzərindədir (oyunçular oradan yerin altına düşürdü). Ona görə Market düyməsi
+-- Capsule Market-in möhkəm döşəməsinə (Expansion.CapsuleMarket.Plaza part-ı) - tağın altındakı girişə, içəri baxaraq - aparır.
+-- Plaza nöqtəsinin özü dəyişmir (Beerus / Invasion / HubSigns onu istifadə edir).
+local function marketEntrance(): CFrame?
+	local exp = workspace:FindFirstChild("Expansion")
+	local market = exp and exp:FindFirstChild("CapsuleMarket")
+	local floor = market and market:FindFirstChild("Plaza")
+	if not floor or not floor:IsA("BasePart") then return nil end
+	local size, fcf = floor.Size, floor.CFrame
+	-- döşəmənin şəhərə (-Z, Shrine) baxan kənarından 0.5 stud içəri, üst səthin 3 stud yuxarısı
+	local toShrine = Vector3.new(-fcf.Position.X, 0, -fcf.Position.Z).Unit
+	local half = math.max(size.X, size.Z) / 2
+	for _, axis in ipairs({ fcf.RightVector, fcf.LookVector }) do
+		local a = Vector3.new(axis.X, 0, axis.Z)
+		if a.Magnitude > 0.5 and math.abs(a.Unit:Dot(toShrine)) > 0.7 then
+			half = (math.abs(axis:Dot(fcf.RightVector)) > 0.7 and size.X or size.Z) / 2
+			local dir = a.Unit:Dot(toShrine) > 0 and a.Unit or -a.Unit
+			local pos = fcf.Position + dir * (half - 0.5) -- tağın altındakı pillə (fəvvarə skamyası z+2-dən başlayır)
+			local top = fcf.Position.Y + size.Y / 2
+			pos = Vector3.new(pos.X, top + 3, pos.Z)
+			return CFrame.lookAt(pos, pos - dir)
+		end
+	end
+	return nil
+end
+
 local DESTINATIONS = {
 	Plaza = { "TeleportPoints", "Plaza" },
 	Sell = { "SellShop", "TeleportPoint" },
@@ -118,7 +144,7 @@ function Travel.Go(player: Player, destination: string)
 	if not path then
 		return
 	end
-	local cf = pointCFrame(path)
+	local cf = (destination == "Plaza" and marketEntrance()) or pointCFrame(path)
 	local char = player.Character
 	if not cf then
 		warn("[Travel] missing teleport point for " .. destination)
