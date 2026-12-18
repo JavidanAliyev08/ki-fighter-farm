@@ -73,6 +73,12 @@ L.ById = {
 	AzureVexar = { saga = "Future Trunks Saga", text = "Fused Zamasu is the immortal fusion of Zamasu and Goku Black.", fact = "He wanted to erase all mortals." },
 	EgoVexar = { saga = "Super (manga)", text = "Black Frieza trained in the Hyperbolic Time Chamber for 10 years.", fact = "He defeated Goku and Vegeta in a single strike." },
 	AzureVexkai = { saga = "Super Hero", text = "Beast Gohan unlocked his true potential after Piccolo was in danger.", fact = "He beat Cell Max." },
+	-- Fusion (FusionConfig) -----------------------------------------------------
+	Tiencha = { saga = "What if?", text = "Tiencha is what Tien and Yamcha could be as one fighter.", fact = "He only exists in video games." },
+	Gokule = { saga = "What if?", text = "Gokule mixes Goku's power with Mr. Satan's showmanship.", fact = "He only exists in video games." },
+	PiccoloNail = { saga = "Frieza Saga", text = "Nail gave Piccolo his power on Namek.", fact = "The fusion let Piccolo fight Frieza's second form as an equal." },
+	SuperGogeta = { saga = "Fusion Reborn", text = "Super Gogeta is the Fusion Dance of Goku and Vegeta.", fact = "He beat Janemba in seconds." },
+	SuperVegito = { saga = "Buu Saga", text = "Super Vegito is the Potara fusion of Goku and Vegeta.", fact = "He beat Super Buu even after being turned into candy." },
 	VoidZarkon = { saga = "Battle of Gods", text = "Beerus is the God of Destruction of Universe 7.", fact = "He destroys planets when he is hungry or bored." },
 }
 

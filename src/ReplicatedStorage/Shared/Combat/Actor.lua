@@ -133,6 +133,26 @@ function Actor:setFade(k: number) -- 0 = solid, 1 = gone
 	end
 end
 
+-- fully out of sight: parts, particles, lights and labels (a hatched fighter waits for its reveal)
+function Actor:hide(on: boolean)
+	self.hidden = on
+	self:setFade(on and 1 or 0)
+	self.muted = self.muted or {}
+	if on then
+		for _, d in ipairs(self.model:GetDescendants()) do
+			if (d:IsA("ParticleEmitter") or d:IsA("Light") or d:IsA("BillboardGui") or d:IsA("Highlight") or d:IsA("Beam") or d:IsA("Sparkles") or d:IsA("Trail")) and d.Enabled then
+				d.Enabled = false
+				self.muted[d] = true
+			end
+		end
+	else
+		for d in pairs(self.muted) do
+			if d.Parent then d.Enabled = true end
+		end
+		self.muted = {}
+	end
+end
+
 -- limb trails and the ki blade (made on first use) -------------------------------------
 function Actor:trail(kind: string, on: boolean)
 	self.trails = self.trails or {}
@@ -430,6 +450,7 @@ function Actor:step(now: number, draw: boolean)
 		self.more = false
 		self:collect()
 		self.wasAway = true
+		if self.hidden then self:hide(true) end
 	elseif self.freeze and now < self.freeze then
 		return
 	end

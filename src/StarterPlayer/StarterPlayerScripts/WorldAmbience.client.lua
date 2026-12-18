@@ -6,7 +6,7 @@
 --   * fənər / məşəl işıqları titrəyir (adında Lantern/Torch/Lamp/Candle/Fire olan modellərdəki PointLight-lar)
 --   * kameranın ətrafında havada seyrək işıqlı zərrələr süzülür (dərinlik hissi)
 --   * göydə quş dəstələri dövrə vurur, qanad çalır
---   * NPC-lər (Piccolo, Dende, King Kai) nəfəs alır, yaxındakı oyunçuya başını çevirir (JointPose "npc" qatı)
+--   * NPC-lər (King Kai; Lookout-dakılar LookoutNpcs.client.lua-dadır) nəfəs alır, yaxındakı oyunçuya başını çevirir (JointPose "npc" qatı)
 -- LOD: yalnız kameraya yaxın olanlar yenilənir; zəif cihazda az ləçək / quş. Settings: VisualSettings "WorldFX".
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -257,7 +257,7 @@ local function stepBirds(t: number, camPos: Vector3, on: boolean)
 end
 
 ---------------------------------------------------------------- NPC-lər
-local NPC_NAMES = { Piccolo = true, Dende = true, KingKaiNPC = true, ["King Kai"] = true }
+local NPC_NAMES = { KingKaiNPC = true, ["King Kai"] = true }
 local npcs = {}
 local knownN = setmetatable({}, { __mode = "k" })
 local function trackNpc(m: Instance)

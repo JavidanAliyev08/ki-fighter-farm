@@ -83,11 +83,7 @@ E.List = {
 	  lore = "Shenron revealed the Saiyan God ritual. With god ki, Goku stood against Beerus and later Golden Frieza." },
 	{ id = "GokuMUI", from = "DyzSwift", to = "OzarPrime", items = { UIOmen = 8 },
 	  lore = "Jiren pushed Goku past every limit in the Tournament of Power, and his body began to move on its own." },
-	-- Füzyonlar (Goku SSG + Super Vegeta)
-	{ id = "Gogeta", from = "DyzSwift", to = "BrakkBerserker", items = { FusionScroll = 5 }, partner = "SuperBubbo",
-	  lore = "Broly was too strong for Goku and Vegeta alone. The Metamoran Fusion Dance created Gogeta." },
-	{ id = "Vegito", from = "DyzSwift", to = "SilverSignKairo", items = { Potara = 5 }, partner = "SuperBubbo",
-	  lore = "Against the immortal Fused Zamasu, Goku and Vegeta put on the Potara earrings and became Vegito." },
+	-- Füzyonlar (Gogeta, Vegito, Gotenks) FusionConfig-dədir (Piccolo)
 	-- Vegeta
 	{ id = "VegetaSSJ", from = "UnitEighteen", to = "SuperBubbo", items = { GeroCore = 3 },
 	  lore = "Vegeta returned from space as a Super Saiyan and tore Android 19 apart." },
@@ -103,9 +99,6 @@ E.List = {
 	-- Piccolo
 	{ id = "OrangePiccolo", from = "ZarkonFinal", to = "AzureKairex", items = { CellCore = 5 }, balls = 7,
 	  lore = "Before the battle with Cell Max, Piccolo asked Shenron to unlock his potential." },
-	-- Goten & Trunks
-	{ id = "Gotenks", from = "AscendedIIVexar", to = "KidBubbo", items = { MajinEssence = 3 }, years = 3,
-	  lore = "Goten and Trunks mastered the Fusion Dance in the Room of Spirit and Time. As Super Saiyan 3 Gotenks they fought Super Buu." },
 	-- Buu
 	{ id = "KidBuu", from = "GoldenZarkon", to = "VossAssassin", items = { MajinEssence = 3 },
 	  lore = "When the fighters Buu absorbed were freed, Kid Buu, the original pure Majin, was reborn." },

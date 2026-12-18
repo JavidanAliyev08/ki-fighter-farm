@@ -22,6 +22,7 @@ local Actor = require(Combat:WaitForChild("Actor"))
 local Abilities = require(Combat:WaitForChild("Abilities"))
 local FoeBuilder = require(Combat:WaitForChild("FoeBuilder"))
 local SlotFx = require(Combat:WaitForChild("SlotFx"))
+local RevealPlan = require(Shared:WaitForChild("RevealPlan"))
 
 local V = Vector3.new
 local GOLD = Color3.fromRGB(255, 215, 90)
@@ -317,7 +318,9 @@ local function arrived(st, holder: Instance)
 	st.foeN = 0
 	if not VisualSettings.FighterVisible(st.pad) then return end
 	-- wait for the rig, then let the fighter drop onto its pad
-	st.introUntil = t + 2
+	local hatched = holder:GetAttribute("Hatched") == true
+	local waits = hatched and mine(st) -- my own hatch stays hidden until RevealPresenter shows it
+	st.introUntil = t + (waits and RevealPlan.Timeout + 2 or 2)
 	task.spawn(function()
 		local model
 		repeat
@@ -334,11 +337,29 @@ local function arrived(st, holder: Instance)
 			st.introUntil = nil
 			return
 		end
-		a:enter(holder:GetAttribute("Hatched") and "warp" or "drop", function()
+		if waits then
+			a:hide(true)
+			repeat RunService.PreRender:Wait() until RevealPlan.IsShown(uid) or os.clock() > t + RevealPlan.Timeout or not model.Parent
+			if not model.Parent then
+				a:destroy()
+				st.introUntil = nil
+				return
+			end
+			a:hide(false)
+		elseif hatched and VisualSettings.FxAllowed(st.pad) then
+			-- a neighbour's hatch: pillar in the rarity colour, no screen effects
+			local f = Config.FighterById[model:GetAttribute("FighterId")]
+			local r = f and Config.RarityById[f.rarity]
+			if r then SlotFx.Pillar(st.pad, r.color, r.order) end
+		end
+		a:enter(hatched and "warp" or "drop", function()
 			if model.Parent then a:release() else a:destroy() end
 			st.introUntil = nil
 		end)
-		task.delay(1.2, function() st.introUntil = nil end)
+		task.delay(1.2, function()
+			if Loop.Owns(model) and not st.on then a:release() end
+			st.introUntil = nil
+		end)
 	end)
 end
 

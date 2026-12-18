@@ -28,15 +28,16 @@ local TrainingConfig = require(Shared:WaitForChild("TrainingConfig")) -- Trainin
 local PlotTraining = require(Shared:WaitForChild("PlotTraining")) -- hər plotun öz Training Yard-ı
 local ShenronConfig = require(Shared:WaitForChild("ShenronConfig")) -- 7 Dragon Ball -> Shenron arzusu (ShenronUI client-də)
 local EvolutionConfig = require(Shared:WaitForChild("EvolutionConfig")) -- King Kai Evolution (EvolutionUI client-də)
+local FusionConfig = require(Shared:WaitForChild("FusionConfig")) -- Piccolo Fusion: cütlər, xərc, nəticə (FusionUI client-də)
 local TimeChamberConfig = require(Shared:WaitForChild("TimeChamberConfig")) -- Time Chamber illəri (TimeChamber.client.lua)
 local ExtrasConfig = require(Shared:WaitForChild("ExtrasConfig")) -- Dragon Radar / Kaioken / Nimbus / Gravity Room (ExtrasUI client-də)
+local FarmLife = require(script.Parent:WaitForChild("Modules"):WaitForChild("FarmLife")) -- mutasiya / iksir / missiya / Porunga / kilid (FarmLifeUI client-də)
 local HttpService = game:GetService("HttpService")
 
 -- Fighter nüsxəsinin gəliri: səviyyə + variant + rank + fighter Zenkai + silah + trait
 local function itemIncome(item): number
 	return Config.ItemBaseIncome(item) * RankConfig.Mult(item.rank) * ZenkaiConfig.FighterIncomeMult(item.zk)
-		* WeaponConfig.KiMult(item.weapon) * TraitConfig.KiMult(item.trait)
-		* ExtrasConfig.FusionIncomeMult(item) -- Fusion Dance: partner gəlir vermir
+		* WeaponConfig.KiMult(item.weapon) * TraitConfig.KiMult(item.trait) * FarmLife.MutMult(item)
 end
 
 -- Remotes -------------------------------------------------------------------
@@ -231,6 +232,12 @@ local function loadData(player: Player)
 			if item.kiId ~= nil and not Config.FighterById[item.kiId] then item.kiId = nil end
 			item.kiMult = item.kiId and math.clamp(tonumber(item.kiMult) or 1, 1, 10) or nil
 			item.evoP = tonumber(item.evoP) and math.clamp(item.evoP, 1, 100) or nil
+			item.fuseUntil, item.fuseRole = nil, nil -- köhnə müvəqqəti fusion
+			do -- fusion uniti: Split üçün saxlanan valideynlər
+				local p = item.parts
+				local function valid(x) return type(x) == "table" and Config.FighterById[x.id] ~= nil end
+				if p ~= nil and not (type(p) == "table" and valid(p.a) and (p.b == nil or valid(p.b))) then item.parts = nil end
+			end
 			local y = math.floor(tonumber(item.htcY) or 0) -- Time Chamber illəri
 			item.htcY = y > 0 and math.min(y, TimeChamberConfig.MaxYears) or nil
 			-- fighterə özəl pity: rp = rank pity, tp = trait pity
@@ -245,6 +252,7 @@ local function loadData(player: Player)
 			for _, p in ipairs(TraitConfig.Pity) do item.tp[p.tier] = math.max(0, math.floor(tonumber(tp[p.tier]) or 0)) end
 		end
 	end
+	d.Fusion = nil -- köhnə müvəqqəti fusion
 	if type(d.Traits) ~= "table" then d.Traits = {} end
 	for _, k in ipairs({ "Shards", "Pity", "Rolls" }) do
 		d.Traits[k] = math.max(0, math.floor(tonumber(d.Traits[k]) or 0))
@@ -401,7 +409,7 @@ local function globalIncomeMult(player: Player, data): number
 	end
 	-- Sky events (SkyEvents.server.lua): server-wide Ki boost while active
 	zenkaiMult *= SkyEventConfig.Mult()
-	return Config.IncomeScale * Config.GetIncomeMultiplier(passesOf[player]) * Config.GetRebirthMultiplier(data.Rebirths) * eventIncomeMult(player) * upgradeMult * auraMult * zenkaiMult * wrathMult(player) * indexMult
+	return Config.IncomeScale * Config.GetIncomeMultiplier(passesOf[player]) * Config.GetRebirthMultiplier(data.Rebirths) * eventIncomeMult(player) * upgradeMult * auraMult * zenkaiMult * wrathMult(player) * indexMult * FarmLife.IncomeMult(player, data)
 end
 
 local function incomePerSecond(player: Player, data): number
@@ -827,8 +835,8 @@ local function pushData(player: Player)
 		Radar = data.Radar == true,
 		Kaioken = data.Kaioken or 0,
 		GravityLevel = data.GravityLevel or 1,
-		Fusion = data.Fusion or {}, -- FusionUI.client.lua
 		FusionLearned = data.FusionLearned == true, -- Piccolo öyrədib
+		Life = FarmLife.Client(player, data), -- FarmLifeUI
 		Nimbus =data.Nimbus == true or ((data.Quest and data.Quest.Index or 1) >= ExtrasConfig.Nimbus.questIndex),
 	})
 	local ls = player:FindFirstChild("leaderstats")
@@ -852,6 +860,8 @@ local function buildEgg(pad: BasePart, egg)
 	local cube = Config.CapsuleById[egg.cap]
 	local holder = Instance.new("Folder")
 	holder.Name = "Egg"
+	holder:SetAttribute("Cap", egg.cap) -- CapsuleLife.client.lua: titrəmə və çatlar taymerə görə
+	holder:SetAttribute("ReadyAt", egg.readyAt)
 	local shell = Instance.new("Part")
 	shell.Name = "Shell"
 	shell.Shape = Enum.PartType.Ball
@@ -1033,12 +1043,13 @@ local function refreshSlot(player: Player, slot: string, hatched: boolean?)
 	local pos = pad.Position + Vector3.new(0, pad.Size.Y / 2, 0)
 	local auraPower = AuraConfig.Stat(data.Auras and data.Auras.Equipped, "power")
 	local model = Builder.Build(item.id, item.level, CFrame.lookAt(pos, pos + look), item.variant, item.rank, item.zk, item.weapon, auraPower, item.trait,
-		{ kiId = item.kiId, kiMult = item.kiMult, evoP = item.evoP, fuseUntil = item.fuseUntil, fuseRole = item.fuseRole })
+		{ kiId = item.kiId, kiMult = item.kiMult, evoP = item.evoP })
 	if model then
 		local holder = Instance.new("Folder")
 		holder.Name = "Fighter"
 		holder:SetAttribute("Uid", uid) -- client: eyni fighterin yenidən qurulmasını yenidən qoyulmaqdan ayırır
 		if hatched then holder:SetAttribute("Hatched", true) end
+		if item.mut then holder:SetAttribute("Mut", item.mut) end -- MutationFX.client.lua
 		addTraitFx(model, item.trait)
 		model.Parent = holder
 		holder.Parent = pad
@@ -1248,7 +1259,7 @@ end
 
 -- Variant Luck upgrade × Gods' Blessing (2x Variant Luck)
 local function variantLuckOf(data): number
-	return (1 + Config.UpgradeBonus("VariantLuck", (data.Upgrades or {}).VariantLuck or 0)) * BlessingConfig.Mult("variantLuck")
+	return (1 + Config.UpgradeBonus("VariantLuck", (data.Upgrades or {}).VariantLuck or 0)) * BlessingConfig.Mult("variantLuck") * FarmLife.Boost(data, "variantLuck")
 end
 
 -- Step 1: pick a rarity from the capsule's table. Step 2: pick a fighter of
@@ -1382,7 +1393,7 @@ local function hatch(player: Player, data, slot: string)
 	local owned = passesOf[player] or {}
 	local riftLucky = (player:GetAttribute("RiftLuckUntil") or 0) > os.time()
 	-- ümumi luck: aura Luck × Luck Boost upgrade (Legendary+ şansı hər kapsulda artır)
-	local luckMult = AuraConfig.Stat(data.Auras and data.Auras.Equipped, "luck") * (1 + Config.UpgradeBonus("Luck", (data.Upgrades or {}).Luck or 0))
+	local luckMult = AuraConfig.Stat(data.Auras and data.Auras.Equipped, "luck") * (1 + Config.UpgradeBonus("Luck", (data.Upgrades or {}).Luck or 0)) * FarmLife.Boost(data, "luck")
 	local f = rollFighter(cube, owned.Lucky or riftLucky, luckMult)
 	local variant = rollVariant(variantLuckOf(data))
 	local uid = tostring(data.NextUid)
@@ -1674,7 +1685,7 @@ function Actions.Fuse(player, data, uid)
 	local def = Config.FighterById[keeper.id]
 	local others = {}
 	for u, it in pairs(data.Inventory) do
-		if u ~= uid and it.id == keeper.id and (it.variant or "Normal") == cur then
+		if u ~= uid and it.id == keeper.id and (it.variant or "Normal") == cur and not it.lock then
 			table.insert(others, { uid = u, item = it, placed = slotOfUid(data, u) ~= nil })
 		end
 	end
@@ -1725,6 +1736,7 @@ function Actions.Sell(player, data, uid)
 	uid = tostring(uid)
 	local item = data.Inventory[uid]
 	if not item then return { ok = false, msg = "Fighter not found" } end
+	if item.lock then return { ok = false, msg = "This fighter is locked 🔒" } end
 	local value = Config.GetSellValue(item.id, item.level, item.variant)
 	local slot = slotOfUid(data, uid)
 	-- fighterə taxılan silah da birbaşa silinir (Backpack-ə qayıtmır)
@@ -1749,6 +1761,7 @@ function Actions.GiftFighter(player, data, uid, targetId)
 	if not item then return { ok = false, msg = "Fighter not found" } end
 	local target = Players:GetPlayerByUserId(tonumber(targetId) or 0)
 	if not target or target == player then return { ok = false, msg = "No player selected" } end
+	if item.lock then return { ok = false, msg = "Unlock this fighter first 🔒" } end
 	local tdata = sessions[target]
 	if not tdata then return { ok = false, msg = "Player is still loading" } end
 	local a = player.Character and player.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
@@ -2128,7 +2141,7 @@ function Actions.TowerFight(player, data, uids, floor)
 	local zenkai = {}
 	if now - (zenkaiLast[player] or 0) >= ZenkaiConfig.FightGap then
 		zenkaiLast[player] = now
-		local xp = math.floor(ZenkaiConfig.FightXP(floor, win, highest) * ZenkaiConfig.XPMult(data.Zenkai.Tree) * BlessingConfig.Mult("zenkai"))
+		local xp = math.floor(ZenkaiConfig.FightXP(floor, win, highest) * ZenkaiConfig.XPMult(data.Zenkai.Tree) * BlessingConfig.Mult("zenkai") * FarmLife.Boost(data, "zenkai"))
 		for _, uid in ipairs(team) do
 			local item = data.Inventory[uid]
 			local f = Config.FighterById[item.id]
@@ -2160,6 +2173,7 @@ function Actions.TowerFight(player, data, uids, floor)
 		data.Weapons.Wins += 1
 		if enemy.kind == "boss" or enemy.kind == "mini" then
 			weaponDrop = rollWeaponDrop(player, data, "boss", floor, TraitConfig.DropLuck(teamItems))
+			FarmLife.OnTowerWin(player, data, enemy.kind) -- Namek Dragon Ball şansı
 		end
 		checkSecretWeapons(player, data)
 	end
@@ -2503,7 +2517,7 @@ end
 local chamberClock: { [Player]: number } = {}
 local function chamberTick(player: Player, data, years: number)
 	if type(data.Chamber) ~= "table" then data.Chamber = {} end
-	local xpMult = ZenkaiConfig.XPMult(data.Zenkai.Tree) * BlessingConfig.Mult("zenkai")
+	local xpMult = ZenkaiConfig.XPMult(data.Zenkai.Tree) * BlessingConfig.Mult("zenkai") * FarmLife.Boost(data, "zenkai")
 	local cap = ZenkaiConfig.FighterMax
 	local names = {}
 	for key, uid in pairs(data.Chamber) do
@@ -2717,82 +2731,118 @@ task.spawn(function()
 	end
 end)
 
--- Fusion Dance (Metamoran): host + partner (eyni rarity, Lv minLevel+) ExtrasConfig.Fusion.duration saniyə birləşir
-local function fusionNames(data, f)
-	local h, p = data.Inventory[f.host], data.Inventory[f.part]
-	local hn = h and Config.FighterById[h.id] and Config.FighterById[h.id].name or "?"
-	local pn = p and Config.FighterById[p.id] and Config.FighterById[p.id].name or "?"
-	return hn, pn
-end
-
-local function clearFusionItems(data)
-	local f = data.Fusion
-	if not f then return end
-	for _, uid in ipairs({ f.host, f.part }) do
-		local it = uid and data.Inventory[uid]
-		if it then it.fuseUntil, it.fuseRole = nil, nil end
-	end
-end
-
 -- Piccolo (Kami's Lookout, KamiLookout.server.lua) yaxınlığındadırmı
 local function nearPiccolo(player: Player): boolean
 	local L = workspace:FindFirstChild("KamiLookout")
 	local spot = L and L:FindFirstChild("PiccoloSpot")
 	local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
-	return spot ~= nil and root ~= nil and (root.Position - spot.Position).Magnitude <= ExtrasConfig.Fusion.piccoloRange
+	return spot ~= nil and root ~= nil and (root.Position - spot.Position).Magnitude <= FusionConfig.PiccoloRange
 end
 
 function Actions.FusionLearn(player, data)
-	local FC = ExtrasConfig.Fusion
 	if data.FusionLearned then return { ok = true, learned = true } end
-	if not nearPiccolo(player) then return { ok = false, msg = "Find Piccolo at Kami's Lookout to learn the Fusion Dance" } end
-	if data.Coins < FC.learnCost then
-		return { ok = false, msg = "Piccolo wants " .. Config.FormatNumber(FC.learnCost) .. " " .. Config.CurrencyName .. " worth of training first" }
+	if not nearPiccolo(player) then return { ok = false, msg = "Find Master Orun at Kami's Lookout to learn the Fusion Dance" } end
+	if data.Coins < FusionConfig.LearnCost then
+		return { ok = false, msg = "Master Orun wants " .. Config.FormatNumber(FusionConfig.LearnCost) .. " " .. Config.CurrencyName .. " worth of training first" }
 	end
-	data.Coins -= FC.learnCost
+	data.Coins -= FusionConfig.LearnCost
 	data.FusionLearned = true
 	pcall(function()
-		remote("RemoteEvent", "StoryDialog"):FireClient(player, "Piccolo", {
+		remote("RemoteEvent", "StoryDialog"):FireClient(player, "Master Orun", {
 			"Hmph. So you want to learn the Fusion Dance.",
-			"Two fighters of the SAME power. Mirror every move perfectly - one mistake and it fails.",
-			"The fusion lasts 30 minutes. After that their bodies need rest. Now go - FU-SION-HA!",
+			"Only the right pair can fuse. Two fighters become ONE new warrior.",
+			"Bring me a pair from the list. If you regret it, I can split them again. Now go - FU-SION-HA!",
 		})
 	end)
 	return { ok = true, learned = true }
 end
 
-function Actions.FusionDance(player, data, hostUid, partUid)
-	local FC = ExtrasConfig.Fusion
-	hostUid, partUid = tostring(hostUid), tostring(partUid)
-	if not data.FusionLearned then return { ok = false, msg = "Learn the Fusion Dance from Piccolo first" } end
-	if not nearPiccolo(player) then return { ok = false, msg = "The Fusion Dance is performed at Kami's Lookout, next to Piccolo" } end
-	local now = os.time()
-	local f = data.Fusion
-	if f and f.untilT and now < f.untilT then return { ok = false, msg = "A fusion is already active!" } end
-	if f and f.cdUntil and now < f.cdUntil then
-		return { ok = false, msg = ("Your fighters are worn out from the last fusion - ready in %d min"):format(math.ceil((f.cdUntil - now) / 60)) }
+-- fighter yox olur: pad / Training Yard / Time Chamber / Tower KO siyahısından da çıxarılır
+local function removeFighter(player: Player, data, uid: string)
+	local slot = slotOfUid(data, uid)
+	data.Inventory[uid] = nil
+	for _, t in ipairs({ data.Training or {}, data.Chamber or {} }) do
+		for k, u in pairs(t) do
+			if u == uid then t[k] = nil end
+		end
 	end
-	if hostUid == partUid then return { ok = false, msg = "Pick two different fighters" } end
-	local h, p = data.Inventory[hostUid], data.Inventory[partUid]
-	if not h or not p then return { ok = false, msg = "Fighter not found" } end
-	local fh, fp = Config.FighterById[h.id], Config.FighterById[p.id]
-	if not fh or not fp then return { ok = false, msg = "Fighter not found" } end
-	if fh.rarity ~= fp.rarity then return { ok = false, msg = "Fusion needs two fighters of the same rarity (same power level)!" } end
-	if (h.level or 1) < FC.minLevel or (p.level or 1) < FC.minLevel then
-		return { ok = false, msg = "Both fighters must be Lv " .. FC.minLevel .. "+ to learn the Fusion Dance" }
+	if data.Tower and data.Tower.Downed then data.Tower.Downed[uid] = nil end
+	if slot then
+		data.Placed[slot] = nil
+		refreshSlot(player, slot)
 	end
-	clearFusionItems(data)
-	local untilT = now + FC.duration
-	h.fuseUntil, h.fuseRole = untilT, "host"
-	p.fuseUntil, p.fuseRole = untilT, "part"
-	data.Fusion = { host = hostUid, part = partUid, untilT = untilT, cdUntil = untilT + FC.cooldown }
-	for _, uid in ipairs({ hostUid, partUid }) do
-		local slot = slotOfUid(data, uid)
-		if slot then refreshSlot(player, slot) end
+end
+
+-- İki fighter (recipe.a + recipe.b) bir yeni unit olur: aUid qalır (pad-dadırsa yerində), bUid silinir.
+function Actions.FusionDance(player, data, recipeId, aUid, bUid)
+	if not data.FusionLearned then return { ok = false, msg = "Learn the Fusion Dance from Master Orun first" } end
+	if not nearPiccolo(player) then return { ok = false, msg = "Fusion is performed at Kami's Lookout, next to Master Orun" } end
+	local r = FusionConfig.ById[tostring(recipeId)]
+	if not r then return { ok = false, msg = "That fusion doesn't exist" } end
+	aUid, bUid = tostring(aUid), r.b and tostring(bUid) or nil
+	local a, b = data.Inventory[aUid], bUid and data.Inventory[bUid] or nil
+	if not a or a.id ~= r.a then return { ok = false, msg = "You need " .. FusionConfig.NameOf(r.a) } end
+	if r.b and (not b or b.id ~= r.b) then return { ok = false, msg = "You need " .. FusionConfig.NameOf(r.b) } end
+	local _, all, msg = FusionConfig.Check(r, { coins = data.Coins, balls = data.DragonBalls, shards = data.Traits.Shards, evoItems = data.EvoItems }, a, b)
+	if not all then return { ok = false, msg = msg or "Not ready yet" } end
+
+	-- xərc
+	data.Coins -= r.ki
+	data.DragonBalls = (data.DragonBalls or 0) - (r.balls or 0)
+	data.Traits.Shards -= r.shards or 0
+	for id, n in pairs(r.items or {}) do
+		local left = (data.EvoItems[id] or 0) - n
+		data.EvoItems[id] = left > 0 and left or nil
 	end
-	local hn, pn = fusionNames(data, data.Fusion)
-	notify(player, ("🕺 FU-SION-HA!! %s + %s fused for %d min: x%g Power!"):format(hn, pn, FC.duration // 60, FC.powerMult), "success")
-	return { ok = true, untilT = untilT }
+	if r.years then
+		local payer = (b and (b.htcY or 0) > (a.htcY or 0)) and b or a
+		local left = (payer.htcY or 0) - r.years
+		payer.htcY = left > 0 and left or nil
+	end
+
+	local item = FusionConfig.Result(r, a, b)
+	if bUid then removeFighter(player, data, bUid) end
+	data.Inventory[aUid] = item
+	local isNew = markDiscovered(data, r.to, item.variant)
+	local slot = slotOfUid(data, aUid)
+	if slot then refreshSlot(player, slot) end
+	syncTools(player)
+	local toDef = Config.FighterById[r.to]
+	remote("RemoteEvent", "EvolutionDone"):FireClient(player, { uid = aUid, from = r.a, to = r.to, partner = r.b or r.show, fusion = r.kind,
+		variant = item.variant, level = item.level, rank = item.rank, zk = item.zk, weapon = item.weapon, trait = item.trait, isNew = isNew == true })
+	task.delay(10.5, function() -- EvolutionCutscene bitəndən sonra
+		if player.Parent then notify(player, "🕺 FU-SION-HA! " .. toDef.name .. " is born!" .. (isNew and "  (NEW in Index)" or ""), "success") end
+	end)
+	if Config.RarityById[toDef.rarity].order >= Config.RarityById.Divine.order then
+		for _, other in ipairs(Players:GetPlayers()) do
+			if other ~= player then notify(other, "🕺 " .. player.DisplayName .. " fused " .. toDef.name .. " (" .. toDef.rarity .. ")!", "info") end
+		end
+	end
+	return { ok = true, uid = aUid, to = r.to }
+end
+
+-- Split: fusion uniti valideynlərinə ayrılır (xərc geri qayıtmır). Birinci eyni uid ilə qalır, ikinci yeni uid alır.
+function Actions.FusionSplit(player, data, uid)
+	uid = tostring(uid)
+	local item = data.Inventory[uid]
+	if not item or not item.parts then return { ok = false, msg = "This fighter can't be split" } end
+	if not nearPiccolo(player) then return { ok = false, msg = "Only Master Orun can split a fusion" } end
+	if item.parts.b and countKeys(data.Inventory) >= Config.GetMaxInventory(passesOf[player]) then
+		return { ok = false, msg = "Inventory full - free one slot first" }
+	end
+	local name = FusionConfig.NameOf(item.id)
+	local a, b = FusionConfig.Split(item)
+	if not a then return { ok = false, msg = "This fighter can't be split" } end
+	data.Inventory[uid] = a
+	if b then
+		data.Inventory[tostring(data.NextUid)] = b
+		data.NextUid += 1
+	end
+	local slot = slotOfUid(data, uid)
+	if slot then refreshSlot(player, slot) end
+	syncTools(player)
+	notify(player, "🕺 " .. name .. " split into " .. FusionConfig.NameOf(a.id) .. (b and (" + " .. FusionConfig.NameOf(b.id)) or "") .. ".", "info")
+	return { ok = true }
 end
 
 -- Saiyan Zenkai (ExtrasConfig.SaiyanZenkai): Broly / Goku Black döyüşündə ölən oyunçunun squad-ındakı Saiyanlar güclənir
@@ -2836,20 +2886,6 @@ function saiyanZenkai(player: Player)
 	end
 end
 Players.PlayerRemoving:Connect(function(p) saiyanLast[p] = nil end)
-
--- fusion vaxtı bitəndə ayrılırlar (gəlir dövründən hər saniyə)
-local function fusionTick(player: Player, data)
-	local f = data.Fusion
-	if not f or not f.untilT or os.time() < f.untilT then return end
-	local hn, pn = fusionNames(data, f)
-	clearFusionItems(data)
-	for _, uid in ipairs({ f.host, f.part }) do
-		local slot = uid and slotOfUid(data, uid)
-		if slot then refreshSlot(player, slot) end
-	end
-	data.Fusion = { cdUntil = f.cdUntil }
-	notify(player, "🕺 The fusion wore off - " .. hn .. " and " .. pn .. " split apart.", "info")
-end
 
 -- Gravity Room (Capsule Corp): növbəti gravitasiya səviyyəsini al
 function Actions.GravityUpgrade(player, data)
@@ -3448,7 +3484,7 @@ task.spawn(function()
 			end
 			pcall(kaiokenTick, player, data)
 			pcall(gravityTick, player, data)
-			pcall(fusionTick, player, data)
+			pcall(FarmLife.Tick, player, data)
 			pushData(player)
 			pcall(publishTraining, player, data)
 		end
@@ -3593,12 +3629,7 @@ local function updateBoard()
 	renderBoard(entries)
 end
 
-task.spawn(function()
-	while true do
-		updateBoard()
-		task.wait(orderedStore and 60 or 5)
-	end
-end)
+-- lövhə indi FarmLife-dadır (4 stat növbə ilə: Ki / Power / Tower / Zenkai Boost); updateBoard köhnə istinad üçün qalır
 
 -- Server API for other server scripts (EventsServer, ConveyorServer) --------
 -- Lives in ServerStorage, so clients can never call it.
@@ -3612,7 +3643,7 @@ local function teamPower(data): number
 			local ok, v = pcall(Config.VariantMult, item.variant)
 			if ok and type(v) == "number" then mult = v end
 			total += f.power * (1 + 0.15 * ((item.level or 1) - 1)) * mult * ZenkaiConfig.FighterPowerMult(item.zk) * WeaponConfig.PowerMult(item.weapon)
-				* TraitConfig.PowerMult(item.trait) * (tonumber(item.evoP) or 1) * ExtrasConfig.FusionPowerMult(item)
+				* TraitConfig.PowerMult(item.trait) * (tonumber(item.evoP) or 1)
 		end
 	end
 	return math.floor(total * (1 + Config.UpgradeBonus("Damage", (data.Upgrades or {}).Damage or 0)))
@@ -3639,6 +3670,22 @@ task.spawn(function()
 	end
 end)
 
+FarmLife.Init({
+	sessions = sessions,
+	pushData = pushData,
+	notify = notify,
+	incomePerSecond = incomePerSecond,
+	refreshSlot = refreshSlot,
+	teamPower = teamPower,
+	dataVersion = Config.DataVersion,
+	padHolder = function(player: Player, slot: string)
+		local plot = plotOf[player]
+		local pad = plot and getPad(plot, slot)
+		return pad and pad:FindFirstChild("Fighter")
+	end,
+})
+for name, fn in pairs(FarmLife.Actions) do Actions[name] = fn end
+
 local api = Instance.new("BindableFunction")
 api.Name = "KFF_ServerApi"
 api.OnInvoke = function(method: string, player: Player, ...)
@@ -3661,6 +3708,14 @@ api.OnInvoke = function(method: string, player: Player, ...)
 		end
 		pushData(player)
 		return true
+	elseif method == "AddNamekBalls" then
+		FarmLife.AddNamek(player, data, tonumber((...)) or 0, select(2, ...))
+		pushData(player)
+		return true
+	elseif method == "AdminLife" then
+		local res = FarmLife.Admin(player, data, tostring((...)))
+		pushData(player)
+		return res
 	elseif method == "AddDragonBalls" then
 		local amount = math.max(0, math.floor(tonumber((...)) or 0))
 		data.DragonBalls = (data.DragonBalls or 0) + amount
@@ -3809,39 +3864,24 @@ api.OnInvoke = function(method: string, player: Player, ...)
 				pcall(function() remote("RemoteEvent", "StoryDialog"):FireClient(player, saga.speaker, saga.lines) end)
 			end
 			pcall(sagaTitle, player, data)
-		elseif mode == "fusionReady" then
-			-- eyni rarity-li ən güclü 2 fighteri Fusion üçün minLevel-ə qaldırır
-			local byR = {}
-			for uid, it in pairs(data.Inventory) do
-				local f = Config.FighterById[it.id]
-				if f then byR[f.rarity] = byR[f.rarity] or {} table.insert(byR[f.rarity], uid) end
+		elseif mode:sub(1, 7) == "fusion:" then
+			-- test: bu fusion üçün hər iki fighter + bütün xərc verilir (Piccolo-da fusion etmək qalır)
+			local r = FusionConfig.ById[mode:sub(8)]
+			if not r then return { ok = false, msg = "Unknown fusion" } end
+			for _, id in ipairs({ r.a, r.b }) do
+				local uid = tostring(data.NextUid)
+				data.NextUid += 1
+				data.Inventory[uid] = { id = id, level = r.level, variant = "Normal", rank = "E", zk = r.zk or 0, zxp = 0, htcY = r.years }
+				markDiscovered(data, id, "Normal")
 			end
-			local done = false
-			for _, r in ipairs({ "Secret", "Divine", "Mythic", "Legendary", "Epic", "Rare", "Uncommon", "Common" }) do
-				local l = byR[r]
-				if l and #l >= 2 then
-					for i = 1, 2 do
-						local it = data.Inventory[l[i]]
-						it.level = math.max(it.level or 1, ExtrasConfig.Fusion.minLevel)
-					end
-					done = true
-					break
-				end
-			end
-			if not done then return { ok = false, msg = "Need 2 fighters of the same rarity" } end
-			data.FusionLearned = true -- test: Piccolo-dan öyrənilmiş say
-		elseif mode == "fusionReset" then
-			-- Fusion Dance testi: cooldown sıfır
-			data.Fusion = data.Fusion or {}
-			data.Fusion.cdUntil = nil
-		elseif mode == "fusionEnd" then
-			-- aktiv fusion-u dərhal bitir (növbəti saniyədə ayrılırlar)
-			if data.Fusion and data.Fusion.untilT then
-				data.Fusion.untilT = os.time()
-				local h, p = data.Inventory[data.Fusion.host], data.Inventory[data.Fusion.part]
-				if h then h.fuseUntil = os.time() end
-				if p then p.fuseUntil = os.time() end
-			end
+			data.FusionLearned = true
+			data.Coins += r.ki
+			data.DragonBalls = (data.DragonBalls or 0) + (r.balls or 0)
+			data.Traits.Shards += r.shards or 0
+			for id, n in pairs(r.items or {}) do data.EvoItems[id] = (data.EvoItems[id] or 0) + n end
+			syncTools(player)
+		elseif mode == "fusionForget" then
+			data.FusionLearned = nil -- öyrənmə pəncərəsini yenidən yoxlamaq üçün
 		else
 			return { ok = false, msg = "Unknown mode" }
 		end

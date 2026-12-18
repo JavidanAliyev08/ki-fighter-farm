@@ -97,7 +97,7 @@ end
 local function reset(s)
 	s.run, s.hip, s.bank, s.rise, s.apex, s.fall, s.smF, s.smS = 0, 0, 0, 0, 0, 0, 0, 0
 	s.pitch.x, s.pitch.v, s.roll.x, s.roll.v, s.land.x, s.land.v = 0, 0, 0, 0, 0, 0
-	s.air, s.yaw, s.fidget = false, nil, nil
+	s.air, s.yaw, s.fidget, s.vel = false, nil, nil, nil
 	if s.dashFx then
 		s.dashFx()
 		s.dashFx = nil
@@ -183,13 +183,16 @@ local function stepChar(p: Player, char: Model, hum: Humanoid, root: BasePart, d
 	end
 	s.air = airborne
 
-	-- sürət personajın öz oxlarında: fwd (irəli +), side (sağ +)
-	local lv = root.CFrame:VectorToObjectSpace(V(vel.X, 0, vel.Z)) / ws
+	-- sürət personajın öz oxlarında: fwd (irəli +), side (sağ +). Xam sürət kadrdan kadra səs-küylüdür
+	-- (başqa oyunçularda şəbəkə addımları), ona görə əvvəl yumşaldılır: əks halda gövdə titrəyir
+	s.vel = s.vel and s.vel:Lerp(V(vel.X, 0, vel.Z), exp(14, dt)) or V(vel.X, 0, vel.Z)
+	local lv = root.CFrame:VectorToObjectSpace(s.vel) / ws
 	local fwd, side = clamp(-lv.Z, -1.3, 1.3), clamp(lv.X, -1.3, 1.3)
 	s.run += ((airborne and 0.35 * s.run or clamp((hspd - 6) / (ws * 0.75), 0, 1)) - s.run) * exp(8, dt)
 	s.smF += (fwd - s.smF) * exp(5, dt)
 	s.smS += (side - s.smS) * exp(5, dt)
-	local accF, accS = clamp(fwd - s.smF, -1, 1), clamp(side - s.smS, -1, 1) -- sürətlənmə (+) / əyləc (-)
+	local function dead(x: number): number return abs(x) < 0.08 and 0 or x - 0.08 * math.sign(x) end
+	local accF, accS = clamp(dead(fwd - s.smF), -1, 1), clamp(dead(side - s.smS), -1, 1) -- sürətlənmə (+) / əyləc (-)
 	local run = s.run
 
 	-- kəskin əyləc: toz
@@ -198,29 +201,24 @@ local function stepChar(p: Player, char: Model, hum: Humanoid, root: BasePart, d
 		if dist < STEP_RANGE then MotionFx.skid(root.Position - V(0, legs - 0.2, 0), nil) end
 	end
 
-	-- dönmə sürəti -> yatma
-	local look = root.CFrame.LookVector
-	local yaw = math.atan2(-look.X, -look.Z)
-	local dyaw = 0
-	if s.yaw then
-		dyaw = (yaw - s.yaw + math.pi) % (2 * math.pi) - math.pi
-		dyaw /= math.max(dt, 1 / 240)
-	end
-	s.yaw = yaw
-	s.bank += (clamp(dyaw * 0.07, -0.32, 0.32) * run - s.bank) * exp(6, dt)
+	-- dönmə sürəti -> yatma (fizikanın öz bucaq sürəti: kadr fərqi Shift Lock-da siçanla titrəyirdi)
+	local dyaw = root.AssemblyAngularVelocity.Y
+	s.bank += (clamp(dyaw * 0.05, -0.28, 0.28) * run - s.bank) * exp(4, dt)
 
 	-- bədən əyilməsi (mənfi pitch = irəli, müsbət roll = sola)
 	local ground = airborne and 0.5 or 1
 	local pitchT = -(0.2 * math.max(fwd, 0) + 0.1 * math.min(fwd, 0)) * run - 0.3 * accF * ground
 	local rollT = s.bank - (0.13 * side * run + 0.22 * accS) * ground
-	local pitch = spring(s.pitch, clamp(pitchT, -0.5, 0.34), 11, 0.6, dt)
-	local roll = spring(s.roll, clamp(rollT, -0.4, 0.4), 11, 0.65, dt)
-	-- yana qaçanda ombalar hərəkət tərəfə dönür, gövdə irəli baxır (ayaqlar yana sürüşmür)
+	local pitch = spring(s.pitch, clamp(pitchT, -0.5, 0.34), 9, 0.85, dt)
+	local roll = spring(s.roll, clamp(rollT, -0.4, 0.4), 9, 0.85, dt)
+	-- yana qaçanda ombalar hərəkət tərəfə dönür, gövdə irəli baxır (ayaqlar yana sürüşmür).
+	-- İrəli/geri keçidi yumşaq: əvvəl fwd = -0.1-də işarə birdən dəyişib ombaları o tərəf-bu tərəf atırdı
 	local hipT = 0
 	if run > 0.1 and not airborne then
-		hipT = clamp(math.atan2(side, abs(fwd) + 0.15), -0.95, 0.95) * (fwd < -0.1 and 1 or -1) * run
+		local sgn = -clamp((fwd + 0.1) * 5, -1, 1)
+		hipT = clamp(math.atan2(side, abs(fwd) + 0.15), -0.95, 0.95) * sgn * run
 	end
-	s.hip += (hipT - s.hip) * exp(9, dt)
+	s.hip += (hipT - s.hip) * exp(6, dt)
 	local hip = s.hip
 
 	-- hava mərhələləri
@@ -233,7 +231,7 @@ local function stepChar(p: Player, char: Model, hum: Humanoid, root: BasePart, d
 	local flail = clamp((-vel.Y - 75) / 60, 0, 1) * fall
 
 	-- yerə düşmə yayı: x > 0 çökmə, x < 0 dartılma
-	local landX = spring(s.land, 0, 11, 0.42, dt)
+	local landX = spring(s.land, 0, 11, 0.6, dt)
 	local land, over = clamp(landX, 0, 1.1), clamp(landX, -0.6, 0)
 
 	-- dayanma: nəfəs + çəki dəyişmə + hərdən kiçik hərəkət

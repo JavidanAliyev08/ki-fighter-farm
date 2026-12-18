@@ -32,18 +32,24 @@ local function build()
 	model.Name = "TournamentOfPower"
 	local rng = Random.new(77)
 
-	-- səhnə: dairəvi döşəmə (sektorlardan), kənarları qırıq
+	-- səhnə: dairəvi döşəmə (mərkəz silindr + kənar sektorlar; fərqli Y qatları Z-fighting olmasın deyə)
+	part(model, "CenterFloor", Vector3.new(4, 30, 30), CFrame.new(ORIGIN + Vector3.new(0, -1.96, 0)) * CFrame.Angles(0, 0, math.pi / 2),
+		STONE, { Shape = Enum.PartType.Cylinder, Material = Enum.Material.Marble })
 	local N = 28
+	local innerR = 12
 	for i = 0, N - 1 do
 		local a = (i + 0.5) / N * math.pi * 2
 		local broken = rng:NextNumber() < 0.2
-		local len = broken and R * rng:NextNumber(0.72, 0.9) or R
-		local w = 2 * len * math.sin(math.pi / N) * 1.08
-		local mid = ORIGIN + Vector3.new(math.cos(a) * len / 2, 0, math.sin(a) * len / 2)
-		part(model, "Floor", Vector3.new(w, 4, len), CFrame.lookAt(mid, mid + Vector3.new(math.cos(a), 0, math.sin(a))) * CFrame.new(0, -2, 0),
+		local outerR = broken and R * rng:NextNumber(0.72, 0.9) or R
+		local segLen = outerR - innerR
+		local w = 2 * outerR * math.sin(math.pi / N) * 1.08
+		local midR = innerR + segLen / 2
+		local mid = ORIGIN + Vector3.new(math.cos(a) * midR, 0, math.sin(a) * midR)
+		local yOff = (i % 2 == 0) and -2.0 or -2.08
+		part(model, "Floor", Vector3.new(w, 4, segLen), CFrame.lookAt(mid, mid + Vector3.new(math.cos(a), 0, math.sin(a))) * CFrame.new(0, yOff, 0),
 			i % 2 == 0 and STONE or STONE2, { Material = Enum.Material.Marble })
 	end
-	part(model, "CenterDisc", Vector3.new(1, 26, 26), CFrame.new(ORIGIN + Vector3.new(0, 0.1, 0)) * CFrame.Angles(0, 0, math.pi / 2), GLOW,
+	part(model, "CenterDisc", Vector3.new(1, 26, 26), CFrame.new(ORIGIN + Vector3.new(0, 0.14, 0)) * CFrame.Angles(0, 0, math.pi / 2), GLOW,
 		{ Shape = Enum.PartType.Cylinder, Material = Enum.Material.Neon, Transparency = 0.6, CanCollide = false })
 	part(model, "EdgeGlow", Vector3.new(1, R * 2 + 2, R * 2 + 2), CFrame.new(ORIGIN + Vector3.new(0, -3.6, 0)) * CFrame.Angles(0, 0, math.pi / 2), GLOW,
 		{ Shape = Enum.PartType.Cylinder, Material = Enum.Material.Neon, Transparency = 0.5, CanCollide = false })

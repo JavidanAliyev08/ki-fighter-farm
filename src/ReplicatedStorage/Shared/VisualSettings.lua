@@ -9,6 +9,7 @@ local VisualSettings = {}
 VisualSettings.List = {
 	{ key = "MyFX", name = "My Fighter Effects", desc = "Auras, particles and attack effects on your own fighters", default = true },
 	{ key = "FarmBattles", name = "Farm Battles", desc = "Fighters on pads fight a foe while they earn Ki", default = true },
+	{ key = "ShortReveals", name = "Short Capsule Reveals", desc = "Every hatch shows only a small card", default = false },
 	{ key = "OtherFighters", name = "Other Players' Fighters", desc = "Show fighters on other players' farms", default = true },
 	{ key = "OtherFX", name = "Other Players' Effects", desc = "Effects on other players' fighters", default = true },
 	{ key = "PlayerAuras", name = "Other Players' Auras", desc = "Aura effects on other players' characters", default = true },

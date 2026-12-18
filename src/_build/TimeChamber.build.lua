@@ -124,8 +124,8 @@ return function()
 	part(model, "WaterTank", Vector3.new(5, 4, 4), at(17, 6.7, bz - 1) * CYL_Y, Color3.fromRGB(120, 180, 230), { Shape = Enum.PartType.Cylinder, Material = Enum.Material.Metal })
 
 	-- çıxış qapısı (arxa divarda, Kami's Lookout-a aparır)
-	local door = part(model, "ExitDoor", Vector3.new(8, 11, 0.6), at(0, 4 + 5.5, bz + D / 2 - 1), WOOD_D, { Material = Enum.Material.Wood })
-	part(model, "DoorFrame", Vector3.new(9.6, 12, 0.4), at(0, 4 + 6, bz + D / 2 - 0.8), GOLD, deco({ Material = Enum.Material.Metal }))
+	local door = part(model, "ExitDoor", Vector3.new(8, 10.6, 0.4), at(0, 4.44 + 5.3, bz + D / 2 - 1.12), WOOD_D, { Material = Enum.Material.Wood })
+	part(model, "DoorFrame", Vector3.new(9.6, 11.6, 0.3), at(0, 4.44 + 5.8, bz + D / 2 - 0.92), GOLD, deco({ Material = Enum.Material.Metal }))
 	do
 		local sg = Instance.new("SurfaceGui")
 		sg.Face = Enum.NormalId.Front

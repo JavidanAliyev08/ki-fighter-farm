@@ -1,5 +1,9 @@
 -- LocalScript: StarterPlayerScripts/EvolutionCutscene
 -- King Kai Evolution kinematikası (yalnız lokal, ~10.6s, SKIP düyməsi var).
+-- Fusion (Actions.FusionDance, d.fusion = "dance" | "potara" | "namek"): iki fighter üz-üzə, rəqs (FU - SION - HA) və ya
+-- bir-birinə çəkilmə, ağ işıq, bir yeni fighter.
+-- Evolution pozaları (EVO): diz çök -> qollar çarpaz -> qışqırıq -> havada bükülüb fırlanır, köhnə / yeni forma sayrışır ->
+-- partlayışda açılır -> bir dizi üstə yerə düşür -> qalxıb yumruğunu sıxır.
 -- Server: GameServer Actions.Evolve -> Remotes.EvolutionDone { uid, from, to, variant, level, rank, zk, weapon, trait, partner, isNew }
 -- Səhnə oyunçunun qarşısında qurulur (yer raycast), fighter oyunçuya baxır.
 --   0.0  Intro: letterbox, köhnə forma görünür (füzyonda partnyor da)
@@ -34,9 +38,11 @@ local FONT = Enum.Font.FredokaOne
 
 -- Zaman cədvəli
 local T_CHARGE = 1.4
+local T_SION = 2.5 -- yalnız Fusion Dance
 local T_PEAK = 3.6
 local T_OVER = 4.6
 local T_BURST = 5.6
+local T_LAND = 6.45 -- evolution: yeni forma yerə düşür
 local T_CARD = 6.5
 local T_END = 10.6
 
@@ -72,6 +78,59 @@ local HERO = {
 	uaL = V(0.05, 0, -0.3), laL = V(0.4, 0, 0.15),
 	fR = V(0.85, 0.65, 0.1), fL = V(-0.8, 0.65, -0.15),
 	frR = V(0, -0.3, 0), frL = V(0, 0.25, 0),
+}
+
+-- Fusion Dance addımları (sağdakı fighter üçün; soldakı güzgü). FU: qollar kənara, SION: başın üstündən, HA: barmaqlar bir-birinə
+local function dancePose(extra)
+	local p = Rig.GuardPose()
+	for k, v in pairs(extra) do p[k] = v end
+	return p
+end
+local DANCE = {
+	dancePose({ chest = V(0, 0, -0.15), head = V(0, 0.4, 0), uaR = V(0, 0, 1.5), laR = V(0, 0, 0), uaL = V(0.5, 0, 1.2), laL = V(0, 0, 0.2),
+		fR = V(0.9, 0.65, 0), fL = V(-0.4, 0.65, 0) }),
+	dancePose({ chest = V(0, 0, 0), head = V(0, 0.2, 0), uaR = V(0, 0, 2.9), laR = V(0, 0, 0), uaL = V(0.2, 0, -0.3), laL = V(0, 0, 0),
+		fR = V(0.45, 0.65, 0), fL = V(-0.6, 0.65, 0) }),
+	dancePose({ pel = V(0, -0.35, 0), chest = V(0, 0, 0.5), head = V(0, 0.5, 0), uaR = V(0, 0, 3.5), laR = V(0, 0, 0.15), uaL = V(0, 0, -1.75), laL = V(0, 0, -0.1),
+		fR = V(1.5, 1.35, 0.1), fL = V(-0.45, 0.65, 0) }),
+}
+local MIRROR = { uaR = "uaL", laR = "laL", uaL = "uaR", laL = "laR", frR = "frL", frL = "frR" }
+local function mirrorPose(p)
+	local o = {}
+	for _, k in ipairs(Rig.Fields) do
+		if k == "fR" or k == "fL" then
+			local v = p[k == "fR" and "fL" or "fR"]
+			o[k] = V(-v.X, v.Y, v.Z)
+		elseif k == "pel" then
+			o[k] = V(-p.pel.X, p.pel.Y, p.pel.Z)
+		else
+			local v = p[MIRROR[k] or k]
+			o[k] = V(v.X, -v.Y, -v.Z)
+		end
+	end
+	return o
+end
+
+-- Evolution pozaları
+local EVO = {
+	kneel = { pel = V(0, -1.15, 0), pelR = V(0, 0, 0), chest = V(-0.5, 0, 0), head = V(-0.35, 0, 0),
+		uaR = V(0.75, 0, 0.15), laR = V(0.7, 0, -0.3), uaL = V(0.75, 0, -0.15), laL = V(0.7, 0, 0.3),
+		fR = V(0.6, 0.65, -0.75), fL = V(-0.6, 0.65, 0.95), frR = V(0, -0.1, 0), frL = V(-0.7, 0, 0) },
+	cross = { pel = V(0, -0.55, 0), pelR = V(0, 0, 0), chest = V(-0.2, 0, 0), head = V(-0.15, 0, 0),
+		uaR = V(1.25, 0, -0.3), laR = V(1.35, 0, -0.75), uaL = V(1.1, 0, 0.3), laL = V(1.35, 0, 0.75),
+		fR = V(1.15, 0.65, 0), fL = V(-1.15, 0.65, 0), frR = V(0, -0.3, 0), frL = V(0, 0.3, 0) },
+	curl = { pel = V(0, 0.2, 0), pelR = V(-0.2, 0, 0), chest = V(-0.65, 0, 0), head = V(-0.5, 0, 0),
+		uaR = V(1.2, 0, -0.1), laR = V(1.9, 0, -0.5), uaL = V(1.2, 0, 0.1), laL = V(1.9, 0, 0.5),
+		fR = V(0.45, 2.0, -0.95), fL = V(-0.45, 1.8, -0.75), frR = V(-0.4, 0, 0), frL = V(-0.4, 0, 0) },
+	open = { pel = V(0, 0, 0), pelR = V(0.1, 0, 0), chest = V(0.4, 0, 0), head = V(0.45, 0, 0),
+		uaR = V(0.1, 0, 2.2), laR = V(0.15, 0, 0), uaL = V(0.1, 0, -2.2), laL = V(0.15, 0, 0),
+		fR = V(1.35, 1.0, 0.35), fL = V(-1.35, 1.0, 0.35), frR = V(-0.5, -0.3, 0), frL = V(-0.5, 0.3, 0) },
+	land = { pel = V(0, -1.2, 0), pelR = V(0, 0.15, 0), chest = V(-0.6, 0.1, 0), head = V(0.1, 0, 0),
+		uaR = V(0.85, 0, 0.1), laR = V(0.25, 0, 0), uaL = V(-0.5, 0, -0.9), laL = V(0.3, 0, 0),
+		fR = V(0.75, 0.65, 0.95), fL = V(-0.75, 0.65, -0.75), frR = V(-0.7, 0, 0), frL = V(0, 0.15, 0) },
+	final = { pel = V(0, -0.12, 0), pelR = V(0, -0.2, 0), chest = V(0.1, -0.15, 0), head = V(-0.05, 0.3, 0),
+		uaR = V(0.7, 0, 0.3), laR = V(2.0, 0, -0.2), uaL = V(-0.15, 0, -0.45), laL = V(0.8, 0, 0.1),
+		fR = V(0.85, 0.65, 0.2), fL = V(-0.8, 0.65, -0.2), frR = V(0, -0.35, 0), frL = V(0, 0.2, 0) },
 }
 
 local function lerpPose(a, b, t: number)
@@ -332,7 +391,14 @@ local function showTitle(ui, text: string)
 end
 
 -- Kinematika ----------------------------------------------------------------------
-local function stageCFrame(char: Model?): CFrame
+local function stageCFrame(char: Model?, fusion: boolean?): CFrame
+	-- Fusion: Kami's Lookout-un boş ön meydanında, arxada saray
+	local L = fusion and workspace:FindFirstChild("KamiLookout")
+	local deck = L and L:FindFirstChild("Deck") :: BasePart?
+	if deck then
+		local at = deck.Position + V(23, deck.Size.X / 2, -40) -- palmaların arası; disk X oxu boyunca dikdir
+		return CFrame.lookAt(at, at + V(0.5, 0, -0.86))
+	end
 	local cam = workspace.CurrentCamera
 	local root = char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
 	local origin, look
@@ -376,7 +442,7 @@ local function play(d)
 	fx.Name = "EvoCutsceneFX"
 	fx.Parent = workspace
 
-	local S = stageCFrame(char)
+	local S = stageCFrame(char, d.fusion ~= nil)
 	local ui = buildGui()
 
 	-- bərpa üçün yadda saxla
@@ -410,8 +476,10 @@ local function play(d)
 	-- Modellər
 	local fromRig = buildFighter(d.from, d, S)
 	local toRig = buildFighter(d.to, d, S)
-	local partnerRig = d.partner and buildFighter(d.partner, { level = 1, variant = "Normal" }, S * CFrame.new(-7, 0, 0)) or nil
+	local partnerRig = d.partner and buildFighter(d.partner, { level = d.level, zk = d.zk, variant = "Normal" }, S) or nil -- fusion
 	local sc = fromRig and fromRig.model:GetScale() or 1
+	local fusion = partnerRig and (d.fusion or "dance") or nil
+	local evolving = fusion == nil
 	if fromRig then
 		lookRig(fromRig, 0, 0)
 		fromRig.model.Parent = fx
@@ -485,8 +553,27 @@ local function play(d)
 	local skip = false
 	ui.skip.Activated:Connect(function() skip = true end)
 
-	local shakeAmp = 0
+	-- öz personajı və onu izləyən fighterlər (FollowSquad) kadrda görünmür
+	local function hideBodies(mod: number)
+		for _, root in ipairs({ char or false, workspace:FindFirstChild("FollowSquad_Local") or false }) do
+			for _, p in ipairs(root and root:GetDescendants() or {}) do
+				if p:IsA("BasePart") or p:IsA("Decal") then p.LocalTransparencyModifier = mod end
+			end
+		end
+	end
+
 	local swapped = false
+	-- yerdən hündürlük (sc vahidində): evolution-da yuxarı qalxır, partlayışdan sonra sürətlə düşür (T_LAND)
+	local function liftAt(t: number): number
+		if not evolving then
+			return swapped and 1.6 * (1 - smooth(seg(t, T_BURST, T_BURST + 1.3))) or 1.6 * smooth(seg(t, T_OVER - 0.2, T_BURST))
+		elseif t < T_BURST then
+			return 2.6 * smooth(seg(t, T_PEAK + 0.4, T_BURST))
+		end
+		return 2.6 * (1 - seg(t, T_BURST + 0.5, T_LAND) ^ 2)
+	end
+
+	local shakeAmp = 0
 	local rocksFree = false
 
 	local function update(t: number, dt: number)
@@ -494,17 +581,18 @@ local function play(d)
 		if once("intro", true) then
 			tween(ui.barTop, 0.6, { Size = UDim2.fromScale(1, 0.11) })
 			tween(ui.barBot, 0.6, { Size = UDim2.fromScale(1, 0.11) })
-			showTitle(ui, "⚡ KING KAI • EVOLUTION ⚡")
+			showTitle(ui, fusion == "dance" and "FUSION DANCE" or fusion == "potara" and "POTARA FUSION" or fusion and "NAMEKIAN FUSION" or "⚡ KING KAI • EVOLUTION ⚡")
 			sound(SOUNDS.whoosh, 0.6, 0.8)
 		end
 		if once("skipBtn", t > 1) then ui.skip.Visible = true end
 		if once("charge", t >= T_CHARGE) then
-			showTitle(ui, fighterName(d.from, d.variant):upper() .. (partnerRig and " + " .. fighterName(d.partner):upper() .. " • FUSION!" or " IS POWERING UP!"))
+			showTitle(ui, fusion == "dance" and "FU..." or fighterName(d.from, d.variant):upper() .. (d.partner and " + " .. fighterName(d.partner):upper() .. " • FUSION!" or " IS POWERING UP!"))
 			flames.Rate = 45
 			sparks.Rate = 20
 			rumble = sound(SOUNDS.rumble, 0.5, 0.55, true)
 			tween(groundRing, 1.2, { Size = V(0.15, 9 * sc, 9 * sc), Transparency = 0.35 })
 		end
+		if fusion == "dance" and once("sion", t >= T_SION) then showTitle(ui, "SION...") end
 		if once("peak", t >= T_PEAK) then
 			flames.Rate = 90
 			sparks.Rate = 50
@@ -513,13 +601,13 @@ local function play(d)
 			tween(ui.tint, 0.4, { BackgroundTransparency = 0.85 })
 			sound(SOUNDS.whoosh, 0.8, 0.6)
 			if rumble then tween(rumble, 1.5, { PlaybackSpeed = 0.8, Volume = 0.8 }) end
-			showTitle(ui, "AAAAAAHHHHH!!")
+			showTitle(ui, fusion == "dance" and "HA!!" or "AAAAAAHHHHH!!")
 		end
 		if once("over", t >= T_OVER) then
 			tween(ui.title, 0.3, { TextTransparency = 1 })
 			tween(ui.title.UIStroke, 0.3, { Transparency = 1 })
-			tween(ui.tint, 0.9, { BackgroundTransparency = 0.6, BackgroundColor3 = WHITE })
-			tween(column, 1.0, { Size = V(140, 7 * sc, 7 * sc), Transparency = 0.1 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+			tween(ui.tint, 0.9, { BackgroundTransparency = evolving and 0.85 or 0.6, BackgroundColor3 = WHITE })
+			tween(column, 1.0, { Size = V(140, 7 * sc, 7 * sc), Transparency = evolving and 0.8 or 0.1 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
 		end
 		if once("burst", t >= T_BURST) then
 			swapped = true
@@ -565,8 +653,16 @@ local function play(d)
 				tween(p, 0.9, { CFrame = p.CFrame + dir * rnd(18, 30) + V(0, rnd(2, 8), 0), Transparency = 1 })
 			end
 		end
+		if evolving and once("land", t >= T_LAND) then
+			sound(SOUNDS.boom, 0.6, 0.8)
+			local wave = part({ Shape = Enum.PartType.Cylinder, Size = V(0.25, 3, 3), Color = toAura, Transparency = 0.1,
+				CFrame = S * CFrame.new(0, 0.15, 0) * CFrame.Angles(0, 0, math.pi / 2) })
+			tween(wave, 0.6, { Size = V(0.25, 26 * sc, 26 * sc), Transparency = 1 })
+			flames:Emit(35)
+		end
 		if once("card", t >= T_CARD) then
-			ui.cardFrom.Text = fighterName(d.from, d.variant) .. "  ➜"
+			if d.fusion then ui.cardTop.Text = "FUSION COMPLETE" end
+			ui.cardFrom.Text = fighterName(d.from, d.variant) .. (d.partner and " + " .. fighterName(d.partner) or "") .. "  ➜"
 			ui.cardName.Text = fighterName(d.to, d.variant):upper()
 			ui.cardName.TextColor3 = WHITE
 			ui.cardGrad.Color = ColorSequence.new({
@@ -574,7 +670,7 @@ local function play(d)
 				ColorSequenceKeypoint.new(0.5, WHITE),
 				ColorSequenceKeypoint.new(1, toRarity),
 			})
-			ui.cardInfo.Text = "⬥ " .. tostring(toDef.rarity):upper() .. " ⬥   ⚔️ POWER x" .. tostring(EvolutionConfig.PowerBonus)
+			ui.cardInfo.Text = d.fusion and ("⬥ " .. tostring(toDef.rarity):upper() .. " ⬥   TWO FIGHTERS, ONE WARRIOR") or "⬥ " .. tostring(toDef.rarity):upper() .. " ⬥   ⚔️ POWER x" .. tostring(EvolutionConfig.PowerBonus)
 				.. "   💰 Ki x" .. tostring(EvolutionConfig.KiGrowth)
 			ui.cardInfo.TextColor3 = toRarity
 			ui.cardNew.Visible = d.isNew == true
@@ -597,6 +693,7 @@ local function play(d)
 		local power = smooth(seg(t, T_CHARGE, T_PEAK)) * 0.6 + smooth(seg(t, T_PEAK, T_BURST)) * 0.4
 		if swapped then power = 1 - smooth(seg(t, T_BURST, T_BURST + 1.6)) * 0.75 end
 		shakeAmp = (swapped and (0.5 * (1 - smooth(seg(t, T_BURST, T_BURST + 0.8)))) or (power * power * 0.35))
+		if evolving and t >= T_LAND then shakeAmp = 0.6 * (1 - smooth(seg(t, T_LAND, T_LAND + 0.4))) end
 
 		-- köhnə forma (+ partnyor)
 		if not swapped and fromRig then
@@ -608,25 +705,60 @@ local function play(d)
 			else
 				pose = lerpPose(CHARGE, SCREAM, smooth(seg(t, T_PEAK, T_PEAK + 0.45)))
 			end
-			local lift = 1.6 * sc * smooth(seg(t, T_OVER - 0.2, T_BURST))
+			local lift = liftAt(t) * sc
+			local spin = 0
+			if evolving then
+				pose = lerpPose(GUARD, EVO.kneel, smooth(seg(t, 0.75, T_CHARGE)))
+				pose = lerpPose(pose, EVO.cross, smooth(seg(t, 2.3, 2.75)))
+				pose = lerpPose(pose, SCREAM, smooth(seg(t, T_PEAK, T_PEAK + 0.2)))
+				pose = lerpPose(pose, EVO.curl, smooth(seg(t, T_OVER - 0.3, T_OVER + 0.15)))
+				spin = math.pi * 4 * seg(t, T_OVER - 0.2, T_BURST) ^ 2
+			end
 			local tr = power * 0.12 * sc
-			local cf = S * CFrame.new(rnd(-tr, tr), lift + rnd(-tr, tr) * 0.5, rnd(-tr, tr))
+			local side = 0 -- fusion: fighterlər S-in iki tərəfində, ortada birləşir
+			local merge = smooth(seg(t, T_OVER - 0.1, T_BURST - 0.15))
+			if fusion == "dance" then
+				local fu, sion, ha = smooth(seg(t, T_CHARGE, T_CHARGE + 0.5)), smooth(seg(t, T_SION, T_SION + 0.55)), smooth(seg(t, T_PEAK, T_PEAK + 0.35))
+				pose = lerpPose(lerpPose(lerpPose(GUARD, DANCE[1], fu), DANCE[2], sion), DANCE[3], ha)
+				side = (5.2 - 0.9 * fu - 0.7 * sion - 0.3 * ha) * (1 - merge)
+			elseif fusion then
+				side = 5.2 * (1 - smooth(seg(t, T_PEAK, T_BURST - 0.2)) ^ 2)
+			end
+			local cf = S * CFrame.new(side * sc + rnd(-tr, tr), lift + rnd(-tr, tr) * 0.5, rnd(-tr, tr)) * CFrame.Angles(0, spin, 0)
 			poseRig(fromRig, pose, cf)
-			lookRig(fromRig, smooth(seg(t, T_OVER, T_BURST - 0.15)), smooth(seg(t, 0.1, 0.8)))
+			local glow, show = smooth(seg(t, T_OVER, T_BURST - 0.15)), smooth(seg(t, 0.1, 0.8))
+			if evolving then
+				-- ürək döyüntüsü kimi parıltı, sonra köhnə və yeni forma get-gedə tez sayrışır
+				if t > T_CHARGE and t < T_PEAK then glow = 0.45 * math.max(0, math.sin((t - T_CHARGE) ^ 1.5 * 4.5)) ^ 3 end
+				local flick = t > T_PEAK + 0.35 and ((t - T_PEAK) ^ 2 * 2.2) % 1 > 0.6
+				if toRig then
+					if not toRig.model.Parent then toRig.model.Parent = fx end
+					poseRig(toRig, pose, cf)
+					lookRig(toRig, math.max(glow * 0.5, 0.35), flick and 1 or 0)
+				end
+				if t > T_OVER then glow *= 0.5 end -- fırlanan bədən ağ ləkəyə çevrilməsin
+				if flick then show = 0 end
+			end
+			lookRig(fromRig, glow, show)
 			if partnerRig then
 				local m = smooth(seg(t, T_PEAK + 0.4, T_BURST - 0.2))
-				local pcf = S * CFrame.new(-7 * (1 - m), lift * m + rnd(-tr, tr) * 0.5, 0)
-				poseRig(partnerRig, pose, pcf)
+				local pcf = S * CFrame.new(fusion and -side * sc or -7 * (1 - m), lift * (fusion and 1 or m) + rnd(-tr, tr) * 0.5, 0)
+				poseRig(partnerRig, fusion and mirrorPose(pose) or pose, pcf)
 				lookRig(partnerRig, smooth(seg(t, T_PEAK + 0.4, T_OVER + 0.3)), smooth(seg(t, 0.1, 0.8)) * (1 - smooth(seg(t, T_BURST - 0.5, T_BURST - 0.1))))
 			end
 		end
 		-- yeni forma
 		if swapped and toRig then
-			local land = smooth(seg(t, T_BURST, T_BURST + 1.3))
 			local pose = lerpPose(SCREAM, HERO, smooth(seg(t, T_BURST + 0.3, T_BURST + 1.4)))
 			local breathe = math.sin(t * 2.2) * 0.04
 			pose.pel = pose.pel + V(0, breathe, 0)
-			poseRig(toRig, pose, S * CFrame.new(0, 1.6 * sc * (1 - land), 0))
+			if evolving then
+				pose = lerpPose(EVO.curl, EVO.open, smooth(seg(t, T_BURST, T_BURST + 0.14)))
+				pose = lerpPose(pose, EVO.land, smooth(seg(t, T_BURST + 0.5, T_LAND)))
+				pose = lerpPose(pose, EVO.final, smooth(seg(t, T_LAND + 0.45, T_LAND + 1.15)))
+				pose.pel += V(0, breathe * smooth(seg(t, T_LAND + 1, T_LAND + 2)), 0)
+			end
+			poseRig(toRig, pose, S * CFrame.new(0, liftAt(t) * sc, 0))
 			lookRig(toRig, 1 - smooth(seg(t, T_BURST + 0.1, T_BURST + 1.6)), 1)
 		end
 
@@ -634,7 +766,7 @@ local function play(d)
 		local auraSize = (swapped and (11 - 5 * smooth(seg(t, T_BURST, T_BURST + 2.5))) or (3 + 8 * power)) * sc
 		auraSize *= 1 + math.sin(t * 22) * 0.04
 		auraBall.Size = V(auraSize, auraSize, auraSize)
-		local lift = swapped and 1.6 * sc * (1 - smooth(seg(t, T_BURST, T_BURST + 1.3))) or 1.6 * sc * smooth(seg(t, T_OVER - 0.2, T_BURST))
+		local lift = liftAt(t) * sc
 		auraBall.CFrame = S * CFrame.new(0, 3.2 * sc + lift, 0)
 		local auraVis = swapped and (0.35 + 0.65 * smooth(seg(t, T_BURST + 1, T_END - 1))) or (1 - 0.75 * smooth(seg(t, T_CHARGE, T_CHARGE + 0.8)))
 		auraBall.Transparency = math.clamp(auraVis, 0, 1)
@@ -674,17 +806,21 @@ local function play(d)
 			local a = smooth(seg(t, T_CHARGE, T_PEAK))
 			pos = V(-5.5, 1.0, -9.5):Lerp(V(-3.4, 1.3, -7.2), a)
 			look = V(0, 4.2, 0)
+			if fusion then pos, look = V(0, 2.6, -17):Lerp(V(0, 3.6, -15), a), V(0, 4, 0) end
+			if evolving then look = V(0, 3.2 + 1.0 * smooth(seg(t, 2.3, 2.8)), 0) end
 		elseif t < T_BURST then
 			local a = smooth(seg(t, T_PEAK, T_BURST))
 			pos = V(0, 3.6, -9):Lerp(V(0, 4.2, -7), a)
 			look = V(0, 4.3, 0) + V(0, lift / sc, 0)
+			if fusion then pos = V(0, 4, -15):Lerp(V(0, 4.2, -9), a) end
+			if evolving then pos = V(0, 3.2, -11):Lerp(V(0, 3.6, -13), a) end -- bütün bədən görünsün
 		else
 			local a = seg(t, T_BURST, T_END)
 			local back = smooth(seg(t, T_BURST, T_BURST + 0.45))
 			local ang = -0.8 + 1.2 * smooth(a)
 			local r = 6 + 6.5 * back
 			pos = V(math.sin(ang) * r, 1.4 + 1.0 * a, -math.cos(ang) * r)
-			look = V(0, 3.9, 0)
+			look = V(0, 3.9 + (evolving and lift / sc or 0), 0)
 		end
 		local camCF = CFrame.lookAt(S * (pos * sc), S * (look * sc))
 		if shakeAmp > 0 then
@@ -698,13 +834,7 @@ local function play(d)
 		cam.FieldOfView = fov
 
 		-- öz personajını gizlət (kamera onun yanındadır)
-		if char then
-			for _, p in ipairs(char:GetDescendants()) do
-				if p:IsA("BasePart") or p:IsA("Decal") then
-					p.LocalTransparencyModifier = 1
-				end
-			end
-		end
+		hideBodies(1)
 	end
 
 	local ok, err = pcall(function()
@@ -731,11 +861,7 @@ local function play(d)
 	for _, ct in ipairs(coreTypes) do
 		if coreWas[ct] then pcall(StarterGui.SetCoreGuiEnabled, StarterGui, ct, true) end
 	end
-	if char then
-		for _, p in ipairs(char:GetDescendants()) do
-			if p:IsA("BasePart") or p:IsA("Decal") then p.LocalTransparencyModifier = 0 end
-		end
-	end
+	hideBodies(0)
 	if hrp and hrp.Parent then hrp.Anchored = hrpWasAnchored == true end
 	cam.FieldOfView = oldFov
 	cam.CameraType = Enum.CameraType.Custom

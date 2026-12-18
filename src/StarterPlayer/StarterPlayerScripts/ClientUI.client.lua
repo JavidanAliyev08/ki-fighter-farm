@@ -599,153 +599,7 @@ equipBestBtn.MouseButton1Click:Connect(function()
 	if res and res.ok then toast("Best fighters equipped!", "success") end
 end)
 
--- Hatch reveal animation ----------------------------------------------------
-local overlay = Instance.new("Frame")
-overlay.Size = UDim2.fromScale(1, 1)
-overlay.BackgroundColor3 = Color3.new(0, 0, 0)
-overlay.BackgroundTransparency = 0.35
-overlay.Visible = false
-overlay.ZIndex = 50
-overlay.Parent = gui
-local revealCard = Instance.new("Frame")
-revealCard.AnchorPoint = Vector2.new(0.5, 0.5)
-revealCard.Position = UDim2.fromScale(0.5, 0.5)
-revealCard.Size = UDim2.fromOffset(380, 260)
-revealCard.BackgroundColor3 = PANEL
-revealCard.ZIndex = 51
-revealCard.Parent = overlay
-corner(revealCard, 18)
-local revealStroke = stroke(revealCard, Color3.new(1, 1, 1), 5)
-PanelStyle.gradient(revealCard, Color3.fromRGB(70, 56, 110), Color3.fromRGB(24, 20, 38))
--- spinning light rays behind the reveal card, tinted with the rarity colour
-local rays = Instance.new("Frame")
-rays.Name = "Rays"
-rays.AnchorPoint = Vector2.new(0.5, 0.5)
-rays.Position = UDim2.fromScale(0.5, 0.5)
-rays.Size = UDim2.fromOffset(760, 760)
-rays.BackgroundTransparency = 1
-rays.ZIndex = 50
-rays.Parent = overlay
-for i = 0, 11 do
-	local ray = Instance.new("Frame")
-	ray.AnchorPoint = Vector2.new(0.5, 0.5)
-	ray.Position = UDim2.fromScale(0.5, 0.5)
-	ray.Size = UDim2.new(0, 46, 1, 0)
-	ray.Rotation = i * 15
-	ray.BackgroundColor3 = Color3.new(1, 1, 1)
-	ray.BorderSizePixel = 0
-	ray.ZIndex = 50
-	ray.Parent = rays
-	local g = Instance.new("UIGradient")
-	g.Rotation = 90
-	g.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.5, 0.55), NumberSequenceKeypoint.new(1, 1) })
-	g.Parent = ray
-end
-task.spawn(function()
-	while true do
-		if overlay.Visible then
-			rays.Rotation = (rays.Rotation + 0.6) % 360
-			local col = revealStroke.Color
-			for _, ray in ipairs(rays:GetChildren()) do ray.BackgroundColor3 = col end
-		end
-		task.wait(1 / 60)
-	end
-end)
-PanelStyle.popIn(revealCard, 0.6)
-local revealRarity = label(revealCard, "", UDim2.new(1, -20, 0, 36), UDim2.fromOffset(10, 12))
-local revealName = label(revealCard, "", UDim2.new(1, -20, 0, 58), UDim2.fromOffset(10, 52))
-local revealVariant = label(revealCard, "", UDim2.new(1, -20, 0, 28), UDim2.fromOffset(10, 114))
-local revealInfo = label(revealCard, "", UDim2.new(1, -20, 0, 30), UDim2.fromOffset(10, 148), Color3.fromRGB(255, 230, 90))
-local revealHint = label(revealCard, "", UDim2.new(1, -20, 0, 24), UDim2.fromOffset(10, 200), Color3.fromRGB(200, 200, 220))
-local newBadge = label(revealCard, "NEW!", UDim2.fromOffset(90, 34), UDim2.new(1, -70, 0, -14), Color3.fromRGB(255, 255, 255))
-newBadge.BackgroundTransparency = 0
-newBadge.BackgroundColor3 = Color3.fromRGB(230, 50, 80)
-newBadge.Rotation = 12
-corner(newBadge, 8)
-newBadge.Visible = false
-UIFx.pulse(newBadge, 0.12, 0.4)
-for _, d in ipairs(revealCard:GetDescendants()) do if d:IsA("GuiObject") then d.ZIndex = 52 end end
-local flash = Instance.new("Frame")
-flash.Size = UDim2.fromScale(1, 1)
-flash.BackgroundColor3 = Color3.new(1, 1, 1)
-flash.BackgroundTransparency = 1
-flash.ZIndex = 60
-flash.Parent = overlay
-
-local function playReveal(cube, result)
-	local fighter = Config.FighterById[result.fighterId]
-	local rarity = Config.RarityById[fighter.rarity]
-	local variant = Config.VariantById[result.variant or "Normal"]
-	overlay.BackgroundTransparency = 1
-	overlay.Visible = true
-	TweenService:Create(overlay, TweenInfo.new(0.25), { BackgroundTransparency = 0.35 }):Play()
-	for _, ray in ipairs(rays:GetChildren()) do ray.BackgroundTransparency = 0 end
-	rays.Size = UDim2.fromOffset(500, 500)
-	TweenService:Create(rays, TweenInfo.new(0.6, Enum.EasingStyle.Quart), { Size = UDim2.fromOffset(760, 760) }):Play()
-	local popIn = revealCard:FindFirstChild("PopScale")
-	if popIn then
-		popIn.Scale = 0.6
-		TweenService:Create(popIn, TweenInfo.new(0.35, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1 }):Play()
-	end
-	revealHint.Text = ""
-	revealInfo.Text = ""
-	revealVariant.Text = ""
-	newBadge.Visible = false
-	-- spin through fighters from this capsule's own pool
-	local pool = {}
-	for _, id in ipairs(cube.pool) do
-		table.insert(pool, Config.FighterById[id])
-	end
-	local steps = state.Owned and state.Owned.FastOpen and 0 or 24
-	for i = 1, steps do
-		local f = pool[math.random(1, #pool)]
-		local r = Config.RarityById[f.rarity]
-		revealRarity.Text = f.rarity
-		paintRarity(revealRarity, r)
-		revealName.Text = f.name
-		paintRarity(revealName, r)
-		revealStroke.Color = r.color
-		UIFx.sound("tick", 0.85 + (i / steps) * 0.6)
-		task.wait(0.03 + (i / steps) ^ 2 * 0.15)
-	end
-	-- the reveal hit: sound, shockwave, sparks; bigger rarities shake the screen
-	UIFx.sound("reveal", rarity.order >= 6 and 0.9 or 1.1)
-	local burstCol = (variant.id ~= "Normal") and variant.color or rarity.color
-	UIFx.ring(overlay, burstCol, UDim2.fromScale(0.5, 0.5), 300 + rarity.order * 60, 53)
-	if rarity.order >= 3 then UIFx.burst(overlay, burstCol, 10 + rarity.order * 4, UDim2.fromScale(0.5, 0.5), 53) end
-	if rarity.order >= 6 then UIFx.shake(1 + (rarity.order - 6) * 0.4, 0.6) end
-	-- big flash for Mythic and above
-	if rarity.order >= 6 then
-		flash.BackgroundColor3 = rarity.color
-		flash.BackgroundTransparency = 0.1
-		TweenService:Create(flash, TweenInfo.new(0.8), { BackgroundTransparency = 1 }):Play()
-	end
-	revealRarity.Text = string.upper(fighter.rarity) .. "!"
-	paintRarity(revealRarity, rarity)
-	revealName.Text = fighter.name
-	paintRarity(revealName, rarity)
-	revealStroke.Color = (variant.id ~= "Normal") and variant.color or rarity.color
-	if variant.id ~= "Normal" then
-		revealVariant.Text = string.upper(variant.id) .. " VARIANT  x" .. variant.mult
-		revealVariant.TextColor3 = variant.color
-	end
-	newBadge.Visible = result.isNew == true
-	revealInfo.Text = "+" .. fmt(Config.GetIncome(fighter.id, 1, variant.id)) .. " " .. CUR .. "/s   |   Power " .. fmt(fighter.power)
-	revealHint.Text = result.placed and "Hatched and placed on your farm!" or "Pads full - added to Fighters"
-	revealCard.Size = UDim2.fromOffset(300, 200)
-	TweenService:Create(revealCard, TweenInfo.new(0.35, Enum.EasingStyle.Back), { Size = UDim2.fromOffset(380, 260) }):Play()
-	local hold = (state.Owned and state.Owned.FastOpen) and 1 or 1.8
-	if rarity.order >= 6 or variant.mult >= 4 then hold += 1 end
-	task.wait(hold)
-	-- outro: card shrinks away, dim + rays fade
-	local pop = revealCard:FindFirstChild("PopScale")
-	local outInfo = TweenInfo.new(0.22, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
-	if pop then TweenService:Create(pop, outInfo, { Scale = 0.6 }):Play() end
-	TweenService:Create(overlay, outInfo, { BackgroundTransparency = 1 }):Play()
-	for _, ray in ipairs(rays:GetChildren()) do TweenService:Create(ray, outInfo, { BackgroundTransparency = 1 }):Play() end
-	task.wait(0.23)
-	overlay.Visible = false
-end
+-- Kapsul reveal-ı: RevealPresenter.client.lua (qaydalar Shared/RevealPlan)
 
 -- Shop cards ----------------------------------------------------------------
 local function oddsText(cube)
@@ -1132,6 +986,20 @@ invName.TextXAlignment = Enum.TextXAlignment.Left
 local invInfo = label(invPrev, "", UDim2.new(1, -230, 0, 22), UDim2.fromOffset(215, 54), Color3.fromRGB(210, 210, 230))
 invInfo.TextXAlignment = Enum.TextXAlignment.Left
 
+-- 🗑 Sell Junk: kilidsiz, pad-da olmayan, Normal, trait/silah/mutasiya olmayan Common/Uncommon fighterləri satır (FarmLife.SellJunk)
+;(function()
+	local junk = button(invPrev, "🗑 Sell Junk", UDim2.fromOffset(150, 32), UDim2.new(1, -160, 1, -40), Color3.fromRGB(190, 80, 70))
+	junk.ZIndex = 3
+	junk.MouseButton1Click:Connect(function()
+		local res = request("SellJunk", 2, false)
+		if not (res and res.ok and res.preview) then return end
+		ConfirmDialog.ask(("Sell %d Common/Uncommon fighters for %s %s? Locked, placed, variant, trait, weapon and mutated fighters are kept."):format(res.count, fmt(res.value), CUR), function()
+			local done = request("SellJunk", 2, true)
+			if done and done.ok then toast(("Sold %d fighters for %s %s"):format(done.count, fmt(done.value), CUR), "success") end
+		end)
+	end)
+end)()
+
 local function renderPreview(item, income: number)
 	if not item then
 		invPrev.Visible = false
@@ -1173,8 +1041,9 @@ local function buildInventory()
 	local list = {}
 	for uid, item in pairs(state.Inventory) do
 		local variant = item.variant or "Normal"
-		table.insert(list, { uid = uid, id = item.id, level = item.level, variant = variant, rank = item.rank or "E", trait = item.trait,
-			income = Config.ItemBaseIncome(item) * RankConfig.Mult(item.rank) * ZenkaiConfig.FighterIncomeMult(item.zk) * WeaponConfig.KiMult(item.weapon) * TraitConfig.KiMult(item.trait) })
+		table.insert(list, { uid = uid, id = item.id, level = item.level, variant = variant, rank = item.rank or "E", trait = item.trait, lock = item.lock == true, mut = item.mut,
+			income = Config.ItemBaseIncome(item) * RankConfig.Mult(item.rank) * ZenkaiConfig.FighterIncomeMult(item.zk) * WeaponConfig.KiMult(item.weapon) * TraitConfig.KiMult(item.trait)
+				* require(Shared.FarmLifeConfig).MutMult(item.mut) })
 	end
 	table.sort(list, function(a, b)
 		if a.income ~= b.income then return a.income > b.income end
@@ -1216,8 +1085,16 @@ local function buildInventory()
 		local v = Config.VariantById[it.variant]
 		PanelStyle.card(card, (it.variant ~= "Normal") and v.color or r.color, placed and 4 or 2.5)
 		PanelStyle.hoverLift(card)
-		paintRarity(label(card, f.name, UDim2.new(1, -16, 0, 24), UDim2.fromOffset(8, 6), r.color), r)
-		local tagText = "[" .. it.rank .. "]  " .. (it.variant ~= "Normal" and (it.variant .. "  -  ") or "") .. f.rarity
+		paintRarity(label(card, f.name, UDim2.new(1, -50, 0, 24), UDim2.fromOffset(8, 6), r.color), r)
+		-- 🔒 kilid: satış / fuse / hədiyyə qorunur (FarmLife.LockFighter)
+		local lockBtn = button(card, it.lock and "🔒" or "🔓", UDim2.fromOffset(34, 26), UDim2.new(1, -40, 0, 5),
+			it.lock and Color3.fromRGB(255, 200, 70) or Color3.fromRGB(70, 70, 90))
+		lockBtn.MouseButton1Click:Connect(function()
+			local res = request("LockFighter", it.uid, not it.lock)
+			if res and res.ok then toast(res.locked and (f.name .. " locked 🔒") or (f.name .. " unlocked"), "info") end
+		end)
+		local mutDef = it.mut and require(Shared.FarmLifeConfig).MutById[it.mut]
+		local tagText = (mutDef and (mutDef.icon .. " " .. mutDef.name .. "  ") or "") .. "[" .. it.rank .. "]  " .. (it.variant ~= "Normal" and (it.variant .. "  -  ") or "") .. f.rarity
 		label(card, tagText, UDim2.new(1, -16, 0, 18), UDim2.fromOffset(8, 32), (it.variant ~= "Normal") and v.color or Color3.fromRGB(210, 210, 230))
 		label(card, "Lv." .. it.level .. "  -  Power " .. fmt(require(Shared.TowerConfig).ItemPower(state.Inventory[it.uid])) .. (placed and "  (on farm)" or ""), UDim2.new(1, -16, 0, 16), UDim2.fromOffset(8, 52), Color3.fromRGB(180, 180, 200))
 		label(card, "+" .. fmt(it.income) .. " " .. CUR .. "/s", UDim2.new(1, -16, 0, 22), UDim2.fromOffset(8, 72), Color3.fromRGB(255, 230, 90))
@@ -1247,9 +1124,14 @@ local function buildInventory()
 		end)
 
 		local sellValue = Config.GetSellValue(it.id, it.level, it.variant)
-		local sell = button(card, "Sell " .. fmt(sellValue), UDim2.new(0.5, -12, 0, 34), UDim2.new(0.5, 4, 0, 146), Color3.fromRGB(210, 70, 70))
+		local sell = button(card, it.lock and "🔒 Locked" or ("Sell " .. fmt(sellValue)), UDim2.new(0.5, -12, 0, 34), UDim2.new(0.5, 4, 0, 146),
+			it.lock and Color3.fromRGB(80, 80, 95) or Color3.fromRGB(210, 70, 70))
 		local armed = false
 		sell.MouseButton1Click:Connect(function()
+			if it.lock then
+				toast("Unlock " .. f.name .. " first (🔒 top right)", "error")
+				return
+			end
 			if not armed then
 				armed = true
 				sell.Text = "Sure?"
@@ -1293,6 +1175,10 @@ local function buildInventory()
 		-- 🎁 Gift: ən yaxın oyunçuya (server GIFT_RANGE-i yoxlayır)
 		local gift = button(card, "🎁 Gift", UDim2.new(1, -16, 0, 28), UDim2.fromOffset(8, 262), Color3.fromRGB(255, 120, 200))
 		gift.MouseButton1Click:Connect(function()
+			if it.lock then
+				toast("Unlock " .. f.name .. " first (🔒 top right)", "error")
+				return
+			end
 			local my = player.Character and player.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
 			local target, bestD = nil, 18
 			for _, p in ipairs(Players:GetPlayers()) do
@@ -1322,7 +1208,7 @@ local function inventoryKey()
 	local parts = {}
 	for uid, item in pairs(state.Inventory) do
 		table.insert(parts, uid .. ":" .. item.id .. ":" .. item.level .. ":" .. tostring(item.variant) .. ":" .. tostring(item.rank) .. ":" .. tostring(item.trait)
-			.. ":" .. tostring(item.zk) .. ":" .. tostring(item.weapon) .. ":" .. tostring(item.evoP) .. ":" .. tostring(item.fuseRole))
+			.. ":" .. tostring(item.zk) .. ":" .. tostring(item.weapon) .. ":" .. tostring(item.evoP))
 	end
 	table.sort(parts)
 	local placed = {}
@@ -1944,70 +1830,6 @@ buildCapsules()
 invWin:GetPropertyChangedSignal("Visible"):Connect(function()
 	if invWin.Visible and invWin:GetAttribute("Stale") then buildInventory() end
 end)
-
--- Kapsul açılış reveal-ı (pad-da yumurta açılanda server göndərir)
--- Növbə: eyni anda açılanlardan ən yaxşısı tam ekran, qalanları bildirişdə. Döyüş / kat-səhnə vaxtı yalnız bildiriş.
-;(function()
-	local queue = {}
-	local running = false
-	local function busyNow(): boolean
-		for _, a in ipairs({ "LegendaryState", "BlackGokuState", "InTimeChamber", "KFF_InCosmos" }) do
-			if player:GetAttribute(a) then return true end
-		end
-		if player:GetAttribute("ToP") == "Fight" then return true end
-		local pg = player.PlayerGui
-		local tower = pg:FindFirstChild("TowerBattle")
-		if (tower and tower.Enabled) or pg:FindFirstChild("KFF_LoadingCutscene") then return true end
-		local cam = workspace.CurrentCamera
-		return cam ~= nil and cam.CameraType == Enum.CameraType.Scriptable
-	end
-	local function score(e): number
-		local f = Config.FighterById[e.result.fighterId]
-		local v = Config.VariantById[e.result.variant or "Normal"]
-		return (f and Config.RarityById[f.rarity].order or 0) * 10 + (v and v.order or 1)
-	end
-	local function brief(list)
-		for i = 1, #list, 3 do
-			local names = {}
-			for j = i, math.min(i + 2, #list) do
-				local f = Config.FighterById[list[j].result.fighterId]
-				if f then table.insert(names, f.name .. " (" .. f.rarity .. ")") end
-			end
-			toast("Hatched: " .. table.concat(names, ", "), "success")
-			if i + 3 <= #list then task.wait(1.6) end
-		end
-	end
-	Remotes:WaitForChild("CapsuleRevealed").OnClientEvent:Connect(function(capsuleId, result)
-		local cube = Config.CapsuleById[capsuleId]
-		if not (cube and type(result) == "table" and result.ok and Config.FighterById[result.fighterId]) then return end
-		table.insert(queue, { cube = cube, result = result })
-		if running then return end
-		running = true
-		task.wait(0.15) -- eyni saniyədə açılanları bir yerə yığ
-		while #queue > 0 do
-			local list = queue
-			queue = {}
-			table.sort(list, function(a, b) return score(a) > score(b) end)
-			local ok, err = pcall(function()
-				if busyNow() then
-					brief(list)
-					return
-				end
-				local best = table.remove(list, 1)
-				playReveal(best.cube, best.result)
-				brief(list)
-			end)
-			if not ok then warn("[KFF] reveal failed", err) end
-		end
-		running = false
-	end)
-	-- reveal gedərkən boss döyüşü başlasa, kart ekranı örtmür
-	for _, a in ipairs({ "LegendaryState", "BlackGokuState" }) do
-		player:GetAttributeChangedSignal(a):Connect(function()
-			if player:GetAttribute(a) then overlay.Visible = false end
-		end)
-	end
-end)()
 
 -- Upgrade buttons (hooked here, after request() and toast() exist)
 for _, info in pairs(upgCards) do

@@ -21,6 +21,23 @@ local function allowed(pad: Instance): boolean
 	return VisualSettings.FxAllowed(pad)
 end
 
+local function part(name: string, shape: Enum.PartType, size: Vector3, cf: CFrame, color: Color3, transparency: number): Part
+	local p = Instance.new("Part")
+	p.Name = name
+	p.Shape = shape
+	p.Size = size
+	p.CFrame = cf
+	p.Anchored = true
+	p.CanCollide = false
+	p.CanQuery = false
+	p.CanTouch = false
+	p.CastShadow = false
+	p.Material = Enum.Material.Neon
+	p.Color = color
+	p.Transparency = transparency
+	return p
+end
+
 -- light that runs once around the edge of the pad
 local function lap(pad: BasePart, color: Color3, dur: number)
 	local p = Instance.new("Part")
@@ -122,6 +139,71 @@ function SlotFx.Rank(pad: BasePart, rank: string, color: Color3)
 	Vfx.light(c + V(0, 4, 0), color, 24, 5, 0.5)
 	CameraShake.near(c, 50, 0.3, 0.3)
 	CombatFx.damageNumber(c + V(0, 8, 0), "RANK " .. tostring(rank), color, true)
+end
+
+-- light pillar of a hatch, higher and wider with the rarity
+function SlotFx.Pillar(pad: BasePart, color: Color3, order: number)
+	local base = CFrame.new(top(pad))
+	local folder = Instance.new("Folder")
+	folder.Name = "HatchFX"
+	local up = CFrame.Angles(0, 0, math.rad(90)) -- cylinders are X-aligned
+	local big = order >= 5
+	local h = 18 + order * 4
+
+	-- light pillar shooting up, then thinning out
+	local pillar = part("Pillar", Enum.PartType.Cylinder, Vector3.new(0.5, 1.2, 1.2), base * CFrame.new(0, 0.25, 0) * up, color, 0.15)
+	pillar.Parent = folder
+	TweenService:Create(pillar, TweenInfo.new(0.25, Enum.EasingStyle.Quart), {
+		Size = Vector3.new(h, big and 5 or 3.5, big and 5 or 3.5), CFrame = base * CFrame.new(0, h / 2, 0) * up,
+	}):Play()
+	task.delay(0.3, function()
+		TweenService:Create(pillar, TweenInfo.new(0.7, Enum.EasingStyle.Quad), { Size = Vector3.new(h * 1.1, 0.2, 0.2), Transparency = 1 }):Play()
+	end)
+	-- white core inside the pillar
+	local core = part("Core", Enum.PartType.Cylinder, Vector3.new(0.5, 0.6, 0.6), base * CFrame.new(0, 0.25, 0) * up, Color3.new(1, 1, 1), 0)
+	core.Parent = folder
+	TweenService:Create(core, TweenInfo.new(0.25, Enum.EasingStyle.Quart), { Size = Vector3.new(h, 1.4, 1.4), CFrame = base * CFrame.new(0, h / 2, 0) * up }):Play()
+	task.delay(0.25, function()
+		TweenService:Create(core, TweenInfo.new(0.5), { Size = Vector3.new(h, 0.1, 0.1), Transparency = 1 }):Play()
+	end)
+
+	-- ground shockwave ring(s)
+	for i = 1, (big and 3 or 1) do
+		task.delay((i - 1) * 0.14, function()
+			Vfx.groundRing((base * CFrame.new(0, 0.2, 0)).Position, color, 8 + order - (i - 1) * 2, 0.6)
+		end)
+	end
+	Vfx.burst("ember", (base * CFrame.new(0, 1, 0)).Position, color, 8 + order * 3, 1.2)
+	if big then CameraShake.near(base.Position, 70, 0.4 + order * 0.12, 0.5) end
+
+	-- sparks + light
+	local anchor = Instance.new("Attachment")
+	local holder = part("Holder", Enum.PartType.Block, Vector3.new(0.2, 0.2, 0.2), base * CFrame.new(0, 1.5, 0), color, 1)
+	holder.Parent = folder
+	anchor.Parent = holder
+	local pe = Instance.new("ParticleEmitter")
+	pe.Texture = "rbxasset://textures/particles/sparkles_main.dds"
+	pe.Color = ColorSequence.new(Color3.new(1, 1, 1), color)
+	pe.LightEmission = 1
+	pe.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1.2), NumberSequenceKeypoint.new(1, 0) })
+	pe.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0), NumberSequenceKeypoint.new(1, 1) })
+	pe.Lifetime = NumberRange.new(0.6, 1.2)
+	pe.Speed = NumberRange.new(14, 26 + order * 3)
+	pe.SpreadAngle = Vector2.new(180, 180)
+	pe.Acceleration = Vector3.new(0, -30, 0)
+	pe.Drag = 2
+	pe.Rate = 0
+	pe.Parent = anchor
+	local light = Instance.new("PointLight")
+	light.Color = color
+	light.Range = 22
+	light.Brightness = 6
+	light.Parent = holder
+	TweenService:Create(light, TweenInfo.new(1, Enum.EasingStyle.Quad), { Brightness = 0 }):Play()
+
+	folder.Parent = workspace
+	pe:Emit(25 + order * 8)
+	Debris:AddItem(folder, 2.5)
 end
 
 return SlotFx

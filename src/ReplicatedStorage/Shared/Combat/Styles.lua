@@ -77,11 +77,11 @@ Styles.List = {
 for id, s in pairs(Styles.List) do (s :: any).id = id end
 
 local BY_STYLE = {
-	Brawler = { "MonkRin", "TenraThreeEye", "LittleChao", "RukkoHeavy", "UnitTwenty", "AscendedVexar", "RivenBlade", "UnitSeventeen", "UnleashedKael", "SuperVexkai", "Kairex", "FlameDivineKairo" },
-	Speedster = { "ZorrikVain", "CrimsonKairo", "MoonbeastVexar", "AscendedIIVexar", "AscendedIIKael", "WhelAttendant", "JornTitan", "OzarPrime" },
+	Brawler = { "MonkRin", "TenraThreeEye", "LittleChao", "RukkoHeavy", "UnitTwenty", "AscendedVexar", "RivenBlade", "UnitSeventeen", "UnleashedKael", "SuperVexkai", "Kairex", "FlameDivineKairo", "Gokule" },
+	Speedster = { "ZorrikVain", "CrimsonKairo", "MoonbeastVexar", "AscendedIIVexar", "AscendedIIKael", "WhelAttendant", "JornTitan", "OzarPrime", "SuperGogeta" },
 	Powerhouse = { "GlimFreezer", "UnitNineteen", "ShellSageMax", "SuperVexar", "CorruptVexar", "FlameDivineVexar", "AzureKairex", "SilverInstinctKairo" },
-	KiMaster = { "SproutGrunt", "DodrakBrute", "CaptainGirr", "ZarkonFirst", "UnitEighteen", "ZarkonFinal", "AscendedIIIKairo", "PerfectHexis", "SuperBubbo", "Vexkai", "LordBast" },
-	Swordsman = { "RakkusRaider", "HiddenKid", "ToppGuard", "SilverSignKairo" },
+	KiMaster = { "SproutGrunt", "DodrakBrute", "CaptainGirr", "ZarkonFirst", "UnitEighteen", "ZarkonFinal", "AscendedIIIKairo", "PerfectHexis", "SuperBubbo", "Vexkai", "LordBast", "Tiencha", "PiccoloNail" },
+	Swordsman = { "RakkusRaider", "HiddenKid", "ToppGuard", "SilverSignKairo", "SuperVegito" },
 	Trickster = { "KidKairo", "DesertYaro", "ShellSage", "ScoutTrooper", "CloudKairo", "PrinceVexar", "AscendedKairo", "AscendedIIKairo", "KidBubbo" },
 	Beast = { "BrutusBrute", "GoldenZarkon", "VossAssassin", "SSJ4Vegeta", "JanembaDivine", "AzureVexkai" },
 	Divine = { "DyzSwift", "AzureVexar", "AzureCrimsonKairo", "BeastKael", "BrakkBerserker", "EgoVexar", "VoidZarkon" },

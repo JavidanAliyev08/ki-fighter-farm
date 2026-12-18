@@ -12,7 +12,7 @@ local WeaponConfig = require(script.Parent:WaitForChild("WeaponConfig"))
 local TraitConfig = require(script.Parent:WaitForChild("TraitConfig"))
 local WeaponModels = require(script.Parent:WaitForChild("WeaponModels"))
 local Accessories = require(script.Parent:WaitForChild("FighterAccessories"))
-local Extras = require(script.Parent:WaitForChild("ExtrasConfig")) -- Fusion Dance çarpanları
+local FusionDesigns = require(script.Parent:WaitForChild("FusionDesigns"))
 
 local FighterBuilder = {}
 local V = Vector3.new
@@ -47,7 +47,7 @@ local function newPart(model: Model, name: string, size: Vector3, cf: CFrame, co
 	return p
 end
 
-function FighterBuilder.Build(id: string, level: number?, cframe: CFrame?, variant: string?, rank: string?, zk: number?, weapon: string?, auraPower: number?, trait: string?, evo: { kiId: string?, kiMult: number?, evoP: number?, fuseUntil: number?, fuseRole: string? }?): Model?
+function FighterBuilder.Build(id: string, level: number?, cframe: CFrame?, variant: string?, rank: string?, zk: number?, weapon: string?, auraPower: number?, trait: string?, evo: { kiId: string?, kiMult: number?, evoP: number? }?): Model?
 	local f = Config.FighterById[id]
 	if not f then
 		warn("[FighterBuilder] unknown fighter " .. tostring(id))
@@ -279,7 +279,11 @@ function FighterBuilder.Build(id: string, level: number?, cframe: CFrame?, varia
 
 	-- Signature accessories (cape, armor, tail, scouter, halo ...) from FighterAccessories
 	Accessories.Apply(m, id, { body = body, skin = skin, trim = trim, aura = f.aura and accent or nil, hasWeapon = weaponDef ~= nil,
+		split = f.split and { T(f.split[1]), T(f.split[2]) } or nil, vest = f.vest and T(f.vest) or nil, capeColor = f.cape and T(f.cape) or nil,
 		tailColor = (id == "PerfectHexis" or id == "EgoVexar") and body or nil })
+
+	-- Fusion fighterləri: iki valideynin detallı meshlərindən (Studio kitabxanası varsa)
+	head = FusionDesigns.Apply(m, id, script:FindFirstChild("AsterMeshes"), T) or head
 
 	-- Məlumat paneli: başın üstündə, divardan keçərək görünür (GameServer ilə eyni düsturlar)
 	local lv = math.max(1, math.floor(tonumber(level) or 1))
@@ -294,10 +298,6 @@ function FighterBuilder.Build(id: string, level: number?, cframe: CFrame?, varia
 		local okE, ei = pcall(Config.ItemBaseIncome, { id = id, level = lv, variant = variant, kiId = evo.kiId, kiMult = evo.kiMult })
 		if okE and type(ei) == "number" then income = ei end
 		power = math.floor(power * (tonumber(evo.evoP) or 1))
-		-- Fusion Dance: host xN, partner 0 (GameServer itemIncome / TowerConfig.ItemPower ilə eyni)
-		local fuse = { fuseUntil = evo.fuseUntil, fuseRole = evo.fuseRole }
-		income *= Extras.FusionIncomeMult(fuse)
-		power = math.floor(power * Extras.FusionPowerMult(fuse))
 	end
 	local rankInfo = RankConfig.Get(rank)
 	income *= rankInfo.mult
@@ -426,7 +426,7 @@ function FighterBuilder.Build(id: string, level: number?, cframe: CFrame?, varia
 	end
 
 	-- Səviyyə: hər level +0.5% ölçü (maks. ~1.25x); rarity Legendary+ adds presence (FighterAccessories.RarityScale)
-	local s = (1 + math.clamp((tonumber(level) or 1) - 1, 0, 49) * 0.005) * (Accessories.RarityScale[rOrder] or 1)
+	local s = (1 + math.clamp((tonumber(level) or 1) - 1, 0, 49) * 0.005) * (Accessories.RarityScale[rOrder] or 1) * (tonumber(m:GetAttribute("DesignHeight")) or 1)
 	-- Zenkai: hər səviyyə +5% ölçü (maks +50%) + qızılı parıltı
 	local zs = 1 + math.min(zkLv, 10) * 0.05
 	-- Variant: hər pillə +4% ölçü (Shiny 1.04 ... Cosmic 1.16)

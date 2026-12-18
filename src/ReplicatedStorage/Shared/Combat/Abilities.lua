@@ -92,6 +92,14 @@ Abilities.List = {
 		blocks = { b(0.1, "orb", { from = "hand", size = 2.2, charge = 0.7, travel = 0.25, color = CYAN }), b(1.06, "volley", { n = 8, gap = 0.03, from = "sky", size = 0.35, color = GOLD, color2 = PINK, spread = 2.5, travel = 0.25, k = 0.3 }) } },
 	EgoVexar = { name = "Black Flash", dur = 1.15, moves = { { 0.44, "Cross", "step" } },
 		blocks = { b(0.1, "blink", { to = "behind", color = RGB(20, 10, 30) }), b(0.3, "timestop", { dur = 0.3, hits = 6, color = PURPLE, k = 1 }), b(0.62, "quake", { r = 5, color = PURPLE, k = 0.5 }) } },
+
+	-- Fusion (FusionConfig)
+	PiccoloNail = { name = "Twin Namek Beam", dur = 1.6, moves = { { 0.1, "Point" }, { 0.6, "Point" } },
+		blocks = { b(0.1, "clones", { n = 1, dur = 0.5, color = GREEN, k = 0.3 }), b(0.6, "beam", { from = "finger", w = 0.7, dur = 0.75, color = GOLD, spiral = GREEN, k = 1 }) } },
+	SuperGogeta = { name = "Rainbow Dust", dur = 1.6, moves = { { 0, "RoundKick", "dash" }, { 0.6, "KiShot" } },
+		blocks = { b(0.15, "rush", { n = 3, gap = 0.1, color = GOLD, k = 0.4 }), b(0.95, "volley", { n = 10, gap = 0.03, size = 0.4, color = PINK, color2 = CYAN, spread = 2, travel = 0.2, k = 1 }) } },
+	SuperVegito = { name = "Spirit Blade", dur = 1.5, moves = { { 0, "Thrust", "dash" }, { 0.6, "SlashDown", "step" } },
+		blocks = { b(0.2, "beam", { from = "hand", w = 0.9, dur = 0.45, color = GOLD, k = 0.5 }), b(0.84, "slash", { n = 3, gap = 0.08, cross = true, size = 3.8, color = GOLD, k = 1 }) } },
 	VoidZarkon = { name = "Turn to Dust", dur = 1.6, moves = { { 0.1, "Point" }, { 0.75, "Point" } },
 		blocks = { b(0.1, "orb", { from = "hand", size = 1.6, charge = 0.35, travel = 0.15, color = PURPLE, k = 0.4 }), b(0.7, "dome", { mode = "close", r = 4, dur = 0.5, color = PURPLE, k = 1 }) } },
 }
