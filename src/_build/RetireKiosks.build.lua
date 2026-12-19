@@ -1,7 +1,7 @@
--- Capsule Market-in 8 kapsul kioskunu (Workspace...CapsuleMarket.Kiosks) ServerStorage.RetiredCapsuleKiosks-a köçürür
--- (silmir: geri qaytarmaq üçün Workspace-ə geri sürükləmək kifayətdir). Yerində Rankings/Aura (+X) və Weapon/Trait (-X)
+-- Capsule Market-in 8 kapsul kioskunu (Workspace...CapsuleMarket.Kiosks) xəritədən tamamilə SİLİR
+-- (əvvəl ServerStorage.RetiredCapsuleKiosks-a köçürülürdü; o da silinir). Yerində Rankings/Aura (+X) və Weapon/Trait (-X)
 -- shop-ları durur (həmin build-lərdəki POS). Mərkəzdəki fəvvarədəki köhnə "OpenShop" kapsul prompt-u silinir.
--- İdempotent.
+-- Oyun zamanı da RemoveKiosks.server.lua eyni kioskları silir (build işləməsə belə). İdempotent.
 local PROMPT_NAME = "OpenShop"
 local FOUNTAIN_POS = Vector3.new(0, 0, 146)
 
@@ -21,16 +21,15 @@ return function()
 	local market = workspace:FindFirstChild("CapsuleMarket", true)
 	local kiosks = market and market:FindFirstChild("Kiosks")
 	if kiosks then
-		local storage = game:GetService("ServerStorage")
-		local old = storage:FindFirstChild("RetiredCapsuleKiosks")
-		if old then
-			old:Destroy()
-		end
-		kiosks.Name = "RetiredCapsuleKiosks"
-		kiosks.Parent = storage
-		print("[RetireKiosks] kiosklar ServerStorage.RetiredCapsuleKiosks-a köçürüldü")
+		kiosks:Destroy()
+		print("[RetireKiosks] 8 kapsul kiosku xəritədən silindi")
 	else
-		print("[RetireKiosks] kiosk yoxdur (artıq köçürülüb)")
+		print("[RetireKiosks] kiosk yoxdur (artıq silinib)")
+	end
+	local retired = game:GetService("ServerStorage"):FindFirstChild("RetiredCapsuleKiosks")
+	if retired then
+		retired:Destroy()
+		print("[RetireKiosks] ServerStorage.RetiredCapsuleKiosks silindi")
 	end
 
 	local basin = findFountainBasin()
