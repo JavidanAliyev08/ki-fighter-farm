@@ -32,6 +32,23 @@ local WIND = V(7, 0, 3.5)
 
 local function enabled(): boolean return VisualSettings.Get("WorldFX") end
 
+-- part-statue NPCs (shopkeepers etc.) have face parts; their "Crown" hair is not a tree crown (NpcLife moves them)
+local faceCache = setmetatable({}, { __mode = "k" })
+local function hasFace(m: Model): boolean
+	local v = faceCache[m]
+	if v == nil then
+		v = m:GetAttribute("Service") ~= nil
+		if not v then
+			for _, c in m:GetChildren() do
+				local n = c.Name:lower()
+				if c:IsA("BasePart") and (n:find("eye", 1, true) or n:find("mouth", 1, true) or n:find("iris", 1, true)) then v = true break end
+			end
+		end
+		faceCache[m] = v
+	end
+	return v
+end
+
 -- öz yaratdığımız / animasiyalı obyektlərin içinə girmirik
 local function skipAncestor(inst: Instance): boolean
 	local cur = inst.Parent
@@ -39,7 +56,7 @@ local function skipAncestor(inst: Instance): boolean
 		local n = cur.Name
 		if n:sub(1, 4) == "KFF_" or n:sub(1, 5) == "_KFF_" then return true end
 		-- personajlar, NPC-lər və rig modelləri (fighterlər, cutscene / boss modelləri) öz animasiyasını idarə edir
-		if cur:IsA("Model") and (cur:GetAttribute("Rig") or cur:FindFirstChildOfClass("Humanoid") or Players:GetPlayerFromCharacter(cur)) then return true end
+		if cur:IsA("Model") and (cur:GetAttribute("Rig") or cur:FindFirstChildOfClass("Humanoid") or Players:GetPlayerFromCharacter(cur) or hasFace(cur)) then return true end
 		cur = cur.Parent
 	end
 	return false

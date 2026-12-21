@@ -73,7 +73,22 @@ function U.trackWindow(w: GuiObject)
 		refreshBlur()
 	end
 	w:GetPropertyChangedSignal("Visible"):Connect(upd)
-	w.AncestryChanged:Connect(function() if not w.Parent then open[w] = nil; refreshBlur() end end)
+	-- cutscenes and FullscreenGuard turn whole ScreenGuis off: the blur must follow that too
+	local guiConn: RBXScriptConnection? = nil
+	local function watchGui()
+		if guiConn then guiConn:Disconnect(); guiConn = nil end
+		local gui = w:FindFirstAncestorWhichIsA("ScreenGui")
+		if gui then guiConn = gui:GetPropertyChangedSignal("Enabled"):Connect(upd) end
+	end
+	watchGui()
+	w.AncestryChanged:Connect(function()
+		if not w.Parent then
+			if guiConn then guiConn:Disconnect(); guiConn = nil end
+			open[w] = nil; refreshBlur()
+		else
+			watchGui(); upd()
+		end
+	end)
 	if w.Visible then task.defer(upd) end
 end
 
