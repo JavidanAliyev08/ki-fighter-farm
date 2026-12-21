@@ -1289,10 +1289,18 @@ local function startCutscene(data: { startAt: number, duration: number?, boss: M
 		if kind == "Chest" then return rig:ChestPoint() end
 		return nil
 	end
-	-- Cam part -> canlı son CFrame + fokus nöqtəsi
-	local function shotEnd(part: BasePart): (CFrame, Vector3)
+	-- kamera heç vaxt yarığın döşəməsindən aşağı düşmür (Broly uzananda Track nöqtəsi kameranı yerin altına çəkirdi)
+	local MIN_CAM_Y = floorY + 0.9
+	local function aboveFloor(pos: Vector3): Vector3
+		return pos.Y < MIN_CAM_Y and V(pos.X, MIN_CAM_Y, pos.Z) or pos
+	end
+	-- Cam part -> canlı son CFrame + fokus nöqtəsi. shot.face = üzün önündə, rig vahidi ilə məsafə (Broly böyüdükcə uzaqlaşır)
+	local function shotEnd(part: BasePart, shot: any?): (CFrame, Vector3)
 		local kind = part:GetAttribute("Track")
 		local fd = tonumber(part:GetAttribute("FocusDistance")) or 20
+		if shot and shot.face then
+			kind, fd = "Face", shot.face * rig.s
+		end
 		if kind == "Face" then
 			local eye = rig:EyePoint()
 			local head = rig:BoneCFrame("Head")
@@ -1302,7 +1310,7 @@ local function startCutscene(data: { startAt: number, duration: number?, boss: M
 		local live = trackPoint(kind)
 		local from = part:GetAttribute("TrackFrom")
 		if live and typeof(from) == "Vector3" then
-			return CFrame.lookAt(part.Position + (live - from), live), live
+			return CFrame.lookAt(aboveFloor(part.Position + (live - from)), live), live
 		end
 		return part.CFrame, part.Position + part.CFrame.LookVector * fd
 	end
@@ -1315,7 +1323,7 @@ local function startCutscene(data: { startAt: number, duration: number?, boss: M
 	end
 	local function shotCF(shot, part: BasePart, alpha: number, fromCF: CFrame): (CFrame, number, Vector3)
 		local e = Cutscene.Ease(alpha, shot.ease, shot.dir)
-		local endCF, focus = shotEnd(part)
+		local endCF, focus = shotEnd(part, shot)
 		local cf: CFrame
 		local style = shot.style
 		if style == "Dolly" then
@@ -1389,6 +1397,9 @@ local function startCutscene(data: { startAt: number, duration: number?, boss: M
 	envRay.FilterType = Enum.RaycastFilterType.Exclude
 	envRay.IgnoreWater = true
 	local CAM_RADIUS = 0.5
+	local MIN_KEEP = 0.6 -- maneə kameranı fokusa bundan (məsafənin payı) yaxın çəkirsə, kadr olduğu kimi qalır (Broly-nin içinə girməsin)
+	local camPush = ZERO -- toqquşma düzəlişi: kadr daxilində yumşaq dəyişir (sıçrayış olmasın), kəsikdə dərhal
+	local pushShot: any = nil
 	local function insideRig(pos: Vector3): boolean
 		rigOverlap.FilterDescendantsInstances = { rig.model }
 		for _, p in ipairs(workspace:GetPartBoundsInRadius(pos, CAM_RADIUS, rigOverlap)) do
@@ -1428,7 +1439,8 @@ local function startCutscene(data: { startAt: number, duration: number?, boss: M
 				if inst:IsA("BasePart") and (inst.Transparency >= 0.6 or not inst.CanCollide) and inst ~= workspace.Terrain then
 					table.insert(excl, inst) -- şəffaf / keçilən hissələr nəzərə alınmır
 				else
-					pos = hit.Position - to.Unit * 1.2 + hit.Normal * 0.4
+					local near = hit.Position - to.Unit * 1.2 + hit.Normal * 0.4
+					if (near - focus).Magnitude >= to.Magnitude * MIN_KEEP then pos = near end
 					break
 				end
 			end
@@ -1691,7 +1703,14 @@ local function startCutscene(data: { startAt: number, duration: number?, boss: M
 		end
 		local okCam, solved = pcall(solveCamera, camCF, focus)
 		if okCam then
-			camCF = solved
+			local want = aboveFloor(solved.Position) - camCF.Position
+			local shot = current and current.shot
+			if pushShot ~= shot then
+				pushShot, camPush = shot, want
+			else
+				camPush = camPush:Lerp(want, 1 - math.exp(-8 * dt))
+			end
+			camCF = camCF + camPush
 		end
 		local amp = curve(RUMBLE, t)
 		for i = #shakes, 1, -1 do

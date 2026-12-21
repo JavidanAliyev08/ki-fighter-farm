@@ -68,7 +68,8 @@ local function fighters(): { Player }
 	local list = {}
 	if not S then return list end
 	for _, p in ipairs(Players:GetPlayers()) do
-		if p:GetAttribute("BlackGokuState") == "Fight" then
+		-- S.frozen: Rose cutscene-inə hələ baxan oyunçu (başqası skip edib) nə vurur, nə vurulur, nə də hədəf olur
+		if p:GetAttribute("BlackGokuState") == "Fight" and not S.frozen[p] then
 			local root = rootOf(p)
 			if root and (flat(root.Position, 0) - flat(S.center, 0)).Magnitude < C.FightRange then
 				table.insert(list, p)
@@ -224,7 +225,7 @@ end
 -- Instant Transmission: ani teleport (client "Blink" atributunun dəyişməsini görüb afterimage çəkir)
 -- pos.Y = ayaq hündürlüyü: havadakı hədəfin yanına havada çıxır, yerdəkinə yerdə (və ya S.hover hündürlüyündə)
 local function blinkTo(pos: Vector3, lookAt: Vector3)
-	if not S or S.phase ~= "Fight" or S.clash then return end
+	if not S or S.phase ~= "Fight" or S.clash or S.transforming then return end
 	local y = AirCombat.BossY(pos.Y, S.center.Y, S.hover)
 	pos = clampArena(pos)
 	pos = Vector3.new(pos.X, y, pos.Z)
@@ -479,7 +480,7 @@ end
 Skills.HuntingKi = function(sk, _target: Vector3, t0: number, dmg: number)
 	for i = 1, sk.count do
 		task.delay((i - 1) * sk.every, function()
-			if not S or S.phase ~= "Fight" or S.clash then return end
+			if not S or S.phase ~= "Fight" or S.clash or S.transforming then return end
 			local shapes = {}
 			local tt = now()
 			for _, p in ipairs(fighters()) do
@@ -525,7 +526,7 @@ end
 
 local function cast(name: string, target: Vector3?)
 	local base = C.Skills[name]
-	if not base or not S then return end
+	if not base or not S or S.transforming then return end
 	local sk = scaled(base)
 	local t0 = now()
 	local list = fighters()
@@ -791,7 +792,6 @@ local function beginTransform()
 	setBossCF(CFrame.new(flat(S.cf.Position, S.center.Y)) * S.cf.Rotation)
 	S.transforming = true
 	S.transformAt = now()
-	S.transformEndAt = now() + C.Phase2.cutsceneTime
 	-- Phase 1-də qalan vaxt donur (Phase 2 başlayanda davam edir)
 	S.timeLeft = math.max(0, S.endsAt - S.transformAt)
 	S.anchor:SetAttribute("TimeLeft", S.timeLeft)
@@ -939,14 +939,16 @@ end
 
 local function resetBoss()
 	endClash(nil)
-	-- wipe: Phase 2 (Super Saiyan Rose) olubsa Rose-da qalır, yalnız can tam dolur; Phase 1-dədirsə dəyişmir
+	-- wipe: həmişə Phase 1-ə qayıdır (Broly kimi); Rose forması və göydəki yarıq silinir
+	S.stage = 1
 	S.transforming = false
 	S.transformToken = nil
 	unfreeze()
+	S.rageReadyAt = nil
+	S.lastUlt = nil
+	S.anchor:SetAttribute("Stage", 1)
 	S.anchor:SetAttribute("Phase", "Fight")
-	if S.stage ~= 2 then
-		S.anchor:SetAttribute("RiftCF", nil)
-	end
+	S.anchor:SetAttribute("RiftCF", nil)
 	S.grabs = {}
 	S.combo = {}
 	S.hover = nil
@@ -974,6 +976,14 @@ local function resetBoss()
 		p:SetAttribute("BlackGokuDamage", nil)
 	end
 	quote("Taunt", true)
+end
+
+-- Rose cutscene-inə baxan canlı oyunçu varmı (varsa wipe sayılmır)
+local function anyWatching(): boolean
+	for p in pairs(S.frozen) do
+		if p.Parent and p:GetAttribute("BlackGokuState") == "Fight" and rootOf(p) then return true end
+	end
+	return false
 end
 
 local function loop()
@@ -1005,7 +1015,7 @@ local function loop()
 		local list = fighters()
 
 		-- wipe: döyüşə qoşulanların hamısı çıxıb -> Black tam canına qayıdır
-		if #list == 0 and next(S.damage) ~= nil then
+		if #list == 0 and next(S.damage) ~= nil and not anyWatching() then
 			S.wipeT = S.wipeT or t
 			if t - S.wipeT >= C.WipeReset then
 				S.wipeT = nil
@@ -1054,7 +1064,7 @@ local function loop()
 			-- dinclənmə: Rage dolmur, boss yenidən rage-ə keçə bilmir
 			S.rage = 0
 			S.anchor:SetAttribute("Rage", 0)
-		else
+		elseif #list > 0 then -- boş kraterdə Rage dolmur
 			S.rage = math.min(100, S.rage + C.Rage.perSecond * C.Tick * (S.stage == 2 and C.Phase2.rageMult or 1))
 			S.anchor:SetAttribute("Rage", S.rage)
 			if S.rage >= 100 and #list > 0 and not S.clash then enterRage() end
@@ -1238,6 +1248,7 @@ end
 function Fight.Join(player: Player)
 	if not S then return end
 	player:SetAttribute("BlackGokuState", "Fight")
+	S.frozen[player] = nil
 	S.damage[player] = S.damage[player] or 0
 	S.names[player] = player.DisplayName
 	local squad = api("GetSquad", player, C.SquadOwn) or {}
@@ -1249,12 +1260,11 @@ end
 -- Fərdi skip (Rose transformasiyası): skip edən oyunçu dərhal Phase 2 döyüşünə keçir; boss Rose olur.
 -- Digər oyunçular transformasiya cutscene-ini izləməyə davam edir (frozen qalır), sonra azad olunur.
 function Fight.SkipTransform(player: Player)
-	if not S or not S.transforming or not S.frozen[player] then return end
+	if not S or not S.frozen[player] then return end
 	S.frozen[player] = nil
 	player:SetAttribute("CutsceneWalk", nil)
-	enterPhase2(true)
-	-- qalan cutscene müddətində boss hücum etmir (digər oyunçular hələ donubdur)
-	S.busyUntil = S.transformEndAt or now()
+	-- ikinci və sonrakı skip-lər: boss artıq Rose-dur, oyunçu sadəcə döyüşə qoşulur
+	if S.transforming then enterPhase2(true) end
 end
 
 function Fight.Stop()

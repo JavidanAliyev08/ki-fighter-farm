@@ -78,28 +78,8 @@ function U.trackWindow(w: GuiObject)
 end
 
 -- Camera shake ---------------------------------------------------------------
-local shakeUntil, shakeAmp = 0, 0
-local shakeBound = false
 function U.shake(amp: number, dur: number)
-	shakeAmp = math.max(shakeAmp, amp)
-	shakeUntil = math.max(shakeUntil, os.clock() + dur)
-	if shakeBound then return end
-	shakeBound = true
-	local start = os.clock()
-	local total = dur
-	RunService:BindToRenderStep("UIFxShake", Enum.RenderPriority.Camera.Value + 1, function()
-		local cam = workspace.CurrentCamera
-		local left = shakeUntil - os.clock()
-		if left <= 0 or not cam then
-			RunService:UnbindFromRenderStep("UIFxShake")
-			shakeBound = false
-			shakeAmp = 0
-			return
-		end
-		local k = math.clamp(left / math.max(total, 0.01), 0, 1) * shakeAmp
-		local t = os.clock() - start
-		cam.CFrame *= CFrame.Angles(math.noise(t * 18, 1) * k * 0.02, math.noise(t * 18, 2) * k * 0.02, math.noise(t * 18, 3) * k * 0.01)
-	end)
+	require(script.Parent:WaitForChild("CameraShake")).add(amp, dur)
 end
 
 -- UI particle burst (stars/sparks flying out of a point) ---------------------

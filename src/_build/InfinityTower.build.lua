@@ -182,7 +182,7 @@ local function build()
 	for s = 0, 2 do
 		for _, side in ipairs({ -1, 1 }) do
 			local z = RZ + side * (12 + 0.75 + (2 - s) * 1.5)
-			part(model, "Step", Vector3.new(8, 1, 1.5), at(0, 1.5 + s, z), TILE2, { Material = Enum.Material.Marble })
+			part(model, "Step", Vector3.new(8, 1, 1.5), at(0, 1.54 + s, z), TILE2, { Material = Enum.Material.Marble })
 		end
 	end
 
@@ -208,12 +208,12 @@ local function build()
 	local BZ, BW, BD, BH = 16, 26, 10, 12 -- mərkəz Z, en, dərinlik, hündürlük
 	local bFront = BZ - BD / 2
 	part(model, "Veranda", Vector3.new(BW + 4, 1, BD + 4), at(0, 1.5, BZ), RIM, { Material = Enum.Material.Concrete })
-	part(model, "Hall", Vector3.new(BW, BH, BD), at(0, 2 + BH / 2, BZ), WALL, { Material = Enum.Material.Plaster })
-	part(model, "HallBeam", Vector3.new(BW + 0.4, 0.8, BD + 0.4), at(0, 2 + BH - 0.4, BZ), WOOD, { Material = Enum.Material.Wood })
+	part(model, "Hall", Vector3.new(BW, BH - 0.1, BD), at(0, 2.05 + (BH - 0.1) / 2, BZ), WALL, { Material = Enum.Material.Plaster })
+	part(model, "HallBeam", Vector3.new(BW + 0.4, 0.8, BD + 0.4), at(0, 2 + BH - 0.35, BZ), WOOD, { Material = Enum.Material.Wood })
 	part(model, "HallBase", Vector3.new(BW + 0.4, 1, BD + 0.4), at(0, 2.5, BZ), RED, { Material = Enum.Material.SmoothPlastic })
 	for _, x in ipairs({ -12, -7, 7, 12 }) do
-		part(model, "Column", Vector3.new(1.4, BH, 1.4), at(x, 2 + BH / 2, bFront - 1.2), RED, { Material = Enum.Material.SmoothPlastic })
-		part(model, "ColumnCap", Vector3.new(2, 0.6, 2), at(x, 2 + BH - 0.3, bFront - 1.2), GOLD, { Material = Enum.Material.Metal })
+		part(model, "Column", Vector3.new(1.4, BH - 0.1, 1.4), at(x, 2 + (BH - 0.1) / 2, bFront - 1.2), RED, { Material = Enum.Material.SmoothPlastic })
+		part(model, "ColumnCap", Vector3.new(2, 0.6, 2), at(x, 2 + BH - 0.25, bFront - 1.2), GOLD, { Material = Enum.Material.Metal })
 	end
 	-- pəncərələr (taxta barmaqlıqlı)
 	for _, x in ipairs({ -9.5, 9.5 }) do
@@ -226,8 +226,8 @@ local function build()
 	wedge("Roof1F", Vector3.new(BW + 6, 4, BD / 2 + 3), at(0, roofY + 2, BZ - (BD / 2 + 3) / 2), ROOF)
 	wedge("Roof1B", Vector3.new(BW + 6, 4, BD / 2 + 3), at(0, roofY + 2, BZ + (BD / 2 + 3) / 2) * CFrame.Angles(0, math.pi, 0), ROOF)
 	part(model, "Eave1", Vector3.new(BW + 6.4, 0.4, BD + 6.4), at(0, roofY + 0.2, BZ), TRIM, { Material = Enum.Material.Wood })
-	part(model, "Upper", Vector3.new(16, 5, 6), at(0, roofY + 4.5, BZ), WALL, { Material = Enum.Material.Plaster })
-	part(model, "UpperBeam", Vector3.new(16.4, 0.6, 6.4), at(0, roofY + 6.7, BZ), WOOD, { Material = Enum.Material.Wood })
+	part(model, "Upper", Vector3.new(16, 4.9, 6), at(0, roofY + 4.45, BZ), WALL, { Material = Enum.Material.Plaster })
+	part(model, "UpperBeam", Vector3.new(16.4, 0.6, 6.4), at(0, roofY + 6.75, BZ), WOOD, { Material = Enum.Material.Wood })
 	wedge("Roof2F", Vector3.new(20, 3, 5), at(0, roofY + 8.5, BZ - 2.5), ROOF)
 	wedge("Roof2B", Vector3.new(20, 3, 5), at(0, roofY + 8.5, BZ + 2.5) * CFrame.Angles(0, math.pi, 0), ROOF)
 	part(model, "Ridge", Vector3.new(21, 0.7, 0.9), at(0, roofY + 10.3, BZ), TRIM, { Material = Enum.Material.Wood })

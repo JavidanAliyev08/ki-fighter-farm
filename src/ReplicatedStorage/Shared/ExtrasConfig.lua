@@ -25,7 +25,8 @@ C.Kaioken = {
 C.Nimbus = {
 	questIndex = 6, -- Kaz Varro-nun ilk 5 kontraktı bitib (data.Quest.Index >= 6) = "qəlbi təmiz"
 	speed = 90,
-	climb = 58,
+	climb = 80,
+	maxY = 540, -- əsas xəritədə mütləq tavan: göy adalarından (ən hündürü ~481) yuxarı, Kami's Lookout-dan (620) aşağı
 	key = Enum.KeyCode.N,
 }
 
@@ -42,20 +43,6 @@ C.Gravity = {
 	ZenkaiTicksPerLevel = 4,
 }
 
--- Fusion Dance (Metamoran): eyni rarity-li 2 fighter `duration` saniyəlik birləşir. Host gücü x powerMult,
--- partner "içəridə" (güc 0, gəlir 0). Bitəndə ayrılırlar. data.Fusion = { host, part, untilT, cdUntil }
--- Item sahələri: fuseUntil (os.time), fuseRole = "host" | "part". TowerConfig.ItemPower / GameServer itemIncome oxuyur.
-C.Fusion = {
-	duration = 1800, -- 30 dəqiqə (lore)
-	cooldown = 7200, -- bitəndən sonra yenidən 2 saat
-	powerMult = 3,
-	incomeMult = 3, -- host-un Ki gəliri (partner 0 verir, cəmi yenə də artır)
-	minLevel = 10, -- hər iki fighter ən azı bu səviyyədə (rəqs öyrənmək üçün güc lazımdır)
-	-- Kami's Lookout-da Piccolo öyrədir (data.FusionLearned), Fusion yalnız onun yanında edilir
-	learnCost = 2_000_000,
-	piccoloRange = 40,
-}
-
 -- Saiyan Zenkai: boss döyüşündə (Broly / Goku Black) ölən oyunçunun pad-dakı ən güclü squad-ında olan
 -- Saiyan fighterləri "ölümdən qayıdıb güclənir": cari Zenkai səviyyəsinin xpFrac qədər XP (cooldown saniyədə 1 dəfə)
 C.SaiyanZenkai = {
@@ -67,24 +54,8 @@ C.SaiyanZenkai = {
 		RivenBlade = true, RukkoHeavy = true, GlimFreezer = true, DyzSwift = true, SSJ4Vegeta = true, JornTitan = true,
 		OzarPrime = true, BrakkBerserker = true, SuperBubbo = true, KidBubbo = true, UnleashedKael = true, BeastKael = true,
 		Kairex = true, HiddenKid = true, FlameDivineKairo = true, SilverSignKairo = true, UnitSeventeen = true, UnitEighteen = true,
-		AscendedIIVexar = true, FlameDivineVexar = true, SuperVexkai = true, AzureVexkai = true,
+		AscendedIIVexar = true, SuperGogeta = true, SuperVegito = true, FlameDivineVexar = true, SuperVexkai = true, AzureVexkai = true,
 	},
 }
-
-function C.FusionPowerMult(item): number
-	local t = item and tonumber(item.fuseUntil)
-	if not t or os.time() >= t then return 1 end
-	if item.fuseRole == "host" then return C.Fusion.powerMult end
-	if item.fuseRole == "part" then return 0 end
-	return 1
-end
-
-function C.FusionIncomeMult(item): number
-	local t = item and tonumber(item.fuseUntil)
-	if not t or os.time() >= t then return 1 end
-	if item.fuseRole == "host" then return C.Fusion.incomeMult or 1 end
-	if item.fuseRole == "part" then return 0 end
-	return 1
-end
 
 return C

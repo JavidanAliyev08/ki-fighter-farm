@@ -97,6 +97,7 @@ local function render(panel: BasePart)
 	local mine = panel:GetAttribute("OwnerUserId") == player.UserId
 	local maxed = lv >= Config.MaxLevel
 
+	g.can = false
 	g.maxLabel.Visible = maxed
 	g.main.Visible = not maxed
 	if maxed then
@@ -112,6 +113,7 @@ local function render(panel: BasePart)
 	end
 	local ok, n, total, can = pcall(preview, id, lv, variant, mode)
 	if not ok then return end
+	g.can = can
 	g.lv.Text = "Lv " .. lv .. "  →  " .. (lv + n)
 	g.cost.Text = fmt(total) .. " " .. CUR
 	g.cost.TextColor3 = can and C_GOLD or RGB(255, 90, 90)
@@ -120,6 +122,23 @@ local function render(panel: BasePart)
 		b.BackgroundColor3 = (key == mode) and C_MODE_ON or C_MODE
 	end
 end
+
+-- level-up almaq mümkün olanda panelin çərçivəsi qızılı nəfəs alır və ox tullanır
+task.spawn(function()
+	local BLUE = RGB(80, 200, 255)
+	while true do
+		task.wait(0.07)
+		local k = 0.5 + 0.5 * math.sin(os.clock() * 4.5)
+		for panel, g in pairs(guis) do
+			if g.can or g.glow then
+				local rim = panel.Parent and panel.Parent:FindFirstChild("Rim")
+				if rim then rim.Color = g.can and BLUE:Lerp(C_GOLD, 0.35 + 0.65 * k) or BLUE end
+				g.up.Position = UDim2.fromScale(0.015, 0.06 - (g.can and 0.05 * k or 0))
+				g.glow = g.can
+			end
+		end
+	end
+end)
 
 local function renderAll()
 	for panel in pairs(guis) do
