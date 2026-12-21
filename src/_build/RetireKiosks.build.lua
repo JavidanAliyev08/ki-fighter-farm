@@ -21,8 +21,9 @@ return function()
 	local market = workspace:FindFirstChild("CapsuleMarket", true)
 	local kiosks = market and market:FindFirstChild("Kiosks")
 	if kiosks then
+		local count = #kiosks:GetChildren()
 		kiosks:Destroy()
-		print("[RetireKiosks] 8 kapsul kiosku xəritədən silindi")
+		print(("[RetireKiosks] %d kapsul kiosku xəritədən silindi"):format(count))
 	else
 		print("[RetireKiosks] kiosk yoxdur (artıq silinib)")
 	end
@@ -32,16 +33,18 @@ return function()
 		print("[RetireKiosks] ServerStorage.RetiredCapsuleKiosks silindi")
 	end
 
+	-- mərkəzdəki fəvvarədən (KI FIGHTER FARM yazısı) kapsul almaq ləğv edildi: köhnə prompt silinir
 	local basin = findFountainBasin()
 	if not basin then
-		warn("[RetireKiosks] mərkəzdəki fəvvarə (BasinOuter) tapılmadı, kapsul prompt-u əlavə olunmadı")
+		warn("[RetireKiosks] mərkəzdəki fəvvarə (BasinOuter) tapılmadı, köhnə kapsul prompt-u yoxlanmadı")
 		return
 	end
-	-- mərkəzdəki fəvvarədən (KI FIGHTER FARM yazısı) kapsul almaq ləğv edildi: köhnə prompt silinir
+	local removed = 0
 	for _, d in ipairs(basin:GetDescendants()) do
 		if d:IsA("ProximityPrompt") and d.Name == PROMPT_NAME then
 			d:Destroy()
+			removed += 1
 		end
 	end
-	print("[RetireKiosks] fəvvarədəki kapsul prompt-u silindi")
+	print(("[RetireKiosks] fəvvarədən %d köhnə kapsul prompt-u silindi"):format(removed))
 end
