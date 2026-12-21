@@ -4055,17 +4055,6 @@ api.OnInvoke = function(method: string, player: Player, ...)
 		table.sort(list, function(a, b) return a.p > b.p end)
 		for i = #list, n + 1, -1 do list[i] = nil end
 		return list
-	elseif method == "GetChampion" then
-		-- StrongestStatue.server.lua: oyunçunun ən güclü fighteri (bütün inventar), heykəl üçün tam görünüş + Power / Ki/s
-		local best, bestP, bestKi
-		for _, item in pairs(data.Inventory) do
-			local ki, pw = fighterStats(player, data, item)
-			if not best or pw > bestP then best, bestP, bestKi = item, pw, ki end
-		end
-		if not best then return nil end
-		return { id = best.id, level = best.level or 1, variant = best.variant or "Normal", rank = best.rank or "E",
-			zk = best.zk or 0, weapon = best.weapon, trait = best.trait, kiId = best.kiId, kiMult = best.kiMult, evoP = best.evoP,
-			power = bestP, ki = bestKi }
 	elseif method == "GetIncome" then
 		return incomePerSecond(player, data)
 	elseif method == "Notify" then

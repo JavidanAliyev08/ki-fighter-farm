@@ -615,8 +615,7 @@ local function stepRig(info, t: number, dt: number)
 		if u >= act.dur then
 			info.action = nil
 			stopFx(info)
-			local gap = info.m:GetAttribute("ActGap") -- StrongestStatue: hərəkətlər arası qısa fasilə
-			info.nextAt = t + (type(gap) == "number" and gap or rng:NextNumber(2.5, 6))
+			info.nextAt = t + rng:NextNumber(2.5, 6)
 		else
 			act.pose(target, u)
 			speed = act.speed
