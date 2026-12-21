@@ -13,6 +13,8 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Rig = require(Shared:WaitForChild("LegendaryBossRig"))
 local C = require(Shared:WaitForChild("LegendaryBossConfig"))
 local CombatFx = require(Shared:WaitForChild("CombatFx"))
+local CameraShake = require(Shared:WaitForChild("CameraShake"))
+local Vfx = require(Shared:WaitForChild("Vfx"))
 local FX = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("LegendaryFX")
 -- Broly Rage cutscene (Phase 1 ölümü): cutscene gedəndə boss görünüşü gizlənir, Phase 2-də kosmik səma
 -- (modul tapılmasa döyüş görüntüsü bloklanmır)
@@ -78,27 +80,7 @@ local function part(color: Color3, size: Vector3, cf: CFrame, props): Part
 end
 
 ---------------------------------------------------------------- ekran titrəməsi
-local shakes = {}
-local function shake(amp: number, dur: number) table.insert(shakes, { os.clock(), amp, dur }) end
-local function shakeNear(pos: Vector3, radius: number, amp: number, dur: number)
-	local r = myRoot()
-	if not r then return end
-	local d = (r.Position - pos).Magnitude
-	if d < radius then shake(amp * (1 - d / radius * 0.7), dur) end
-end
-RunService:BindToRenderStep("LegendaryShake", Enum.RenderPriority.Camera.Value + 2, function()
-	local t = os.clock()
-	local amp = 0
-	for i = #shakes, 1, -1 do
-		local s = shakes[i]
-		local k = (t - s[1]) / s[3]
-		if k >= 1 then table.remove(shakes, i) else amp += s[2] * (1 - k) ^ 2 end
-	end
-	if amp > 0 then
-		local cam = workspace.CurrentCamera
-		cam.CFrame = cam.CFrame * CFrame.Angles(math.noise(t * 22, 1) * amp * 0.03, math.noise(t * 22, 2) * amp * 0.03, math.noise(t * 18, 3) * amp * 0.015)
-	end
-end)
+local shake, shakeNear = CameraShake.add, CameraShake.near -- ortaq titrəmə (Shared/CameraShake)
 
 ---------------------------------------------------------------- skill adı xəbərdarlığı
 local warnGui = Instance.new("ScreenGui")
@@ -514,26 +496,19 @@ end
 
 -- yerdə sürətlə genişlənən şok dalğası halqası
 local function shockwave(pos: Vector3, r: number, color: Color3, dur: number?)
-	dur = dur or 0.4
-	local w = part(color, V(0.5, 1, 1), CFrame.new(pos.X, pos.Y - 0.4, pos.Z) * AXIS_Y, { Shape = Enum.PartType.Cylinder, Transparency = 0.2 })
-	local w2 = part(Color3.new(1, 1, 1), V(0.6, 1, 1), CFrame.new(pos.X, pos.Y - 0.38, pos.Z) * AXIS_Y, { Shape = Enum.PartType.Cylinder, Transparency = 0.5 })
-	local t0 = os.clock()
-	table.insert(live, function()
-		local k = (os.clock() - t0) / dur
-		if k >= 1 then w:Destroy(); w2:Destroy(); return false end
-		local d = r * 2 * (1 - (1 - k) ^ 2)
-		w.Size = V(0.5 + 2 * (1 - k), d, d)
-		w.Transparency = 0.2 + 0.8 * k
-		w2.Size = V(0.6, d * 0.92, d * 0.92)
-		w2.Transparency = 0.5 + 0.5 * k
-		return true
-	end)
+	-- içi boş halqalar (Shared/Vfx): yeri örtmür, xəbərdarlıq zonaları görünən qalır
+	local d = (dur or 0.4) * 1.25
+	local ground = V(pos.X, pos.Y - 0.3, pos.Z)
+	Vfx.groundRing(ground, color, r, d, math.clamp(r * 0.1, 0.8, 5))
+	Vfx.groundRing(ground + V(0, 0.4, 0), Color3.new(1, 1, 1), r * 0.8, d * 0.8, math.clamp(r * 0.035, 0.3, 1.6))
+	Vfx.burst("dust", ground, Color3.fromRGB(150, 140, 132), math.clamp(math.floor(r * 0.5), 8, 24), math.clamp(r * 0.1, 1, 4))
 end
 
 local function explosion(pos: Vector3, r: number, color: Color3, noLight: boolean?)
 	local ball = part(color, V(1, 1, 1), CFrame.new(pos), { Shape = Enum.PartType.Ball, Transparency = 0.1 })
 	local core = part(Color3.new(1, 1, 1), V(1, 1, 1), CFrame.new(pos), { Shape = Enum.PartType.Ball, Transparency = 0.05 })
-	local ring = part(color, V(0.4, 1, 1), CFrame.new(pos + V(0, 0.3, 0)) * AXIS_Y, { Shape = Enum.PartType.Cylinder, Transparency = 0.2 })
+	Vfx.ring(CFrame.new(pos + V(0, 0.3, 0)), color, r * 1.3, 0.5, math.clamp(r * 0.12, 0.4, 2.5))
+	Vfx.burst("ember", pos, color, math.clamp(math.floor(r), 6, 18), math.clamp(r * 0.08, 0.8, 2.2))
 	debris(pos, r, color)
 	if r >= 10 then shockwave(pos, r * 1.6, color) end
 	local light = Instance.new("PointLight")
@@ -546,7 +521,7 @@ local function explosion(pos: Vector3, r: number, color: Color3, noLight: boolea
 	table.insert(live, function()
 		local k = (os.clock() - t0) / 0.6
 		if k >= 1 then
-			ball:Destroy(); core:Destroy(); ring:Destroy()
+			ball:Destroy(); core:Destroy()
 			return false
 		end
 		local e = 1 - (1 - k) ^ 3
@@ -556,9 +531,6 @@ local function explosion(pos: Vector3, r: number, color: Color3, noLight: boolea
 		local cd = d * 0.55 * (1 - k)
 		core.Size = V(cd, cd, cd)
 		core.Transparency = 0.05 + 0.95 * k
-		local rd = r * 2.6 * e
-		ring.Size = V(0.4, rd, rd)
-		ring.Transparency = 0.2 + 0.8 * k
 		light.Brightness = 6 * (1 - k)
 		return true
 	end)
@@ -959,6 +931,8 @@ local function onSkill(data)
 end
 
 FX.OnClientEvent:Connect(function(kind: string, data)
+	-- Rage cutscene-inə hələ baxan oyunçuya (başqası skip edib) skill effektləri göstərilmir
+	if kind == "Skill" and RageCut and RageCut.Playing then return end
 	if kind == "Skill" and type(data) == "table" then
 		local ok, err = pcall(onSkill, data)
 		if not ok then warn("[LegendaryFight] " .. tostring(err)) end

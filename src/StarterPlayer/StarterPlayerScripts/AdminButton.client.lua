@@ -308,6 +308,16 @@ do
 	button(r, "Stop", Color3.fromRGB(120, 120, 140), 1 / 3, function() act("Blessing", "none") end)
 end
 
+-- Opening cutscene (yalnız səndə, lokal) ------------------------------------------
+header("Opening cutscene")
+do
+	local r = row(30)
+	button(r, "▶ Play opening (only you)", Color3.fromRGB(255, 200, 70), 1, function()
+		local cs = require(Shared:WaitForChild("Cutscene"):WaitForChild("OpeningCutscene"))
+		task.spawn(cs.play, {})
+	end).TextColor3 = Color3.fromRGB(40, 25, 5)
+end
+
 -- Legendary Super Saiyan boss -------------------------------------------------
 header("Legendary Super Saiyan")
 do
@@ -492,6 +502,70 @@ do
 	end
 end
 
+-- Fight styles and signature moves (Shared/Combat): local preview in front of the admin ------
+header("Fight moves (only you see)")
+do
+	local Shared = ReplicatedStorage:WaitForChild("Shared")
+	local Lab = require(Shared:WaitForChild("Combat"):WaitForChild("MoveLab"))
+	local Styles = require(Shared.Combat:WaitForChild("Styles"))
+	local Moves = require(Shared.Combat:WaitForChild("Moves"))
+	local Cfg = require(Shared:WaitForChild("GameConfig"))
+	local ids, names = {}, {}
+	for id in pairs(Styles.ByFighter) do table.insert(ids, id) end
+	table.sort(ids, function(a, b) return Cfg.FighterById[a].power > Cfg.FighterById[b].power end)
+	for name in pairs(Moves.List) do table.insert(names, name) end
+	table.sort(names)
+	local fi, mi = 1, 1
+	local NAV, GO = Color3.fromRGB(80, 90, 130), Color3.fromRGB(230, 110, 60)
+	local pick, sig, one
+	local function paint()
+		local f = Cfg.FighterById[ids[fi]]
+		pick.Text = f.name .. " (" .. Styles.Of(ids[fi]).id .. ")"
+		local n = Lab.HasSignature(ids[fi])
+		sig.Text = n and ("★ " .. n) or "No signature (below Legendary)"
+		one.Text = "Play Move: " .. names[mi]
+	end
+	local function shift(list, i, d) return (i - 1 + d) % #list + 1 end
+	local r = row(30)
+	button(r, "<", NAV, 1 / 6, function() fi = shift(ids, fi, -1) paint() end)
+	pick = button(r, "", Color3.fromRGB(60, 60, 90), 4 / 6, function() Lab.Play(ids[fi], "combo") end)
+	button(r, ">", NAV, 1 / 6, function() fi = shift(ids, fi, 1) paint() end)
+	local r2 = row(30)
+	button(r2, "▶ Play Combo", GO, 1 / 2, function() Lab.Play(ids[fi], "combo") end)
+	sig = button(r2, "", Color3.fromRGB(190, 70, 200), 1 / 2, function()
+		if Lab.HasSignature(ids[fi]) then Lab.Play(ids[fi], "signature") end
+	end)
+	local r3 = row(30)
+	button(r3, "<", NAV, 1 / 6, function() mi = shift(names, mi, -1) paint() end)
+	one = button(r3, "", GO, 4 / 6, function() Lab.Play(ids[fi], names[mi]) end)
+	button(r3, ">", NAV, 1 / 6, function() mi = shift(names, mi, 1) paint() end)
+	local r4 = row(30)
+	button(r4, "All 8 styles side by side", Color3.fromRGB(70, 150, 200), 2 / 3, function() Lab.Lineup() end)
+	button(r4, "Clear", Color3.fromRGB(110, 100, 120), 1 / 3, function() Lab.Clear() end)
+	-- farm battles (FarmDuel.client.lua)
+	local Hooks = require(Shared.Combat:WaitForChild("DuelPlan")).Hooks
+	local VS = require(Shared:WaitForChild("VisualSettings"))
+	local r5 = row(30)
+	button(r5, "Farm: signatures now", Color3.fromRGB(190, 70, 200), 1 / 2, function() if Hooks.Signature then Hooks.Signature() end end)
+	button(r5, "Farm: big foes next", GO, 1 / 2, function() if Hooks.Big then Hooks.Big() end end)
+	local r6 = row(30)
+	button(r6, "Slot effects test", Color3.fromRGB(70, 150, 200), 1 / 2, function() if Hooks.SlotFx then Hooks.SlotFx() end end)
+	button(r6, "Farm battles on/off", NAV, 1 / 2, function() VS.Set("FarmBattles", not VS.Get("FarmBattles")) end)
+	-- capsule reveal preview (RevealPresenter.client.lua): fake results, nothing is given
+	local Reveal = require(Shared:WaitForChild("RevealPlan")).Hooks
+	local r7, r8 = row(30), row(30)
+	for i, n in ipairs({ "Rare", "Epic", "Legendary", "Mythic", "Divine", "Secret" }) do
+		button(i <= 3 and r7 or r8, "Reveal: " .. n, Cfg.RarityById[n].color:Lerp(Color3.new(0, 0, 0), 0.3), 1 / 3, function()
+			panel.Visible = false -- an open window turns shows into cards
+			if Reveal.Test then Reveal.Test(n) end
+		end)
+	end
+	local r9 = row(30)
+	button(r9, "Reveal: 5 at once", NAV, 1 / 2, function() if Reveal.Test then panel.Visible = false Reveal.Test("Legendary", 5) end end)
+	button(r9, "Short reveals on/off", NAV, 1 / 2, function() VS.Set("ShortReveals", not VS.Get("ShortReveals")) end)
+	paint()
+end
+
 -- King Kai Evolution ------------------------------------------------------
 header("Evolution (King Kai)")
 do
@@ -521,15 +595,40 @@ do
 	button(r, "Unlock All", XC, 1 / 3, function() act("Extras", "unlock") end).TextColor3 = Color3.fromRGB(15, 15, 25)
 	button(r, "Gravity +1", Color3.fromRGB(120, 190, 255), 1 / 3, function() act("Extras", "gravity") end).TextColor3 = Color3.fromRGB(15, 15, 25)
 	button(r, "Reset Cooldowns", XC, 1 / 3, function() act("Extras", "kaiokenReset") end).TextColor3 = Color3.fromRGB(15, 15, 25)
-	-- Fusion Dance (FusionUI): cooldown sıfırla / aktiv fusion-u dərhal bitir
-	local rf = row(30)
 	-- Budokai saga (hekayə + titul + Ki bonusu)
 	local rs2 = row(30)
 	button(rs2, "📜 Complete next saga", Color3.fromRGB(200, 150, 60), 1 / 2, function() act("Extras", "sagaNext") end)
 	button(rs2, "📜 Reset sagas", Color3.fromRGB(120, 110, 90), 1 / 2, function() act("Extras", "sagaReset") end)
-	button(rf, "🕺 Fusion: 2 fighters Lv10", Color3.fromRGB(60, 160, 200), 1 / 3, function() act("Extras", "fusionReady") end)
-	button(rf, "🕺 Reset cooldown", Color3.fromRGB(60, 180, 160), 1 / 3, function() act("Extras", "fusionReset") end)
-	button(rf, "🕺 End fusion now", Color3.fromRGB(80, 120, 130), 1 / 3, function() act("Extras", "fusionEnd") end)
+end
+
+-- Fusion (Piccolo): hər düymə o fusion-un fighterlərini + xərcini verir, sonra Piccolo-da birləşdir
+header("Fusion (gives both fighters + cost)")
+do
+	local FusionConfig = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("FusionConfig"))
+	local r
+	for i, f in ipairs(FusionConfig.List) do
+		if i % 2 == 1 then r = row(30) end
+		button(r, FusionConfig.Kinds[f.kind].icon .. " " .. FusionConfig.NameOf(f.to), Color3.fromRGB(60, 160, 200), 1 / 2, function() act("Extras", "fusion:" .. f.id) end)
+	end
+	button(row(30), "Forget the Fusion Dance", Color3.fromRGB(80, 120, 130), 1, function() act("Extras", "fusionForget") end)
+end
+
+-- Farm life: iksir / Namek top / hədiyyə / mutasiya / missiya (FarmLife) -----
+header("Farm Life (potions, Porunga, missions)")
+do
+	local LC = Color3.fromRGB(120, 230, 160)
+	local DK = Color3.fromRGB(15, 15, 25)
+	local r1 = row(30)
+	button(r1, "🧪 +3 potions", LC, 1 / 3, function() act("Life", "potions") end).TextColor3 = DK
+	button(r1, "🟢 +7 Namek", LC, 1 / 3, function() act("Life", "namek") end).TextColor3 = DK
+	button(r1, "🎁 All gifts ready", LC, 1 / 3, function() act("Life", "playtime") end).TextColor3 = DK
+	local r2 = row(30)
+	button(r2, "🧬 Mutate farm", Color3.fromRGB(255, 170, 90), 1 / 3, function() act("Life", "mutate") end).TextColor3 = DK
+	button(r2, "Clear mutations", Color3.fromRGB(120, 110, 120), 1 / 3, function() act("Life", "clearMut") end)
+	button(r2, "🐢 Finish missions", LC, 1 / 3, function() act("Life", "missions") end).TextColor3 = DK
+	local r3 = row(30)
+	button(r3, "New missions", Color3.fromRGB(90, 140, 120), 1 / 2, function() act("Life", "missionsReset") end)
+	button(r3, "Reset Farm Life data", Color3.fromRGB(170, 70, 70), 1 / 2, function() act("Life", "reset") end)
 end
 
 -- Fighters ----------------------------------------------------------------

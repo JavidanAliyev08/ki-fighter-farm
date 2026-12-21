@@ -19,7 +19,7 @@ C.Rewards = {
 function C.Progress(Config, rarityId: string, discovered, discoveredVariants): (number, number)
 	local total, have = 0, 0
 	for _, f in ipairs(Config.Fighters) do
-		if f.rarity == rarityId then
+		if f.rarity == rarityId and not f.fusion then -- fusion unitləri mükafat üçün tələb olunmur
 			total += 1
 			local dv = discoveredVariants and discoveredVariants[f.id]
 			if (discovered and discovered[f.id]) or (dv and next(dv) ~= nil) then have += 1 end

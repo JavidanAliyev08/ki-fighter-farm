@@ -347,9 +347,11 @@ local function startFlight(char: Model)
 			-- sərhəddən kənardadırsa içəri çəkilir
 			vel += Vector3.new(math.clamp(pos.X, -h, h) - pos.X, 0, math.clamp(pos.Z, -h, h) - pos.Z) * 4
 		end
-		local g = FC.GroundY(pos, { char }) or 0
-		local _, top = FC.Clamp(pos, FC.ZoneAt(pos) or { kind = "map" }, g)
-				if pos.Y >= top and vel.Y > 0 then vel = Vector3.new(vel.X, 0, vel.Z) end
+		-- tavan: xəritədə N.maxY (adi uçuşun 70 / 150 həddi Nimbus-a aid deyil), arenalarda və Lookout-un üstündə zonanın öz həddi
+		local zone = FC.ZoneAt(pos)
+		local top = N.maxY
+		if zone and zone.kind == "arena" and (zone.name ~= "KamiLookout" or pos.Y > N.maxY + 30) then top = zone.top end
+		if pos.Y >= top and vel.Y > 0 then vel = Vector3.new(vel.X, 0, vel.Z) end
 		lv.VectorVelocity = vel + Vector3.new(0, math.sin(os.clock() * 2) * 0.6, 0)
 	end)
 end

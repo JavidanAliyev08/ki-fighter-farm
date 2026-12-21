@@ -153,6 +153,7 @@ TweenService:Create(orb, TweenInfo.new(1.4, Enum.EasingStyle.Sine, Enum.EasingDi
 	{ Position = UDim2.new(0.5, 0, 0.5, -2) }):Play()
 TweenService:Create(orbGrad, TweenInfo.new(3, Enum.EasingStyle.Linear, Enum.EasingDirection.In, -1),
 	{ Rotation = 420 }):Play()
+coin.Name = "KiCounter" -- KiOrbs buraya uçur
 local coinsLabel = label(top, "0 " .. CUR, UDim2.new(1, -100, 0.6, 0), UDim2.new(0, 96, 0.02, 0), Color3.fromRGB(255, 255, 255))
 coinsLabel.TextXAlignment = Enum.TextXAlignment.Left
 local incomeLabel = label(top, "+0 " .. CUR .. "/s", UDim2.new(1, -100, 0.3, 0), UDim2.new(0, 96, 0.66, 0), Color3.fromRGB(140, 255, 150))
@@ -290,7 +291,9 @@ local function fitSide()
 	side.AnchorPoint = Vector2.new(0, 0)
 	sideFitSize = UDim2.fromOffset(bestCols * 96 + (bestCols - 1) * 10, bestH)
 	side.Size = sideFitSize
-	local y = math.clamp(H * 0.5 - bestH * s / 2, top, math.max(top, top + band - bestH * s))
+	-- panel Menu düyməsinin hündürlüyündən başlayır (yuxarıda asılı qalmasın); yer çatmasa yuxarı sürüşür
+	local menuTop = (menuBtn.AbsolutePosition.Y - gui.AbsolutePosition.Y) / k
+	local y = math.clamp(menuTop, top, math.max(top, bottom - bestH * s))
 	side.Position = UDim2.new(0, x, 0, y)
 end
 gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(fitSide)
@@ -596,153 +599,7 @@ equipBestBtn.MouseButton1Click:Connect(function()
 	if res and res.ok then toast("Best fighters equipped!", "success") end
 end)
 
--- Hatch reveal animation ----------------------------------------------------
-local overlay = Instance.new("Frame")
-overlay.Size = UDim2.fromScale(1, 1)
-overlay.BackgroundColor3 = Color3.new(0, 0, 0)
-overlay.BackgroundTransparency = 0.35
-overlay.Visible = false
-overlay.ZIndex = 50
-overlay.Parent = gui
-local revealCard = Instance.new("Frame")
-revealCard.AnchorPoint = Vector2.new(0.5, 0.5)
-revealCard.Position = UDim2.fromScale(0.5, 0.5)
-revealCard.Size = UDim2.fromOffset(380, 260)
-revealCard.BackgroundColor3 = PANEL
-revealCard.ZIndex = 51
-revealCard.Parent = overlay
-corner(revealCard, 18)
-local revealStroke = stroke(revealCard, Color3.new(1, 1, 1), 5)
-PanelStyle.gradient(revealCard, Color3.fromRGB(70, 56, 110), Color3.fromRGB(24, 20, 38))
--- spinning light rays behind the reveal card, tinted with the rarity colour
-local rays = Instance.new("Frame")
-rays.Name = "Rays"
-rays.AnchorPoint = Vector2.new(0.5, 0.5)
-rays.Position = UDim2.fromScale(0.5, 0.5)
-rays.Size = UDim2.fromOffset(760, 760)
-rays.BackgroundTransparency = 1
-rays.ZIndex = 50
-rays.Parent = overlay
-for i = 0, 11 do
-	local ray = Instance.new("Frame")
-	ray.AnchorPoint = Vector2.new(0.5, 0.5)
-	ray.Position = UDim2.fromScale(0.5, 0.5)
-	ray.Size = UDim2.new(0, 46, 1, 0)
-	ray.Rotation = i * 15
-	ray.BackgroundColor3 = Color3.new(1, 1, 1)
-	ray.BorderSizePixel = 0
-	ray.ZIndex = 50
-	ray.Parent = rays
-	local g = Instance.new("UIGradient")
-	g.Rotation = 90
-	g.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.5, 0.55), NumberSequenceKeypoint.new(1, 1) })
-	g.Parent = ray
-end
-task.spawn(function()
-	while true do
-		if overlay.Visible then
-			rays.Rotation = (rays.Rotation + 0.6) % 360
-			local col = revealStroke.Color
-			for _, ray in ipairs(rays:GetChildren()) do ray.BackgroundColor3 = col end
-		end
-		task.wait(1 / 60)
-	end
-end)
-PanelStyle.popIn(revealCard, 0.6)
-local revealRarity = label(revealCard, "", UDim2.new(1, -20, 0, 36), UDim2.fromOffset(10, 12))
-local revealName = label(revealCard, "", UDim2.new(1, -20, 0, 58), UDim2.fromOffset(10, 52))
-local revealVariant = label(revealCard, "", UDim2.new(1, -20, 0, 28), UDim2.fromOffset(10, 114))
-local revealInfo = label(revealCard, "", UDim2.new(1, -20, 0, 30), UDim2.fromOffset(10, 148), Color3.fromRGB(255, 230, 90))
-local revealHint = label(revealCard, "", UDim2.new(1, -20, 0, 24), UDim2.fromOffset(10, 200), Color3.fromRGB(200, 200, 220))
-local newBadge = label(revealCard, "NEW!", UDim2.fromOffset(90, 34), UDim2.new(1, -70, 0, -14), Color3.fromRGB(255, 255, 255))
-newBadge.BackgroundTransparency = 0
-newBadge.BackgroundColor3 = Color3.fromRGB(230, 50, 80)
-newBadge.Rotation = 12
-corner(newBadge, 8)
-newBadge.Visible = false
-UIFx.pulse(newBadge, 0.12, 0.4)
-for _, d in ipairs(revealCard:GetDescendants()) do if d:IsA("GuiObject") then d.ZIndex = 52 end end
-local flash = Instance.new("Frame")
-flash.Size = UDim2.fromScale(1, 1)
-flash.BackgroundColor3 = Color3.new(1, 1, 1)
-flash.BackgroundTransparency = 1
-flash.ZIndex = 60
-flash.Parent = overlay
-
-local function playReveal(cube, result)
-	local fighter = Config.FighterById[result.fighterId]
-	local rarity = Config.RarityById[fighter.rarity]
-	local variant = Config.VariantById[result.variant or "Normal"]
-	overlay.BackgroundTransparency = 1
-	overlay.Visible = true
-	TweenService:Create(overlay, TweenInfo.new(0.25), { BackgroundTransparency = 0.35 }):Play()
-	for _, ray in ipairs(rays:GetChildren()) do ray.BackgroundTransparency = 0 end
-	rays.Size = UDim2.fromOffset(500, 500)
-	TweenService:Create(rays, TweenInfo.new(0.6, Enum.EasingStyle.Quart), { Size = UDim2.fromOffset(760, 760) }):Play()
-	local popIn = revealCard:FindFirstChild("PopScale")
-	if popIn then
-		popIn.Scale = 0.6
-		TweenService:Create(popIn, TweenInfo.new(0.35, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1 }):Play()
-	end
-	revealHint.Text = ""
-	revealInfo.Text = ""
-	revealVariant.Text = ""
-	newBadge.Visible = false
-	-- spin through fighters from this capsule's own pool
-	local pool = {}
-	for _, id in ipairs(cube.pool) do
-		table.insert(pool, Config.FighterById[id])
-	end
-	local steps = state.Owned and state.Owned.FastOpen and 0 or 24
-	for i = 1, steps do
-		local f = pool[math.random(1, #pool)]
-		local r = Config.RarityById[f.rarity]
-		revealRarity.Text = f.rarity
-		paintRarity(revealRarity, r)
-		revealName.Text = f.name
-		paintRarity(revealName, r)
-		revealStroke.Color = r.color
-		UIFx.sound("tick", 0.85 + (i / steps) * 0.6)
-		task.wait(0.03 + (i / steps) ^ 2 * 0.15)
-	end
-	-- the reveal hit: sound, shockwave, sparks; bigger rarities shake the screen
-	UIFx.sound("reveal", rarity.order >= 6 and 0.9 or 1.1)
-	local burstCol = (variant.id ~= "Normal") and variant.color or rarity.color
-	UIFx.ring(overlay, burstCol, UDim2.fromScale(0.5, 0.5), 300 + rarity.order * 60, 53)
-	if rarity.order >= 3 then UIFx.burst(overlay, burstCol, 10 + rarity.order * 4, UDim2.fromScale(0.5, 0.5), 53) end
-	if rarity.order >= 6 then UIFx.shake(1 + (rarity.order - 6) * 0.4, 0.6) end
-	-- big flash for Mythic and above
-	if rarity.order >= 6 then
-		flash.BackgroundColor3 = rarity.color
-		flash.BackgroundTransparency = 0.1
-		TweenService:Create(flash, TweenInfo.new(0.8), { BackgroundTransparency = 1 }):Play()
-	end
-	revealRarity.Text = string.upper(fighter.rarity) .. "!"
-	paintRarity(revealRarity, rarity)
-	revealName.Text = fighter.name
-	paintRarity(revealName, rarity)
-	revealStroke.Color = (variant.id ~= "Normal") and variant.color or rarity.color
-	if variant.id ~= "Normal" then
-		revealVariant.Text = string.upper(variant.id) .. " VARIANT  x" .. variant.mult
-		revealVariant.TextColor3 = variant.color
-	end
-	newBadge.Visible = result.isNew == true
-	revealInfo.Text = "+" .. fmt(Config.GetIncome(fighter.id, 1, variant.id)) .. " " .. CUR .. "/s   |   Power " .. fmt(fighter.power)
-	revealHint.Text = result.placed and "Hatched and placed on your farm!" or "Pads full - added to Fighters"
-	revealCard.Size = UDim2.fromOffset(300, 200)
-	TweenService:Create(revealCard, TweenInfo.new(0.35, Enum.EasingStyle.Back), { Size = UDim2.fromOffset(380, 260) }):Play()
-	local hold = (state.Owned and state.Owned.FastOpen) and 1 or 1.8
-	if rarity.order >= 6 or variant.mult >= 4 then hold += 1 end
-	task.wait(hold)
-	-- outro: card shrinks away, dim + rays fade
-	local pop = revealCard:FindFirstChild("PopScale")
-	local outInfo = TweenInfo.new(0.22, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
-	if pop then TweenService:Create(pop, outInfo, { Scale = 0.6 }):Play() end
-	TweenService:Create(overlay, outInfo, { BackgroundTransparency = 1 }):Play()
-	for _, ray in ipairs(rays:GetChildren()) do TweenService:Create(ray, outInfo, { BackgroundTransparency = 1 }):Play() end
-	task.wait(0.23)
-	overlay.Visible = false
-end
+-- Kapsul reveal-ı: RevealPresenter.client.lua (qaydalar Shared/RevealPlan)
 
 -- Shop cards ----------------------------------------------------------------
 local function oddsText(cube)
@@ -1129,6 +986,20 @@ invName.TextXAlignment = Enum.TextXAlignment.Left
 local invInfo = label(invPrev, "", UDim2.new(1, -230, 0, 22), UDim2.fromOffset(215, 54), Color3.fromRGB(210, 210, 230))
 invInfo.TextXAlignment = Enum.TextXAlignment.Left
 
+-- 🗑 Sell Junk: kilidsiz, pad-da olmayan, Normal, trait/silah/mutasiya olmayan Common/Uncommon fighterləri satır (FarmLife.SellJunk)
+;(function()
+	local junk = button(invPrev, "🗑 Sell Junk", UDim2.fromOffset(150, 32), UDim2.new(1, -160, 1, -40), Color3.fromRGB(190, 80, 70))
+	junk.ZIndex = 3
+	junk.MouseButton1Click:Connect(function()
+		local res = request("SellJunk", 2, false)
+		if not (res and res.ok and res.preview) then return end
+		ConfirmDialog.ask(("Sell %d Common/Uncommon fighters for %s %s? Locked, placed, variant, trait, weapon and mutated fighters are kept."):format(res.count, fmt(res.value), CUR), function()
+			local done = request("SellJunk", 2, true)
+			if done and done.ok then toast(("Sold %d fighters for %s %s"):format(done.count, fmt(done.value), CUR), "success") end
+		end)
+	end)
+end)()
+
 local function renderPreview(item, income: number)
 	if not item then
 		invPrev.Visible = false
@@ -1158,14 +1029,21 @@ local function renderPreview(item, income: number)
 end
 
 local function buildInventory()
+	-- bağlı pəncərə qurulmur: açılanda qurulur (aşağıda invWin.Visible)
+	if not invWin.Visible then
+		invWin:SetAttribute("Stale", true)
+		return
+	end
+	invWin:SetAttribute("Stale", nil)
 	for _, c in ipairs(invBody:GetChildren()) do
 		if c:IsA("Frame") then c:Destroy() end
 	end
 	local list = {}
 	for uid, item in pairs(state.Inventory) do
 		local variant = item.variant or "Normal"
-		table.insert(list, { uid = uid, id = item.id, level = item.level, variant = variant, rank = item.rank or "E", trait = item.trait,
-			income = Config.ItemBaseIncome(item) * RankConfig.Mult(item.rank) * ZenkaiConfig.FighterIncomeMult(item.zk) * WeaponConfig.KiMult(item.weapon) * TraitConfig.KiMult(item.trait) })
+		table.insert(list, { uid = uid, id = item.id, level = item.level, variant = variant, rank = item.rank or "E", trait = item.trait, lock = item.lock == true, mut = item.mut,
+			income = Config.ItemBaseIncome(item) * RankConfig.Mult(item.rank) * ZenkaiConfig.FighterIncomeMult(item.zk) * WeaponConfig.KiMult(item.weapon) * TraitConfig.KiMult(item.trait)
+				* require(Shared.FarmLifeConfig).MutMult(item.mut) })
 	end
 	-- rarity sırası (ən yüksək əvvəl), sonra Ki/s, sonra uid
 	local function rOrder(id)
@@ -1215,10 +1093,18 @@ local function buildInventory()
 		local v = Config.VariantById[it.variant]
 		PanelStyle.card(card, (it.variant ~= "Normal") and v.color or r.color, placed and 4 or 2.5)
 		PanelStyle.hoverLift(card)
-		paintRarity(label(card, f.name, UDim2.new(1, -16, 0, 24), UDim2.fromOffset(8, 6), r.color), r)
-		local tagText = "[" .. it.rank .. "]  " .. (it.variant ~= "Normal" and (it.variant .. "  -  ") or "") .. f.rarity
+		paintRarity(label(card, f.name, UDim2.new(1, -50, 0, 24), UDim2.fromOffset(8, 6), r.color), r)
+		-- 🔒 kilid: satış / fuse / hədiyyə qorunur (FarmLife.LockFighter)
+		local lockBtn = button(card, it.lock and "🔒" or "🔓", UDim2.fromOffset(34, 26), UDim2.new(1, -40, 0, 5),
+			it.lock and Color3.fromRGB(255, 200, 70) or Color3.fromRGB(70, 70, 90))
+		lockBtn.MouseButton1Click:Connect(function()
+			local res = request("LockFighter", it.uid, not it.lock)
+			if res and res.ok then toast(res.locked and (f.name .. " locked 🔒") or (f.name .. " unlocked"), "info") end
+		end)
+		local mutDef = it.mut and require(Shared.FarmLifeConfig).MutById[it.mut]
+		local tagText = (mutDef and (mutDef.icon .. " " .. mutDef.name .. "  ") or "") .. "[" .. it.rank .. "]  " .. (it.variant ~= "Normal" and (it.variant .. "  -  ") or "") .. f.rarity
 		label(card, tagText, UDim2.new(1, -16, 0, 18), UDim2.fromOffset(8, 32), (it.variant ~= "Normal") and v.color or Color3.fromRGB(210, 210, 230))
-		label(card, "Lv." .. it.level .. "  -  Power " .. fmt(math.floor(f.power * (1 + 0.15 * (it.level - 1)) * v.mult * (tonumber((state.Inventory[it.uid] or {}).evoP) or 1))) .. (placed and "  (on farm)" or ""), UDim2.new(1, -16, 0, 16), UDim2.fromOffset(8, 52), Color3.fromRGB(180, 180, 200))
+		label(card, "Lv." .. it.level .. "  -  Power " .. fmt(require(Shared.TowerConfig).ItemPower(state.Inventory[it.uid])) .. (placed and "  (on farm)" or ""), UDim2.new(1, -16, 0, 16), UDim2.fromOffset(8, 52), Color3.fromRGB(180, 180, 200))
 		label(card, "+" .. fmt(it.income) .. " " .. CUR .. "/s", UDim2.new(1, -16, 0, 22), UDim2.fromOffset(8, 72), Color3.fromRGB(255, 230, 90))
 
 		local maxed = it.level >= Config.MaxLevel
@@ -1246,9 +1132,14 @@ local function buildInventory()
 		end)
 
 		local sellValue = Config.GetSellValue(it.id, it.level, it.variant)
-		local sell = button(card, "Sell " .. fmt(sellValue), UDim2.new(0.5, -12, 0, 34), UDim2.new(0.5, 4, 0, 146), Color3.fromRGB(210, 70, 70))
+		local sell = button(card, it.lock and "🔒 Locked" or ("Sell " .. fmt(sellValue)), UDim2.new(0.5, -12, 0, 34), UDim2.new(0.5, 4, 0, 146),
+			it.lock and Color3.fromRGB(80, 80, 95) or Color3.fromRGB(210, 70, 70))
 		local armed = false
 		sell.MouseButton1Click:Connect(function()
+			if it.lock then
+				toast("Unlock " .. f.name .. " first (🔒 top right)", "error")
+				return
+			end
 			if not armed then
 				armed = true
 				sell.Text = "Sure?"
@@ -1292,6 +1183,10 @@ local function buildInventory()
 		-- 🎁 Gift: ən yaxın oyunçuya (server GIFT_RANGE-i yoxlayır)
 		local gift = button(card, "🎁 Gift", UDim2.new(1, -16, 0, 28), UDim2.fromOffset(8, 262), Color3.fromRGB(255, 120, 200))
 		gift.MouseButton1Click:Connect(function()
+			if it.lock then
+				toast("Unlock " .. f.name .. " first (🔒 top right)", "error")
+				return
+			end
 			local my = player.Character and player.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
 			local target, bestD = nil, 18
 			for _, p in ipairs(Players:GetPlayers()) do
@@ -1320,7 +1215,8 @@ end
 local function inventoryKey()
 	local parts = {}
 	for uid, item in pairs(state.Inventory) do
-		table.insert(parts, uid .. ":" .. item.id .. ":" .. item.level .. ":" .. tostring(item.variant) .. ":" .. tostring(item.rank) .. ":" .. tostring(item.trait))
+		table.insert(parts, uid .. ":" .. item.id .. ":" .. item.level .. ":" .. tostring(item.variant) .. ":" .. tostring(item.rank) .. ":" .. tostring(item.trait)
+			.. ":" .. tostring(item.zk) .. ":" .. tostring(item.weapon) .. ":" .. tostring(item.evoP))
 	end
 	table.sort(parts)
 	local placed = {}
@@ -1760,18 +1656,6 @@ fxRank:FindFirstChildOfClass("UIStroke").Thickness = 4
 local fxForm = label(fxBanner, "", UDim2.new(1, 0, 0.2, 0), UDim2.fromScale(0, 0.6))
 local fxName = label(fxBanner, "", UDim2.new(1, 0, 0.16, 0), UDim2.fromScale(0, 0.82), Color3.fromRGB(230, 230, 240))
 
-local shakeUntil, shakeAmp, shakeDur = 0, 0, 1
-RunService:BindToRenderStep("RankShake", Enum.RenderPriority.Camera.Value + 1, function()
-	local now = os.clock()
-	if now < shakeUntil then
-		local a = shakeAmp * ((shakeUntil - now) / shakeDur)
-		local cam = workspace.CurrentCamera
-		if cam then
-			cam.CFrame = cam.CFrame * CFrame.new((math.random() - 0.5) * a, (math.random() - 0.5) * a, 0)
-				* CFrame.Angles(0, 0, (math.random() - 0.5) * a * 0.06)
-		end
-	end
-end)
 
 local fxToken = 0
 local function playRankFx(rankId: string, fighterName: string?)
@@ -1781,7 +1665,7 @@ local function playRankFx(rankId: string, fighterName: string?)
 	fxToken += 1
 	local my = fxToken
 	-- titrəmə
-	shakeDur, shakeAmp, shakeUntil = sc.time, sc.shake, os.clock() + sc.time
+	require(Shared:WaitForChild("CameraShake")).add(sc.shake * 1.6, sc.time)
 	-- çaxma (UR: ağ)
 	fxFlash.BackgroundColor3 = sc.epic and Color3.new(1, 1, 1) or r.color
 	fxFlash.BackgroundTransparency = sc.flash
@@ -1951,13 +1835,8 @@ end)
 
 buildInventory()
 buildCapsules()
-
--- Kapsul açılış reveal-ı (pad-da yumurta açılanda server göndərir)
-Remotes:WaitForChild("CapsuleRevealed").OnClientEvent:Connect(function(capsuleId, result)
-	local cube = Config.CapsuleById[capsuleId]
-	if cube and result and result.ok and not overlay.Visible then
-		playReveal(cube, result)
-	end
+invWin:GetPropertyChangedSignal("Visible"):Connect(function()
+	if invWin.Visible and invWin:GetAttribute("Stale") then buildInventory() end
 end)
 
 -- Upgrade buttons (hooked here, after request() and toast() exist)
@@ -2036,20 +1915,21 @@ local function dockButton(order, key, text, color, onClick)
 	b.MouseButton1Click:Connect(onClick)
 	return b
 end
+-- activeName must be a real side-button name: ClientUI closes its own windows (deferred) for any other name
 local function dockSignal(activeName)
 	side:SetAttribute("ActiveButton", activeName)
 	side:SetAttribute("ActiveSeq", (side:GetAttribute("ActiveSeq") or 0) + 1)
 	setMenu(false)
 end
-dockButton(1, "Shop", "🎁\nShop", Color3.fromRGB(255, 160, 40), function() dockSignal("DockShop"); toggle(shopWin) end)
-dockButton(2, "Fighters", "🥋\nFighters", Color3.fromRGB(80, 170, 255), function() dockSignal("DockFighters"); toggle(invWin) end)
+dockButton(1, "Shop", "🎁\nShop", Color3.fromRGB(255, 160, 40), function() dockSignal("CapsulesButton"); toggle(shopWin) end)
+dockButton(2, "Fighters", "🥋\nFighters", Color3.fromRGB(80, 170, 255), function() dockSignal("FightersButton"); toggle(invWin) end)
 dockButton(3, "Index", "📖\nIndex", Color3.fromRGB(70, 200, 170), function()
 	dockSignal("IndexButton")
 	for _, w in ipairs({ rankWin, shopWin, capWin, invWin, passWin, upgWin }) do w.Visible = false end
 	side:SetAttribute("DockOpen", "Index")
 	side:SetAttribute("DockSeq", (side:GetAttribute("DockSeq") or 0) + 1)
 end)
-dockButton(4, "Upgrades", "⬆\nUpgrade", Color3.fromRGB(60, 160, 230), function() dockSignal("DockUpgrades"); toggle(upgWin) end)
+dockButton(4, "Upgrades", "⬆\nUpgrade", Color3.fromRGB(60, 160, 230), function() dockSignal("UpgradesButton"); toggle(upgWin) end)
 dockButton(5, "Best", "⭐\nBest", Color3.fromRGB(255, 200, 60), function()
 	local res = request("PlaceBest")
 	if res and res.ok then toast("Best fighters equipped!", "success") end

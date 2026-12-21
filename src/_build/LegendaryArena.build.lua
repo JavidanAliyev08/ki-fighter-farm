@@ -45,8 +45,8 @@ return function()
 		part("Underside", V(26, d, d), at(0, -14 - i * 22, 0) * AXIS_Y, RGB(58, 48, 42), Enum.Material.Rock, CYL)
 	end
 	-- yanıq krater
-	part("Scorch", V(0.2, 52, 52), at(0, 0.05, 0) * AXIS_Y, RGB(40, 33, 30), Enum.Material.Slate, { Shape = Enum.PartType.Cylinder, CanCollide = false })
-	part("ScorchInner", V(0.22, 24, 24), at(0, 0.08, 0) * AXIS_Y, RGB(24, 20, 19), Enum.Material.Basalt, { Shape = Enum.PartType.Cylinder, CanCollide = false })
+	part("Scorch", V(0.2, 52, 52), at(0, 0.04, 0) * AXIS_Y, RGB(40, 33, 30), Enum.Material.Slate, { Shape = Enum.PartType.Cylinder, CanCollide = false })
+	part("ScorchInner", V(0.22, 24, 24), at(0, 0.13, 0) * AXIS_Y, RGB(24, 20, 19), Enum.Material.Basalt, { Shape = Enum.PartType.Cylinder, CanCollide = false })
 
 	-- krater kənarındakı qalxmış plitələr
 	for i = 0, 17 do

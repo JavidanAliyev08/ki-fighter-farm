@@ -22,7 +22,7 @@ E.Items = {
 	{ id = "Potara", name = "Potara Earrings", icon = "💎", color = RGB(250, 215, 80), source = "Tower 180 • Fused Zamasu, Goku Black event" },
 	{ id = "HakaiMark", name = "Hakai Mark", icon = "🟣", color = RGB(170, 70, 255), source = "Tower 190 • Toppo (God of Destruction)" },
 	{ id = "UIOmen", name = "Ultra Instinct Omen", icon = "🌀", color = RGB(210, 225, 255), source = "Tower 200 • Jiren (Full Power)" },
-	{ id = "FusionScroll", name = "Metamoran Fusion Scroll", icon = "📜", color = RGB(255, 170, 60), source = "Legendary Broly event" },
+	{ id = "FusionScroll", name = "Metamoran Fusion Scroll", short = "Fusion Scroll", icon = "📜", color = RGB(255, 170, 60), source = "Legendary Broly event" },
 }
 E.ItemById = {}
 for i, it in ipairs(E.Items) do
@@ -47,15 +47,16 @@ E.TowerDrops = {
 	[190] = { "HakaiMark" },
 	[200] = { "UIOmen" },
 }
-E.TowerChance = { mini = 0.35, boss = 0.6 }
+E.TowerChance = { mini = 0.35, boss = 0.6 } -- (əvvəl: 0.15 / 0.25)
 E.TowerAmount = { mini = 1, boss = 2 } -- bir drop-da neçə ədəd
 E.FirstClearBonus = 1 -- dövrdə ilk keçid (zəmanətli drop) +1 ədəd
 E.DropGap = 45 -- saniyə (yalnız təkrar Tower qələbələri üçün)
 
--- Event boss-lar: zərər payı minShare-dən çoxdursa chance ilə amount ədəd (bigShare-dən çox vuranlara bigAmount)
+-- Event boss-lar: zərər payı minShare-dən çoxdursa chance ilə amount ədəd (bigShare-dən çox vuranlara bigAmount).
+-- Əvvəl: chance 0.6, 1 / 2 ədəd, bigShare 0.25. Ekrandakı faizlər: Shared/BossDrops
 E.EventDrops = {
-	legendary = { item = "FusionScroll", chance = 0.9, minShare = 0.03, bigShare = 0.25, amount = 2, bigAmount = 3 }, -- Broly (DBS: Broly -> Gogeta)
-	blackgoku = { item = "Potara", chance = 0.9, minShare = 0.03, bigShare = 0.25, amount = 2, bigAmount = 3 }, -- Goku Black / Zamasu -> Vegito
+	legendary = { item = "FusionScroll", chance = 0.9, minShare = 0.03, bigShare = 0.15, amount = 2, bigAmount = 3 }, -- Broly (DBS: Broly -> Gogeta)
+	blackgoku = { item = "Potara", chance = 0.9, minShare = 0.03, bigShare = 0.15, amount = 2, bigAmount = 3 }, -- Goku Black / Zamasu -> Vegito
 }
 
 -- Hədəf rarity-yə görə standart xərc və tələblər (fighter səviyyəsi + Zenkai)
@@ -85,11 +86,7 @@ E.List = {
 	  lore = "Shenron revealed the Saiyan God ritual. With god ki, Goku stood against Beerus and later Golden Frieza." },
 	{ id = "GokuMUI", from = "DyzSwift", to = "OzarPrime", items = { UIOmen = 8 },
 	  lore = "Jiren pushed Goku past every limit in the Tournament of Power, and his body began to move on its own." },
-	-- Füzyonlar (Goku SSG + Super Vegeta)
-	{ id = "Gogeta", from = "DyzSwift", to = "BrakkBerserker", items = { FusionScroll = 5 }, partner = "SuperBubbo",
-	  lore = "Broly was too strong for Goku and Vegeta alone. The Metamoran Fusion Dance created Gogeta." },
-	{ id = "Vegito", from = "DyzSwift", to = "SilverSignKairo", items = { Potara = 5 }, partner = "SuperBubbo",
-	  lore = "Against the immortal Fused Zamasu, Goku and Vegeta put on the Potara earrings and became Vegito." },
+	-- Füzyonlar (Gogeta, Vegito, Gotenks) FusionConfig-dədir (Piccolo)
 	-- Vegeta
 	{ id = "VegetaSSJ", from = "UnitEighteen", to = "SuperBubbo", items = { GeroCore = 3 },
 	  lore = "Vegeta returned from space as a Super Saiyan and tore Android 19 apart." },
@@ -105,9 +102,6 @@ E.List = {
 	-- Piccolo
 	{ id = "OrangePiccolo", from = "ZarkonFinal", to = "AzureKairex", items = { CellCore = 5 }, balls = 7,
 	  lore = "Before the battle with Cell Max, Piccolo asked Shenron to unlock his potential." },
-	-- Goten & Trunks
-	{ id = "Gotenks", from = "AscendedIIVexar", to = "KidBubbo", items = { MajinEssence = 3 }, years = 3,
-	  lore = "Goten and Trunks mastered the Fusion Dance in the Room of Spirit and Time. As Super Saiyan 3 Gotenks they fought Super Buu." },
 	-- Buu
 	{ id = "KidBuu", from = "GoldenZarkon", to = "VossAssassin", items = { MajinEssence = 3 },
 	  lore = "When the fighters Buu absorbed were freed, Kid Buu, the original pure Majin, was reborn." },
