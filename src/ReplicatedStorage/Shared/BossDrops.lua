@@ -32,7 +32,7 @@ function BossDrops.Event(source: string, share: number)
 	local d = EvolutionConfig.EventDrops[source]
 	if d then
 		local c = share >= d.minShare and d.chance or 0
-		table.insert(rows, evoRow(d.item, 1 - (1 - c) ^ 2, share >= d.bigShare and 2 or 1, d.minShare))
+		table.insert(rows, evoRow(d.item, 1 - (1 - c) ^ 2, share >= d.bigShare and (d.bigAmount or 2) or (d.amount or 1), d.minShare))
 	end
 	addWeapons(rows, "legendary", nil, share, 2) -- hər iki boss LegendaryWeaponRoll işlədir
 	return rows
@@ -46,7 +46,8 @@ function BossDrops.Tower(floor: number, kind: string, guaranteed: boolean, wrath
 	if list then
 		local c = EvolutionConfig.TowerChance[kind] or 0
 		local total = guaranteed and 1 or 1 - (1 - c) ^ (wrath and 2 or 1)
-		for _, id in ipairs(list) do table.insert(rows, evoRow(id, total / #list)) end
+		local count = ((EvolutionConfig.TowerAmount or {})[kind] or 1) + (guaranteed and (EvolutionConfig.FirstClearBonus or 0) or 0)
+		for _, id in ipairs(list) do table.insert(rows, evoRow(id, total / #list, count)) end
 	end
 	addWeapons(rows, "boss", floor, nil, wrath and 2 or 1, luck)
 	return rows

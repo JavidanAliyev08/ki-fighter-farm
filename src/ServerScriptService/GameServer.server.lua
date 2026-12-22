@@ -638,6 +638,9 @@ local function heldTools(player: Player): { Tool }
 end
 
 local HELD_WEAPONS = false
+-- false: fighterlər Backpack hotbar-ında durmur (alt menyunu örtürdü); Fighters paneli (Place) ilə idarə olunur.
+-- Pad-dan "Pick Up" edilən fighter yalnız əldə olduğu müddətcə Tool olur (handKeys "F<uid>").
+local HELD_FIGHTERS = false
 -- Inventory-dən "ələ götür" seçilmiş açarlar (oyunçu başına, sessiya boyu, yaddaşa yazılmır)
 local handKeys: { [Player]: { [string]: boolean } } = setmetatable({}, { __mode = "k" })
 -- Backpack-i data ilə uyğunlaşdırır (yalnız fərqləri yaradır/silir)
@@ -649,10 +652,10 @@ local function syncTools(player: Player)
 	local placed = {}
 	for _, u in pairs(data.Placed) do placed[u] = true end
 	-- fighterlər həmişə Backpack-dədir; kapsullar yalnız oyunçu "ələ götür" seçəndə
-	for uid, item in pairs(data.Inventory) do
-		if not placed[uid] then want["F" .. uid] = item end
-	end
 	local hk = handKeys[player]
+	for uid, item in pairs(data.Inventory) do
+		if not placed[uid] and (HELD_FIGHTERS or (hk and hk["F" .. uid])) then want["F" .. uid] = item end
+	end
 	if hk then
 		local used = {}
 		for _, item in pairs(data.Inventory) do
@@ -661,7 +664,9 @@ local function syncTools(player: Player)
 		for k in pairs(hk) do
 			local kind = k:sub(1, 1)
 			local v = nil
-			if kind == "C" then
+			if kind == "F" then
+				v = want[k] -- əldəki fighter: hələ inventarda və pad-da deyil
+			elseif kind == "C" then
 				v = data.Capsules and data.Capsules[k:sub(2)]
 			elseif kind == "W" then
 				local id, n = k:match("^W(.-)#(%d+)$")
@@ -721,7 +726,7 @@ local function syncTools(player: Player)
 			tool:SetAttribute("HeldKey", k)
 			tool:SetAttribute("Sig", toolSig(k, want[k]))
 			tool.Parent = backpack
-			if k:sub(1, 1) ~= "F" then
+			if not HELD_FIGHTERS or k:sub(1, 1) ~= "F" then
 				-- inventardan ələ götürülmüş əşya: əldən buraxılanda (Backpack-ə qayıdanda) yenə inventara qayıdır
 				local wasHeld = false
 				tool:GetPropertyChangedSignal("Parent"):Connect(function()
@@ -771,6 +776,17 @@ do
 end
 
 local function equipHeld(player: Player, key: string)
+	if key:sub(1, 1) == "F" and not HELD_FIGHTERS then
+		local hk = handKeys[player]
+		if not hk then
+			hk = {}
+			handKeys[player] = hk
+		end
+		if not hk[key] then
+			hk[key] = true
+			syncTools(player)
+		end
+	end
 	local hum = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
 	if not hum then return end
 	for _, t in ipairs(heldTools(player)) do
@@ -2191,11 +2207,12 @@ function Actions.TowerFight(player, data, uids, floor)
 	if win and EvolutionConfig.TowerDrops[floor] then
 		local guaranteed = newBest
 		if guaranteed or now - (evoLast[player] or 0) >= EvolutionConfig.DropGap then
-			evoItem = EvolutionConfig.RollTower(weaponRng, floor, enemy.kind, guaranteed)
-			if not evoItem and wrathMult(player) > 1 then evoItem = EvolutionConfig.RollTower(weaponRng, floor, enemy.kind, false) end
+			local evoN
+			evoItem, evoN = EvolutionConfig.RollTower(weaponRng, floor, enemy.kind, guaranteed)
+			if not evoItem and wrathMult(player) > 1 then evoItem, evoN = EvolutionConfig.RollTower(weaponRng, floor, enemy.kind, false) end
 			if evoItem then
 				evoLast[player] = now
-				grantEvoItem(player, data, evoItem, 1, enemy.name)
+				grantEvoItem(player, data, evoItem, math.max(1, evoN or 1), enemy.name)
 			end
 		end
 	end
@@ -3286,6 +3303,24 @@ end
 
 -- Player lifecycle ----------------------------------------------------------
 local STARTER_CAPSULE = "Meadow" -- hər girişdə verilən pulsuz kapsul (GameConfig.Capsules id)
+local STARTER_RARITIES = { Common = true, Uncommon = true } -- ilk fighter yalnız bu rarity-lərdən
+
+-- Starter kapsulunun pool/weights-indən yalnız STARTER_RARITIES saxlanılır (pool-da fighteri olmayan rarity atılır).
+local function starterCube(capId)
+	local cap = Config.CapsuleById[capId]
+	if not cap then return nil end
+	local has = {}
+	for _, id in ipairs(cap.pool) do
+		local f = Config.FighterById[id]
+		if f and STARTER_RARITIES[f.rarity] then has[f.rarity] = true end
+	end
+	local weights, any = {}, false
+	for rarity in pairs(has) do
+		weights[rarity] = (cap.weights and cap.weights[rarity]) or 1
+		any = true
+	end
+	return any and { weights = weights, pool = cap.pool } or nil
+end
 local function onPlayerAdded(player: Player)
 	local ls = Instance.new("Folder")
 	ls.Name = "leaderstats"
@@ -3347,14 +3382,15 @@ local function onPlayerAdded(player: Player)
 	end)
 	if player.Character then task.spawn(teleportToPlot, player) end
 
-	-- Yeni oyunçu: Meadow kapsulundan random fighter dərhal ilk boş slota qoyulur (bir dəfə).
+	-- Yeni oyunçu: Meadow kapsulundan random Common/Uncommon fighter dərhal ilk boş slota qoyulur (bir dəfə).
 	-- StarterTutorial.client.lua player attribute "StarterFighter" (= slot) ilə onu göstərir.
 	local starter = Config.CapsuleById[STARTER_CAPSULE] and STARTER_CAPSULE or (Config.Capsules[1] and Config.Capsules[1].id)
 	local gotFighter
 	if not data.StarterGiven and plot then -- plot yoxdursa (server dolu) növbəti girişdə verilir
 		data.StarterGiven = true
 		local isNewPlayer = countKeys(data.Inventory) == 0 and countKeys(data.Capsules) == 0 and countKeys(data.Eggs) == 0
-		local f = (plot and starter and isNewPlayer) and rollFighter(Config.CapsuleById[starter]) or nil
+		local cube = (plot and starter and isNewPlayer) and (starterCube(starter) or Config.CapsuleById[starter]) or nil
+		local f = cube and rollFighter(cube) or nil
 		if f then
 			local uid = tostring(data.NextUid)
 			data.NextUid += 1
