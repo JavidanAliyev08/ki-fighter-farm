@@ -141,6 +141,13 @@ end
 
 local plots = workspace:WaitForChild("Plots")
 plots.ChildAdded:Connect(watch)
+plots.ChildRemoved:Connect(function(plot)
+	local m = markers[plot]
+	if not m then return end
+	markers[plot] = nil
+	m.bb:Destroy()
+	m.at:Destroy()
+end)
 for _, p in ipairs(plots:GetChildren()) do watch(p) end
 -- atribut oyunçudan əvvəl gələ bilər
 Players.PlayerAdded:Connect(function()
