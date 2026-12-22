@@ -2,7 +2,7 @@
 -- "Zamasu's Wish" cutscene modelləri (ZamasuWishCutscene.client.lua lokal qurur; hamısı anchored, toqquşmasız).
 --   CalamityModels.Zamasu(cf, scale)    -> Model  (FighterRig v2 skeleti: hər hissənin "Bone" atributu var)
 --   CalamityModels.GokuBlack(cf, scale) -> Model  (eyni skelet; boss döyüşündə də istifadə oluna bilər)
---   CalamityModels.FarmShenron(place, scale) -> eyni dragon obyekti: yaşıl, kiçik Shenron (HouseShenron.client.lua)
+--   CalamityModels.FarmShenron(place, scale, parent) -> eyni dragon obyekti: yaşıl, kiçik Shenron (HouseShenron.client.lua)
 --   CalamityModels.Poser(model)         -> { Apply(pose, base?) }  Rig.Solve + BulkMoveTo ilə pozalama
 --   CalamityModels.SuperShenron(origin, target) -> dragon { model, Update(t), jaw, headExtra, headNow, SetEyes(k), SetAlpha(a), MouthPos(), Sparkle(n) }
 -- Modellər "KFF_Fighter" tag-ı ALMIR (FighterIdle onlara toxunmur).
@@ -836,7 +836,7 @@ local FARM_COLORS = {
 	FIN = RGB(24, 92, 52), FIN_T = RGB(46, 128, 66), HORN = RGB(186, 142, 92),
 }
 
-function M.FarmShenron(place: CFrame, scale: number?)
+function M.FarmShenron(place: CFrame, scale: number?, parent: Instance)
 	local s = scale or 0.22
 	local P = FARM_PATH
 	local pts = {}
@@ -856,6 +856,8 @@ function M.FarmShenron(place: CFrame, scale: number?)
 		name = "FarmShenron", colors = FARM_COLORS, points = pts, headCF = CFrame.lookAt(headPos, headPos + dir),
 		limbs = { 6, 21 }, noFire = true, place = place, scale = s,
 	})
+	-- BulkMoveTo yalnız Workspace-dəki hissələr üçündür: əvvəl parent, sonra ilk Update
+	dragon.model.Parent = parent
 	dragon.Update(0)
 	return dragon
 end

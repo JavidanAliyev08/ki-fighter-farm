@@ -1,6 +1,7 @@
 -- LocalScript: StarterPlayerScripts/HouseShenron
 -- Hər bazada evin (King Kai evi / Dojo) arxasında qıvrılan canlı yaşıl Shenron. Köhnə ilanı əvəz edir.
--- Yalnız client: kameraya yaxın bazalarda qurulur (PC 3, zəif cihaz 1), ən yaxındakı tərpənir (VisualSettings "WorldFX").
+-- Yalnız client: kameraya yaxın bazalarda qurulur (PC 3, zəif cihaz 1), ən yaxındakı tərpənir
+-- (VisualSettings "WorldFX" sönülüdürsə, ağaclar kimi yerində hərəkətsiz qalır).
 -- İlan yalnız Studio-dadır (src-də yoxdur): adında "snake" / "serpent" olan hissə / model bazanın evinə yaxındırsa,
 -- silinmir, sadəcə bu client-də gizlədilir.
 local RunService = game:GetService("RunService")
@@ -94,9 +95,7 @@ local function refresh()
 	end
 	for _, e in ipairs(near) do
 		if keep[e.plot] and not dragons[e.plot] then
-			local d = Models.FarmShenron(e.spot, SCALE)
-			d.model.Parent = folder
-			dragons[e.plot] = d
+			dragons[e.plot] = Models.FarmShenron(e.spot, SCALE, folder)
 			break -- bir yoxlamada bir model: kadr donmasın
 		end
 	end
