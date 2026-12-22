@@ -2,6 +2,7 @@
 -- "Zamasu's Wish" cutscene modelləri (ZamasuWishCutscene.client.lua lokal qurur; hamısı anchored, toqquşmasız).
 --   CalamityModels.Zamasu(cf, scale)    -> Model  (FighterRig v2 skeleti: hər hissənin "Bone" atributu var)
 --   CalamityModels.GokuBlack(cf, scale) -> Model  (eyni skelet; boss döyüşündə də istifadə oluna bilər)
+--   CalamityModels.FarmShenron(place, scale) -> eyni dragon obyekti: yaşıl, kiçik Shenron (HouseShenron.client.lua)
 --   CalamityModels.Poser(model)         -> { Apply(pose, base?) }  Rig.Solve + BulkMoveTo ilə pozalama
 --   CalamityModels.SuperShenron(origin, target) -> dragon { model, Update(t), jaw, headExtra, headNow, SetEyes(k), SetAlpha(a), MouthPos(), Sparkle(n) }
 -- Modellər "KFF_Fighter" tag-ı ALMIR (FighterIdle onlara toxunmur).
@@ -387,14 +388,20 @@ end
 ---------------------------------------------------------------- Super Shenron
 -- Nəhəng qızılı əjdaha: arenanın üstündə zaman yarığının ətrafında qıvrılır (spiral bədən), başı qurbangaha
 -- (target) doğru enir. Bədən hər kadr dalğalanır, bığlar yellənir, çənə danışanda açılır.
-function M.SuperShenron(origin: CFrame, target: Vector3)
+-- opts (istəyə bağlı): name, colors (GOLD/GOLD_D/GOLD_L/BELLY/BELLY_D/FIN/FIN_T/HORN), points (baş -> quyruq yolu), headCF,
+-- limbs { ön, arxa seqment }, noFire, place + scale (bütün model 0,0,0 ətrafında qurulur, sonra kiçildilib place-ə qoyulur;
+-- onda headNow / MouthPos hələ kiçildilməmiş koordinatdadır).
+function M.SuperShenron(origin: CFrame, target: Vector3, opts: { [string]: any }?)
+	local o: { [string]: any } = opts or {}
+	local pal = o.colors or {}
 	local model = Instance.new("Model")
-	model.Name = "SuperShenron"
+	model.Name = o.name or "SuperShenron"
 
-	local GOLD, GOLD_D, GOLD_L = RGB(238, 176, 40), RGB(196, 128, 26), RGB(255, 218, 110)
-	local BELLY, BELLY_D = RGB(252, 230, 168), RGB(228, 194, 124)
-	local FIN, FIN_T = RGB(212, 52, 30), RGB(255, 132, 36)
+	local GOLD, GOLD_D, GOLD_L = pal.GOLD or RGB(238, 176, 40), pal.GOLD_D or RGB(196, 128, 26), pal.GOLD_L or RGB(255, 218, 110)
+	local BELLY, BELLY_D = pal.BELLY or RGB(252, 230, 168), pal.BELLY_D or RGB(228, 194, 124)
+	local FIN, FIN_T = pal.FIN or RGB(212, 52, 30), pal.FIN_T or RGB(255, 132, 36)
 	local IVORY = RGB(246, 236, 206)
+	local HORN = pal.HORN or IVORY
 	local EYE = RGB(255, 34, 34)
 	local MOUTH = RGB(96, 18, 26)
 	local NOSH = { CastShadow = false }
@@ -427,25 +434,27 @@ function M.SuperShenron(origin: CFrame, target: Vector3)
 
 	-- yol: baş -> (Bezier boyun) -> spiral bədən -> quyruq
 	local headPos = (origin * CFrame.new(0, 70, 62)).Position
-	local headCF = CFrame.lookAt(headPos, target)
+	local headCF: CFrame = o.headCF or CFrame.lookAt(headPos, target)
 	local function helix(u: number): Vector3
 		local ang = PI / 2 + u * 4.6 * PI
 		local r = 125 - 45 * u
 		return (origin * CFrame.new(math.cos(ang) * r, 100 + 230 * u, math.sin(ang) * r)).Position
 	end
-	local pts = {}
-	local P0 = headPos - headCF.LookVector * 15
-	local P3 = helix(0)
-	local T0 = (helix(0.01) - P3).Unit
-	local P1 = P0 - headCF.LookVector * 30
-	local P2 = P3 - T0 * 40
-	for k = 0, 9 do
-		local s = k / 10
-		local q = P0 * (1 - s) ^ 3 + P1 * (3 * (1 - s) ^ 2 * s) + P2 * (3 * (1 - s) * s ^ 2) + P3 * (s ^ 3)
-		table.insert(pts, q)
-	end
-	for j = 0, 53 do
-		table.insert(pts, helix(j / 53))
+	local pts: { Vector3 } = o.points or {}
+	if not o.points then
+		local P0 = headPos - headCF.LookVector * 15
+		local P3 = helix(0)
+		local T0 = (helix(0.01) - P3).Unit
+		local P1 = P0 - headCF.LookVector * 30
+		local P2 = P3 - T0 * 40
+		for k = 0, 9 do
+			local s = k / 10
+			local q = P0 * (1 - s) ^ 3 + P1 * (3 * (1 - s) ^ 2 * s) + P2 * (3 * (1 - s) * s ^ 2) + P3 * (s ^ 3)
+			table.insert(pts, q)
+		end
+		for j = 0, 53 do
+			table.insert(pts, helix(j / 53))
+		end
 	end
 	local n = #pts
 	local function dia(i: number): number
@@ -456,13 +465,29 @@ function M.SuperShenron(origin: CFrame, target: Vector3)
 		return math.max(2.6, 19 * (1 - (s - 0.15) / 0.85) ^ 0.7)
 	end
 
+	-- hazır yol dik döngələrdən keçir: orada lookAt-ın "yuxarı"sı qəfil çevrilir, ona görə qonşu seqmentlərlə ortalanır
+	local function segFrame(i: number): CFrame
+		local x, y = pts[i], pts[i + 1]
+		local mid = (x + y) / 2
+		if not o.points then return CFrame.lookAt(mid, y) end
+		local up = V(0, 0, 0)
+		for j = math.max(1, i - 3), math.min(n - 1, i + 3) do
+			up += CFrame.lookAt(pts[j], pts[j + 1]).UpVector * (4 - math.abs(j - i))
+		end
+		local look = (y - x).Unit
+		local right = look:Cross(up)
+		if right.Magnitude < 0.05 then return CFrame.lookAt(mid, y) end
+		right = right.Unit
+		return CFrame.fromMatrix(mid, right, right:Cross(look))
+	end
+
 	local segUp, segRight = {}, {}
 	local emitters = {}
 	for i = 1, n - 1 do
 		local a, b = pts[i], pts[i + 1]
 		local L = (b - a).Magnitude
 		local mid = (a + b) / 2
-		local mf = CFrame.lookAt(mid, b)
+		local mf = segFrame(i)
 		segUp[i], segRight[i] = mf.UpVector, mf.RightVector
 		local d = dia(i)
 		local dm = (d + dia(i + 1)) / 2
@@ -516,8 +541,8 @@ function M.SuperShenron(origin: CFrame, target: Vector3)
 		bspike("ThumbTalon", wr, (-toHead * 0.6 - f.UpVector * 0.6 + f.RightVector * sx * 0.4).Unit, d * 0.1, d * 0.28, IVORY, nil, nil, li)
 	end
 	for _, sx in ipairs({ -1, 1 }) do
-		limb(13, sx, true)
-		limb(34, sx, false)
+		limb(o.limbs and o.limbs[1] or 13, sx, true)
+		limb(o.limbs and o.limbs[2] or 34, sx, false)
 	end
 
 	-- quyruq ucu: alov kimi narıncı tük
@@ -528,15 +553,17 @@ function M.SuperShenron(origin: CFrame, target: Vector3)
 		for k = 1, 8 do
 			local ang = k / 8 * PI * 2
 			local dir = (tdir + (fr.RightVector * math.cos(ang) + fr.UpVector * math.sin(ang)) * rng:NextNumber(0.4, 0.8)).Unit
-			bspike("TailFlame", pts[n], dir, 3.6, rng:NextNumber(9, 15), k % 2 == 0 and FIN_T or FIN, nil, nil, n - 1, NEON)
+			bspike("TailFlame", pts[n], dir, 3.6, rng:NextNumber(9, 15), k % 2 == 0 and FIN_T or FIN, nil, nil, n - 1, if o.noFire then nil else NEON)
 		end
-		local holder = bp("TailFire", V(2, 2, 2), CFrame.new(pts[n] + tdir * 3), GOLD, { Transparency = 1 }, n - 1)
-		local fire = Instance.new("Fire")
-		fire.Color = FIN_T
-		fire.SecondaryColor = GOLD_L
-		fire.Size = 12
-		fire.Heat = 12
-		fire.Parent = holder
+		if not o.noFire then
+			local holder = bp("TailFire", V(2, 2, 2), CFrame.new(pts[n] + tdir * 3), GOLD, { Transparency = 1 }, n - 1)
+			local fire = Instance.new("Fire")
+			fire.Color = FIN_T
+			fire.SecondaryColor = GOLD_L
+			fire.Size = 12
+			fire.Heat = 12
+			fire.Parent = holder
+		end
 	end
 
 	---------------------------------------------------------------- baş (lokal koordinatlar: -Z = burun, +Y = yuxarı)
@@ -618,20 +645,20 @@ function M.SuperShenron(origin: CFrame, target: Vector3)
 		for k = 0, 5 do
 			local th = 3.4 - k * 0.45
 			local nxt = pos + dir * 5.2
-			hrod("Horn", pos, nxt, th, k % 2 == 0 and IVORY or IVORY:Lerp(GOLD_D, 0.25))
-			hp("HornJoint", V(th, th, th), CFrame.new(nxt), IVORY, BALL)
+			hrod("Horn", pos, nxt, th, k % 2 == 0 and HORN or HORN:Lerp(GOLD_D, 0.25))
+			hp("HornJoint", V(th, th, th), CFrame.new(nxt), HORN, BALL)
 			pos = nxt
 			dir = (dir + V(0, -0.1, 0.25)).Unit
 		end
-		hs("HornTip", pos, dir, 1.3, 5, IVORY)
+		hs("HornTip", pos, dir, 1.3, 5, HORN)
 		local p2, d2 = V(sx * 7.5, 6.5, 8), V(sx * 0.9, 0.35, 0.45).Unit
 		for k = 0, 2 do
 			local nx = p2 + d2 * 4.2
-			hrod("HornBranch", p2, nx, 2.2 - k * 0.5, IVORY)
+			hrod("HornBranch", p2, nx, 2.2 - k * 0.5, HORN)
 			p2 = nx
 			d2 = (d2 + V(0, 0.1, 0.3)).Unit
 		end
-		hs("HornBranchTip", p2, d2, 1, 3.4, IVORY)
+		hs("HornBranchTip", p2, d2, 1, 3.4, HORN)
 		-- qulaq üzgəci + yanaq yalı
 		hs("EarFin", V(sx * 10, 3, 5), V(sx * 0.9, 0.35, 0.65), 5.5, 10, FIN, "F")
 		for k = 0, 4 do
@@ -685,6 +712,22 @@ function M.SuperShenron(origin: CFrame, target: Vector3)
 		for _, p in ipairs(wh.segs) do table.insert(list, p) end
 	end
 
+	-- kiçik nüsxə: ölçülər, işıqlar və hissəciklər burada, mövqelər Update-də kiçildilir
+	local place: CFrame?, scale: number = o.place, o.scale or 1
+	if place then
+		for _, d in ipairs(model:GetDescendants()) do
+			if d:IsA("BasePart") then
+				d.Size *= scale
+			elseif d:IsA("PointLight") then
+				d.Range *= scale
+			elseif d:IsA("ParticleEmitter") then
+				d.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 2.2 * scale), NumberSequenceKeypoint.new(1, 0) })
+				d.Speed = NumberRange.new(2 * scale, 6 * scale)
+				d.Rate = 3
+			end
+		end
+	end
+
 	local baseT = {}
 	for _, d in ipairs(model:GetDescendants()) do
 		if d:IsA("BasePart") then
@@ -727,6 +770,12 @@ function M.SuperShenron(origin: CFrame, target: Vector3)
 				k += 1
 				cfs[k] = rodCF(prev, nxt)
 				prev = nxt
+			end
+		end
+		if place then
+			for i = 1, k do
+				local c = cfs[i]
+				cfs[i] = place * (c.Rotation + c.Position * scale)
 			end
 		end
 		workspace:BulkMoveTo(list, cfs, Enum.BulkMoveMode.FireCFrameChanged)
@@ -772,6 +821,43 @@ function M.SuperShenron(origin: CFrame, target: Vector3)
 	end
 
 	return self
+end
+
+---------------------------------------------------------------- Farm Shenron
+-- Bazadakı evin arxasında qıvrılan klassik yaşıl Shenron. place: evin arxasındakı yer səviyyəsi, +Z = baxan tərəf.
+-- Yol stud ilə yazılıb (baş -> quyruq), Catmull-Rom ilə hamarlanır.
+local FARM_PATH = {
+	V(9, 29, 1), V(13, 31, -3), V(18, 28, -6), V(19, 21, -8), V(12, 15, -10), V(2, 15, -11),
+	V(-8, 19, -10), V(-16, 18, -8), V(-20, 11, -6), V(-25, 8, -5), V(-31, 12, -5), V(-33, 18, -6),
+}
+local FARM_COLORS = {
+	GOLD = RGB(58, 158, 74), GOLD_D = RGB(34, 112, 56), GOLD_L = RGB(112, 200, 104),
+	BELLY = RGB(246, 226, 150), BELLY_D = RGB(222, 192, 112),
+	FIN = RGB(24, 92, 52), FIN_T = RGB(46, 128, 66), HORN = RGB(186, 142, 92),
+}
+
+function M.FarmShenron(place: CFrame, scale: number?)
+	local s = scale or 0.22
+	local P = FARM_PATH
+	local pts = {}
+	for i = 1, #P - 1 do
+		local a, b, c, d = P[math.max(1, i - 1)], P[i], P[i + 1], P[math.min(#P, i + 2)]
+		for k = 0, 2 do
+			local t = k / 3
+			local q = (b * 2 + (c - a) * t + (a * 2 - b * 5 + c * 4 - d) * t ^ 2 + (b * 3 - a - c * 3 + d) * t ^ 3) / 2
+			table.insert(pts, q / s)
+		end
+	end
+	table.insert(pts, P[#P] / s)
+	-- baş boynun ucundan qabağa: həyətə, bir az aşağı və mərkəzə baxır
+	local dir = V(-0.42, -0.3, 1).Unit
+	local headPos = pts[1] + dir * 9
+	local dragon = M.SuperShenron(CFrame.identity, V(0, 0, 0), {
+		name = "FarmShenron", colors = FARM_COLORS, points = pts, headCF = CFrame.lookAt(headPos, headPos + dir),
+		limbs = { 6, 21 }, noFire = true, place = place, scale = s,
+	})
+	dragon.Update(0)
+	return dragon
 end
 
 return M
