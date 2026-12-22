@@ -830,6 +830,7 @@ local FARM_PATH = {
 	V(9, 29, 1), V(13, 31, -3), V(18, 28, -6), V(19, 21, -8), V(12, 15, -10), V(2, 15, -11),
 	V(-8, 19, -10), V(-16, 18, -8), V(-20, 11, -6), V(-25, 8, -5), V(-31, 12, -5), V(-33, 18, -6),
 }
+local FARM_UNIT = 0.22 -- yol bu miqyas üçün yazılıb; scale dəyişəndə yol da onunla böyüyür
 local FARM_COLORS = {
 	GOLD = RGB(58, 158, 74), GOLD_D = RGB(34, 112, 56), GOLD_L = RGB(112, 200, 104),
 	BELLY = RGB(246, 226, 150), BELLY_D = RGB(222, 192, 112),
@@ -837,7 +838,7 @@ local FARM_COLORS = {
 }
 
 function M.FarmShenron(place: CFrame, scale: number?, parent: Instance)
-	local s = scale or 0.22
+	local s = scale or FARM_UNIT
 	local P = FARM_PATH
 	local pts = {}
 	for i = 1, #P - 1 do
@@ -845,10 +846,10 @@ function M.FarmShenron(place: CFrame, scale: number?, parent: Instance)
 		for k = 0, 2 do
 			local t = k / 3
 			local q = (b * 2 + (c - a) * t + (a * 2 - b * 5 + c * 4 - d) * t ^ 2 + (b * 3 - a - c * 3 + d) * t ^ 3) / 2
-			table.insert(pts, q / s)
+			table.insert(pts, q / FARM_UNIT)
 		end
 	end
-	table.insert(pts, P[#P] / s)
+	table.insert(pts, P[#P] / FARM_UNIT)
 	-- baş boynun ucundan qabağa: həyətə, bir az aşağı və mərkəzə baxır
 	local dir = V(-0.42, -0.3, 1).Unit
 	local headPos = pts[1] + dir * 9

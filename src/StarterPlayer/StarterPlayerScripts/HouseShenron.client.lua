@@ -1,5 +1,5 @@
 -- LocalScript: StarterPlayerScripts/HouseShenron
--- Hər bazada evin (King Kai evi / Dojo) arxasında qıvrılan canlı yaşıl Shenron. Köhnə ilanı əvəz edir.
+-- King Kai evinin (Plot8, "Theme 8") arxasında qıvrılan canlı yaşıl Shenron. Köhnə ilanı əvəz edir.
 -- Yalnız client: kameraya yaxın bazalarda qurulur (PC 3, zəif cihaz 1), ən yaxındakı tərpənir
 -- (VisualSettings "WorldFX" sönülüdürsə, ağaclar kimi yerində hərəkətsiz qalır).
 -- İlan yalnız Studio-dadır (src-də yoxdur): adında "snake" / "serpent" olan hissə / model bazanın evinə yaxındırsa,
@@ -10,11 +10,13 @@ local Models = require(Shared:WaitForChild("CalamityModels"))
 local VisualSettings = require(Shared:WaitForChild("VisualSettings"))
 local Vfx = require(Shared:WaitForChild("Vfx"))
 
--- Yer (Plot.Base lokalı: üst Y = 2, evin tərəfi +Z). Yerini dəyişmək üçün yalnız bunu dəyiş.
-local OFFSET = Vector3.new(0, 2, 66)
-local SCALE = 0.22
-local RANGE = 260 -- kameradan bu qədər uzaqdakı bazada qurulmur
-local SNAKE_RANGE = 70 -- ilan evin bu qədər yaxınlığında axtarılır
+-- Köhnə ilan yalnız Plot8-də idi. Plot1-in damında öz əjdahası var, Plot3-də bədən qayaya girir.
+local PLOTS = { Plot8 = true }
+-- Yer (Plot.Base lokalı: evin tərəfi +Z, evin mərkəzi Z ~112; Studio-da ölçülüb).
+local OFFSET = Vector3.new(0, 2, 139)
+local SCALE = 0.44
+local RANGE = 380 -- kameradan bu qədər uzaqdakı bazada qurulmur
+local SNAKE_RANGE = 120 -- ilan evin bu qədər yaxınlığında axtarılır
 
 local plots = workspace:WaitForChild("Plots")
 local folder = Instance.new("Folder")
@@ -25,6 +27,7 @@ local spots: { [Instance]: CFrame } = {}
 local dragons: { [Instance]: any } = {}
 
 local function spotOf(plot: Instance): CFrame?
+	if not PLOTS[plot.Name] then return nil end
 	if spots[plot] then return spots[plot] end
 	local base = plot:FindFirstChild("Base")
 	if not (base and base:IsA("BasePart")) then return nil end
@@ -99,7 +102,7 @@ local function refresh()
 			break -- bir yoxlamada bir model: kadr donmasın
 		end
 	end
-	nearest = near[1] and dragons[near[1].plot] and { dragon = dragons[near[1].plot], pos = near[1].spot.Position + Vector3.new(0, 18, 0) } or nil
+	nearest = near[1] and dragons[near[1].plot] and { dragon = dragons[near[1].plot], pos = near[1].spot.Position + Vector3.new(0, 36, 0) } or nil
 end
 
 task.spawn(function()
@@ -118,7 +121,7 @@ RunService.Heartbeat:Connect(function(dt)
 	local cam = workspace.CurrentCamera
 	-- kameranın arxasındadırsa hesablamırıq
 	local to = nearest.pos - cam.CFrame.Position
-	if to.Magnitude > 45 and to:Dot(cam.CFrame.LookVector) < 0 then return end
+	if to.Magnitude > 90 and to:Dot(cam.CFrame.LookVector) < 0 then return end
 	local t = os.clock()
 	nearest.dragon.jaw = 0.12 + 0.1 * math.max(0, math.sin(t * 0.5))
 	nearest.dragon.Update(t)
