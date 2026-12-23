@@ -18,7 +18,7 @@ local TAG = "ConveyorCrate" -- ConveyorFX animates everything with this tag
 local TIER_STEP = 6
 local LUCK_POWER = 0.6
 local CYAN = Color3.fromRGB(0, 210, 255)
-local fmt = Config.FormatNumber
+local fmt = Config.FormatKi or Config.FormatNumber -- bu skriptdə yalnız Ki göstərilir
 local CUR = Config.CurrencyName
 local rng = Random.new()
 
@@ -104,6 +104,7 @@ local function updateDisplay(plot: Model)
 		setText(screen, "Level", "EMPTY BASE")
 		setText(screen, "Luck", "")
 		setText(upGui, "Cost", "")
+		if upPrompt then upPrompt.ActionText = "Upgrade" end -- boş baza: köhnə sahibin qiyməti qalmasın
 		return
 	end
 	local level = levelOf(owner)
@@ -115,8 +116,15 @@ local function updateDisplay(plot: Model)
 		if upPrompt then upPrompt.ActionText = "MAX" end
 	else
 		local cost = ConveyorConfig.UpgradeCost(level)
-		setText(upGui, "Cost", fmt(cost) .. " " .. CUR)
-		if upPrompt then upPrompt.ActionText = "Upgrade (" .. fmt(cost) .. " " .. CUR .. ")" end
+		setText(upGui, "Cost", fmt(cost, owner) .. " " .. CUR)
+		if upPrompt then upPrompt.ActionText = "Upgrade (" .. fmt(cost, owner) .. " " .. CUR .. ")" end
+	end
+	-- lentdəki kapsulun qiyməti də sahibin Ki səviyyəsi ilə yazılır
+	local cur = st.current
+	if cur then
+		cur.prompt.ObjectText = cur.cap.name .. " - " .. fmt(cur.cap.price, owner) .. " " .. CUR
+		local labelGui = m:FindFirstChild("CrateLabel") and m.CrateLabel:FindFirstChild("LabelGui")
+		if labelGui then setText(labelGui, "Price", fmt(cur.cap.price, owner) .. " " .. CUR) end
 	end
 end
 
@@ -132,7 +140,7 @@ local function showCapsule(st, cap)
 			local best = "Common"
 			for _, r in ipairs(Config.Rarities) do if cap.weights[r.id] then best = r.id end end
 			setText(labelGui, "Saga", "Up to " .. best)
-			setText(labelGui, "Price", fmt(cap.price) .. " " .. CUR)
+			setText(labelGui, "Price", fmt(cap.price, ownerOf(m.Parent)) .. " " .. CUR)
 			labelGui.Enabled = true
 		end
 		if ring then ring.Color = cap.accent end
@@ -195,7 +203,7 @@ local function buyPromptFor(conv: Model): ProximityPrompt
 	if not pp then
 		pp = Instance.new("ProximityPrompt")
 		pp.Name = "BuyPrompt"
-		pp.ActionText = "Buy & Open"
+		pp.ActionText = "Buy Capsule"
 		pp.HoldDuration = 0
 		pp.MaxActivationDistance = 18
 		pp.RequiresLineOfSight = false
@@ -243,9 +251,9 @@ local function spawnCapsule(plot: Model, st, cap)
 	local dir = (e - s0).Unit
 	local model = makeCapsule(cap, CFrame.lookAt(c, c + dir))
 	local prompt = st.buyPrompt
-	prompt.ObjectText = cap.name .. " - " .. fmt(cap.price) .. " " .. CUR
+	prompt.ObjectText = cap.name .. " - " .. fmt(cap.price, ownerOf(plot)) .. " " .. CUR
 	prompt.Enabled = false
-	local entry = { model = model, prompt = prompt, cap = cap, phase = "Arrive" }
+	local entry = { model = model, prompt = prompt, cap = cap, phase = "Arrive", t = os.clock() }
 	model:SetAttribute("StartPos", s0); model:SetAttribute("CenterPos", c); model:SetAttribute("EndPos", e)
 	model:SetAttribute("Travel", ConveyorConfig.TravelTime); model:SetAttribute("LeaveTime", ConveyorConfig.LeaveTime)
 	model:SetAttribute("Phase", "Arrive"); model:SetAttribute("PhaseTime", now())
@@ -280,7 +288,7 @@ local function onUpgrade(plot: Model, player: Player)
 	local level = levelOf(player)
 	if level >= ConveyorConfig.MaxLevel then notify(player, "Conveyor is already max level!", "info"); return end
 	local cost = ConveyorConfig.UpgradeCost(level)
-	if not call("SpendKi", player, cost) then notify(player, "Not enough " .. CUR .. "! (" .. fmt(cost) .. ")", "error"); return end
+	if not call("SpendKi", player, cost) then notify(player, "Not enough " .. CUR .. "! (" .. fmt(cost, player) .. ")", "error"); return end
 	call("SetConveyorLevel", player, level + 1)
 	notify(player, string.format("Conveyor upgraded to Lv %d! Luck x%.2f", level + 1, luckOf(player)), "success")
 	updateDisplay(plot)
@@ -317,6 +325,35 @@ for _, plot in ipairs(workspace:WaitForChild("Plots"):GetChildren()) do
 	showCapsule(states[plot], nil)
 	updateDisplay(plot)
 end
+-- Auto Roll pass: sahib bazadadırsa konveyer özü roll edir (lent boşdursa və ya kapsul 12 s alınmayıbsa).
+-- Oyunçu attribute AutoRollOff = true ilə söndürə bilər.
+local AUTO_IDLE = 12
+task.spawn(function()
+	while true do
+		task.wait(2)
+		for plot, st in pairs(states) do
+			local owner = ownerOf(plot)
+			if owner and owner:GetAttribute("AutoRollOff") ~= true and call("HasPass", owner, "AutoRoll") then
+				local cur = st.current
+				if not cur or (cur.phase == "Idle" and os.clock() - cur.t > ConveyorConfig.TravelTime + AUTO_IDLE) then
+					pcall(onRoll, plot, owner)
+				end
+			end
+		end
+	end
+end)
+
+-- Ki səviyyəsi dəyişən kimi sahibin konveyerindəki qiymətlər yenilənir
+local function watchKiTier(p: Player)
+	p:GetAttributeChangedSignal("KiTierMult"):Connect(function()
+		for plot in pairs(states) do
+			if ownerOf(plot) == p then updateDisplay(plot) end
+		end
+	end)
+end
+Players.PlayerAdded:Connect(watchKiTier)
+for _, p in ipairs(Players:GetPlayers()) do watchKiTier(p) end
+
 -- keep screens fresh (level / luck after loads and upgrades)
 task.spawn(function()
 	while true do

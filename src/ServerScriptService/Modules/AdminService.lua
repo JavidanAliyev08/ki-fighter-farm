@@ -1,6 +1,7 @@
 -- Admin alətləri (+1M Ki düyməsi və Admin Panel). Yalnız Studio-da, oyunun sahibi və
 -- aşağıdakı ADMINS / DEVS / TESTERS siyahılarındakı UserId-lər üçün işləyir.
 -- Bütün yoxlama serverdədir; client yalnız istək göndərir.
+local GameConfig = require(game:GetService("ReplicatedStorage"):WaitForChild("Shared"):WaitForChild("GameConfig"))
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -69,7 +70,7 @@ function Actions.AddKi(player: Player, amount)
 	amount = math.clamp(math.floor(tonumber(amount) or 0), 1, MAX_KI)
 	local ok, given = callApi("AddKi", player, amount)
 	if not ok or not given then return { ok = false, msg = "AddKi failed" } end
-	return { ok = true, msg = "+" .. given .. " Ki" }
+	return { ok = true, msg = "+" .. GameConfig.FormatKi(given, player) .. " Ki" }
 end
 
 function Actions.HatchAll(player: Player)
@@ -293,7 +294,7 @@ function Actions.LegendaryChestTest(player: Player)
 	local api = game:GetService("ServerStorage"):FindFirstChild("KFF_ServerApi")
 	local list = {}
 	for _, r in ipairs({ "Uncommon", "Rare", "Epic", "Legendary", "Mythic", "Secret" }) do
-		table.insert(list, { rarity = r, label = "+1K Ki (test)", grant = function()
+		table.insert(list, { rarity = r, label = "+" .. GameConfig.FormatKi(1000, player) .. " Ki (test)", grant = function()
 			if api then api:Invoke("AddKi", player, 1000) end
 		end })
 	end
@@ -572,7 +573,7 @@ function AdminService.Init()
 		end
 		local ok, given = pcall(api.Invoke, api, "AddKi", player, GIVE_AMOUNT)
 		if ok and given then
-			Notify.Send(player, "+1M Ki (test)", "success")
+			Notify.Send(player, "+" .. GameConfig.FormatKi(GIVE_AMOUNT, player) .. " Ki (test)", "success")
 		else
 			warn("[Admin] AddKi alınmadı: " .. tostring(given))
 		end

@@ -238,6 +238,9 @@ F("BrakkBerserker",     "Super Saiyan Blue Gogeta",      "Secret", 5450, 600000,
 F("EgoVexar",           "Black Frieza",                  "Secret", 4000, 400000, "Vexar", "Ego", RGB(40, 60, 140), RGB(150, 60, 220), "Upswept", VIOLET)
 F("VoidZarkon",         "Beerus / Grand Zeno",           "Secret", 5900, 650000, "Zarkon", "Void", RGB(20, 20, 25), RGB(120, 40, 180), "Horns", RGB(90, 0, 160))
 
+-- Daily Login exclusive (DailyConfig): kapsuldan çıxmır, yalnız 28 günlük Daily təqvimindən gəlir --
+F("DailyDawnbringer", "Dawnbringer",               "Mythic",    900,  60000,  nil, "Login Exclusive", RGB(255, 150, 50), RGB(255, 236, 170), "TallSpikes", RGB(255, 170, 60))
+
 -- Fusion only (FusionConfig, Piccolo): kapsuldan çıxmır -------------------
 F("Tiencha",     "Tiencha",                   "Epic",      70,   2400,   nil, "Fusion", ORANGE, BLACK, "Long", nil)
 F("Gokule",      "Gokule",                    "Epic",      135,  4200,   nil, "Fusion", ORANGE, BLACK, "Spikes", GOLD)
@@ -345,6 +348,9 @@ do
 	end
 	Looks.BrakkBerserker.vest = GI
 	Looks.KidBubbo.body, Looks.KidBubbo.vest = RGB(45, 95, 190), RGB(250, 200, 60)
+	-- Daily Login exclusive (exclusive = true: Index mükafatı tələb etmir): sübh rəngləri
+	Looks.DailyDawnbringer = { body = RGB(255, 140, 40), pants = RGB(40, 44, 70), trim = RGB(255, 214, 90), vest = RGB(30, 34, 58),
+		cape = RGB(220, 50, 50), hair = RGB(255, 240, 190), hairStyle = "TallSpikes", aura = RGB(255, 180, 70), exclusive = true }
 	for id, look in pairs(Looks) do
 		local f = Config.FighterById[id]
 		if f then
@@ -366,16 +372,17 @@ Config.Capsules = {
 
 	{ id = "Forest", name = "Mount Paozu Capsule", price = 1500, unlockEarned = 800,
 	  color = RGB(120, 200, 110), accent = RGB(230, 255, 180),
-	  weights = { Common = 60, Uncommon = 28, Rare = 10, Epic = 2 },
+	  -- 2026-12 balans: əvvəl Meadow ilə eyni gəlir (x4 qiymətə) verirdi -> real addım olsun
+	  weights = { Common = 50, Uncommon = 32, Rare = 13, Epic = 4, Legendary = 1 },
 	  pool = { "KidKairo", "MonkRin", "DesertYaro", "ShellSage", "TenraThreeEye", "LittleChao", "CloudKairo", "ShellSageMax", "HiddenKid" } },
 
-	{ id = "Stone", name = "Korin Tower Capsule", price = 8000, unlockEarned = 4000,
+	{ id = "Stone", name = "Korin Tower Capsule", price = 6000, unlockEarned = 3000,
 	  color = RGB(170, 160, 150), accent = RGB(120, 110, 100),
 	  weights = { Common = 45, Uncommon = 32, Rare = 16, Epic = 6, Legendary = 1 },
 	  pool = { "ScoutTrooper", "KidKairo", "RakkusRaider", "SproutGrunt", "BrutusBrute", "PrinceVexar", "CrimsonKairo", "MoonbeastVexar", "HiddenKid",
 	           "MonkRin", "DesertYaro", "ShellSage", "TenraThreeEye", "LittleChao", "CloudKairo", "ShellSageMax" } },
 
-	{ id = "Warrior", name = "Tenkaichi Budokai Capsule", price = 37500, unlockEarned = 10000,
+	{ id = "Warrior", name = "Tenkaichi Budokai Capsule", price = 25000, unlockEarned = 10000,
 	  color = RGB(255, 200, 60), accent = RGB(255, 140, 40),
 	  weights = { Common = 40, Uncommon = 33, Rare = 18, Epic = 7.5, Legendary = 1.5 },
 	  pool = { "ScoutTrooper", "KidKairo", "RakkusRaider", "SproutGrunt", "BrutusBrute", "PrinceVexar", "CrimsonKairo", "MoonbeastVexar", "HiddenKid" } },
@@ -412,7 +419,7 @@ Config.Capsules = {
 	           "SuperVexar", "PerfectHexis", "AscendedIIKael", "FlameDivineKairo", "LittleChao", "CaptainGirr", "AscendedKairo", "CorruptVexar",
 	           "AscendedIIIKairo", "UnleashedKael", "AscendedIIKairo", "AscendedIIVexar", "SuperBubbo", "KidBubbo", "Vexkai", "SuperVexkai", "LordBast" } },
 
-	{ id = "Chaos", name = "Majin Capsule", price = 11250000, unlockEarned = 5000000,
+	{ id = "Chaos", name = "Majin Capsule", price = 9000000, unlockEarned = 5000000,
 	  color = RGB(255, 120, 200), accent = RGB(170, 70, 255),
 	  weights = { Rare = 10, Epic = 25, Legendary = 32, Mythic = 25, Divine = 8 },
 	  pool = { "LittleChao", "CaptainGirr", "AscendedKairo", "AscendedVexar", "CorruptVexar", "AscendedIIIKairo", "UnleashedKael",
@@ -425,36 +432,37 @@ Config.Capsules = {
 	           "AscendedIIKairo", "AscendedIIVexar", "SuperBubbo", "KidBubbo", "Vexkai", "SuperVexkai", "LordBast",
 	           "PrinceVexar", "ZarkonFinal", "FlameDivineVexar", "GoldenZarkon", "WhelAttendant", "SSJ4Vegeta", "AzureVexar", "EgoVexar" } },
 
-	{ id = "DivineKi", name = "Kami's Lookout Capsule", price = 56250000, unlockEarned = 35000000,
+	{ id = "DivineKi", name = "Kami's Lookout Capsule", price = 40000000, unlockEarned = 30000000,
 	  color = RGB(255, 215, 80), accent = RGB(80, 180, 255),
 	  weights = { Epic = 8, Legendary = 20, Mythic = 34, Divine = 34, Secret = 4 },
 	  pool = { "PrinceVexar", "ZarkonFinal", "AscendedIIIKairo", "AscendedIIVexar", "FlameDivineKairo", "FlameDivineVexar", "GoldenZarkon",
 	           "LordBast", "WhelAttendant", "SSJ4Vegeta", "AzureVexar", "EgoVexar" } },
 
-	{ id = "Nova", name = "Beerus Planet Capsule", price = 112500000, unlockEarned = 75000000,
+	{ id = "Nova", name = "Beerus Planet Capsule", price = 90000000, unlockEarned = 60000000,
 	  color = RGB(255, 240, 150), accent = RGB(255, 90, 160),
 	  weights = { Legendary = 12, Mythic = 32, Divine = 48, Secret = 8 },
 	  pool = { "PrinceVexar", "ZarkonFinal", "AscendedIIIKairo", "AscendedIIVexar", "FlameDivineKairo", "FlameDivineVexar", "GoldenZarkon",
 	           "LordBast", "WhelAttendant", "SSJ4Vegeta", "AzureVexar", "EgoVexar", "RivenBlade", "UnleashedKael", "VossAssassin", "ToppGuard",
 	           "DyzSwift", "JanembaDivine", "JornTitan", "SilverSignKairo", "AzureCrimsonKairo", "SilverInstinctKairo" } },
 
-	{ id = "Arena", name = "Tournament of Power Capsule", price = 400000000, unlockEarned = 150000000,
+	-- 2026-12 balans: son 3 kapsul əvvəl Nova-dan cəmi 3-20% çox gəlir verirdi (x4-x18 qiymətə) -> heç vaxt alınmırdı
+	{ id = "Arena", name = "Tournament of Power Capsule", price = 200000000, unlockEarned = 120000000,
 	  color = RGB(210, 220, 240), accent = RGB(80, 140, 255),
-	  weights = { Legendary = 10, Mythic = 32, Divine = 48, Secret = 10 },
+	  weights = { Legendary = 5, Mythic = 30, Divine = 50, Secret = 15 },
 	  pool = { "RivenBlade", "UnleashedKael", "VossAssassin", "ToppGuard", "DyzSwift", "GoldenZarkon",
 	           "JanembaDivine", "JornTitan", "SilverSignKairo", "AzureCrimsonKairo", "SilverInstinctKairo" } },
 
-	{ id = "Eternal", name = "Time Chamber Capsule", price = 900000000, unlockEarned = 300000000,
+	{ id = "Eternal", name = "Time Chamber Capsule", price = 450000000, unlockEarned = 250000000,
 	  color = RGB(120, 255, 200), accent = RGB(60, 90, 255),
-	  weights = { Legendary = 5, Mythic = 33, Divine = 50, Secret = 12 },
+	  weights = { Mythic = 25, Divine = 52, Secret = 23 },
 	  pool = { "RivenBlade", "UnleashedKael", "VossAssassin", "ToppGuard", "DyzSwift", "GoldenZarkon",
 	           "JanembaDivine", "JornTitan", "SilverSignKairo", "AzureCrimsonKairo", "SilverInstinctKairo",
 	           "AscendedVexar", "PerfectHexis", "SuperVexkai", "Kairex", "AzureVexar", "BrakkBerserker", "AzureKairex", "AzureVexkai",
 	           "BeastKael", "OzarPrime", "EgoVexar", "VoidZarkon" } },
 
-	{ id = "Multiverse", name = "Zen-Oh Palace Capsule", price = 2000000000, unlockEarned = 500000000,
+	{ id = "Multiverse", name = "Zen-Oh Palace Capsule", price = 1000000000, unlockEarned = 500000000,
 	  color = RGB(90, 60, 200), accent = RGB(200, 120, 255),
-	  weights = { Legendary = 10, Mythic = 25, Divine = 50, Secret = 15 },
+	  weights = { Mythic = 15, Divine = 50, Secret = 35 },
 	  pool = { "AscendedVexar", "PerfectHexis", "SuperVexkai", "Kairex", "AzureCrimsonKairo", "JornTitan", "AzureVexar",
 	           "BrakkBerserker", "AzureKairex", "AzureVexkai", "BeastKael", "OzarPrime", "EgoVexar", "VoidZarkon" } },
 }
@@ -511,9 +519,46 @@ Config.GamePasses = {
 	  desc = "+25% Ki income and a gold VIP title.", color = RGB(255, 160, 40) },
 	{ key = "BigStorage", id = 0, robux = 99,  name = "Big Storage",
 	  desc = "Hold 60 more fighters in your inventory.", color = RGB(80, 170, 255) },
-	{ key = "FastOpen",   id = 0, robux = 49,  name = "Fast Open",
-	  desc = "Skip the capsule spin animation.", color = RGB(190, 110, 255) },
+	-- Fast Open əvəzinə: kapsullar indi pad-da taymerlə açılır -> taymer yarıya enir (+ animasiya keçilir)
+	{ key = "FastHatch",  id = 0, robux = 149, name = "Fast Hatch",
+	  desc = "Capsules hatch 2x faster on your pads and skip the reveal spin.", color = RGB(190, 110, 255) },
+	{ key = "OfflinePlus", id = 0, robux = 129, name = "Offline Plus",
+	  desc = "Earn 20% (not 5%) while offline, for up to 12 hours.", color = RGB(120, 200, 255) },
+	{ key = "DoubleBalls", id = 0, robux = 149, name = "2x Dragon Balls",
+	  desc = "Every Dragon Ball you pick up counts twice.", color = RGB(255, 150, 40) },
+	{ key = "AuraLuck",   id = 0, robux = 149, name = "Aura Luck",
+	  desc = "2x luck on every Aura Shop roll.", color = RGB(200, 120, 255) },
+	{ key = "AutoRoll",   id = 0, robux = 199, name = "Auto Roll",
+	  desc = "Your base conveyor rolls new capsules by itself.", color = RGB(0, 210, 255) },
 }
+-- İD-ləri Creator Dashboard-da pass yaradılandan sonra bura yaz (0 = satışda deyil, "Coming soon")
+
+-- Developer Products (təkrar alınır). GameServer ProcessReceipt verir. id = Creator Dashboard > Developer Products
+-- kind: ki (minutes = cari gəlirin neçə dəqiqəsi, min = minimum), kiBoost / luckBoost (seconds), balls, shards (amount)
+Config.DevProducts = {
+	{ key = "KiSmall",  id = 0, robux = 25,  name = "Ki Pouch",  kind = "ki", minutes = 30,  min = 5000,
+	  desc = "30 minutes of your current income", color = RGB(90, 200, 110) },
+	{ key = "KiMedium", id = 0, robux = 79,  name = "Ki Chest",  kind = "ki", minutes = 120, min = 25000,
+	  desc = "2 hours of your current income", color = RGB(255, 200, 60) },
+	{ key = "KiLarge",  id = 0, robux = 249, name = "Ki Vault",  kind = "ki", minutes = 480, min = 100000,
+	  desc = "8 hours of your current income", color = RGB(255, 140, 40) },
+	{ key = "KiBoost",  id = 0, robux = 49,  name = "2x Ki (15 min)", kind = "kiBoost", seconds = 900,
+	  desc = "Double Ki for 15 minutes (stacks time)", color = RGB(255, 210, 60) },
+	{ key = "LuckBoost", id = 0, robux = 49, name = "2x Luck (15 min)", kind = "luckBoost", seconds = 900,
+	  desc = "Double Legendary+ luck for 15 minutes", color = RGB(90, 230, 120) },
+	{ key = "Balls5",   id = 0, robux = 39,  name = "5 Dragon Balls",  kind = "balls", amount = 5,
+	  desc = "For rank rolls and wishes", color = RGB(255, 150, 40) },
+	{ key = "Balls20",  id = 0, robux = 129, name = "20 Dragon Balls", kind = "balls", amount = 20,
+	  desc = "For rank rolls and wishes", color = RGB(255, 120, 30) },
+	{ key = "Shards10", id = 0, robux = 59,  name = "10 Trait Shards", kind = "shards", amount = 10,
+	  desc = "Reroll fighter traits", color = RGB(180, 90, 255) },
+}
+Config.DevProductById = {}
+for _, p in ipairs(Config.DevProducts) do
+	if p.id > 0 then Config.DevProductById[p.id] = p end
+end
+Config.OfflinePlusRate = 0.2
+Config.OfflinePlusMaxSeconds = 12 * 3600
 Config.GamePassByKey = {}
 for _, gp in ipairs(Config.GamePasses) do Config.GamePassByKey[gp.key] = gp end
 
@@ -566,10 +611,63 @@ end
 
 -- Fighter nüsxəsinin baza gəliri (rank/Zenkai/silah/trait xaric). King Kai Evolution: evolve olunmuş nüsxə
 -- gəliri köhnə formadan götürür (item.kiId) × item.kiMult; Power yeni formadan (TowerConfig.ItemPower, item.evoP)
+---------------------------------------------------------------------------
+-- LATENT POTENTIAL / SCALE (Normal, Large, Giant, Titanic)
+---------------------------------------------------------------------------
+Config.ScaleTiers = {
+	{ id = "Normal",  tag = "",        min = 0.96, max = 1.08, mult = 1.0,  weight = 78.0, color = RGB(220, 225, 235) },
+	{ id = "Large",   tag = "LARGE",   min = 1.22, max = 1.38, mult = 1.2,  weight = 16.0, color = RGB(110, 220, 255) },
+	{ id = "Giant",   tag = "GIANT",   min = 1.52, max = 1.78, mult = 1.6,  weight = 5.0,  color = RGB(255, 185, 60) },
+	{ id = "Titanic", tag = "TITANIC", min = 1.95, max = 2.35, mult = 2.5,  weight = 1.0,  color = RGB(255, 85, 125) },
+}
+
+function Config.ScaleTierOf(scale: number?)
+	local s = tonumber(scale) or 1
+	if s >= 1.90 then return Config.ScaleTiers[4]
+	elseif s >= 1.48 then return Config.ScaleTiers[3]
+	elseif s >= 1.20 then return Config.ScaleTiers[2]
+	end
+	return Config.ScaleTiers[1]
+end
+
+function Config.ScaleMult(scale: number?): number
+	return Config.ScaleTierOf(scale).mult
+end
+
+function Config.ScaleLabel(scale: number?): string
+	local s = tonumber(scale) or 1
+	local t = Config.ScaleTierOf(s)
+	if t.id == "Normal" then return "" end
+	return string.format("%s %.2fx", t.tag, s)
+end
+
+function Config.RollScale(rng: Random, luck: number?): (number, any)
+	local k = math.max(1, tonumber(luck) or 1)
+	local total = 0
+	local weights = {}
+	for i, t in ipairs(Config.ScaleTiers) do
+		local w = t.id == "Normal" and t.weight or (t.weight * k)
+		weights[i] = w
+		total += w
+	end
+	local r = rng:NextNumber() * total
+	local chosen = Config.ScaleTiers[1]
+	for i, w in ipairs(weights) do
+		r -= w
+		if r <= 0 then
+			chosen = Config.ScaleTiers[i]
+			break
+		end
+	end
+	local raw = chosen.min + rng:NextNumber() * (chosen.max - chosen.min)
+	local rounded = math.floor(raw * 100 + 0.5) / 100
+	return rounded, chosen
+end
+
 function Config.ItemBaseIncome(item): number
 	local id = item.kiId or item.id
 	if not Config.FighterById[id] then id = item.id end
-	return math.floor(Config.GetIncome(id, item.level or 1, item.variant or "Normal") * (tonumber(item.kiMult) or 1) + 0.5)
+	return math.floor(Config.GetIncome(id, item.level or 1, item.variant or "Normal") * (tonumber(item.kiMult) or 1) * Config.ScaleMult(item.scale) + 0.5)
 end
 
 Config.RarityLevelGainMult = {
@@ -616,7 +714,7 @@ function Config.DisplayName(fighterId: string, variant: string?): string
 end
 
 function Config.FormatNumber(n: number): string
-	local suffixes = { "", "K", "M", "B", "T", "Qa", "Qi", "Sx" }
+	local suffixes = { "", "K", "M", "B", "T", "Qa", "Qi", "Sx", "Sp", "Oc", "No", "Dc" }
 	local i = 1
 	while n >= 1000 and i < #suffixes do
 		n = n / 1000
@@ -626,6 +724,56 @@ function Config.FormatNumber(n: number): string
 	local s = string.format("%.2f", n)
 	s = s:gsub("0+$", ""):gsub("%.$", "")
 	return s .. suffixes[i]
+end
+
+-- Ki SƏVİYYƏLƏRİ: oyunçu kiçik rəqəmlərdən başlayır, ümumi qazancı (TotalEarned) artdıqca ekrandakı bütün Ki rəqəmləri
+-- (pul, gəlir, qiymət, mükafat) birlikdə böyüyür. Yalnız GÖRÜNTÜDÜR: yaddaş, qiymət və gəlir hesabı dəyişmir, balans eynidir.
+-- earned = səviyyənin başladığı həqiqi TotalEarned (kapsul açılışları ilə eyni), mult = ekrandakı vurğu. Yalnız ilk sətir qalsa, köhnə görünüş qayıdır.
+Config.KiTiers = {
+	{ earned = 0, mult = 1 },
+	{ earned = 10000, mult = 10 },
+	{ earned = 100000, mult = 100 },
+	{ earned = 750000, mult = 1000 },
+	{ earned = 5000000, mult = 10000 },
+	{ earned = 30000000, mult = 100000 },
+	{ earned = 250000000, mult = 1000000 },
+}
+-- (səviyyə nömrəsi, vurğu)
+function Config.KiTier(totalEarned: number?): (number, number)
+	local total = totalEarned or 0
+	local level = 1
+	for i, t in ipairs(Config.KiTiers) do
+		if total >= t.earned then level = i end
+	end
+	return level, Config.KiTiers[level].mult
+end
+-- Oyunçunun vurğusu: GameServer Player atributuna yazır (KiTierMult). Klientdə who verilməsə, öz oyunçumuzdur.
+function Config.KiMult(who: any): number
+	local p = who or game:GetService("Players").LocalPlayer
+	return p and tonumber(p:GetAttribute("KiTierMult")) or 1
+end
+-- Bütün Ki rəqəmləri FormatKi ilə yazılmalıdır (serverdə who = rəqəmi görən oyunçu); Power / XP / Zeni / say üçün FormatNumber qalır.
+function Config.FormatKi(n: number, who: any?): string
+	return Config.FormatNumber(n * Config.KiMult(who))
+end
+-- Kilidli əşyanın qiyməti: açılacağı səviyyənin rəqəmi ilə (oyunçu ora çatanda qiymət dəyişmir)
+function Config.FormatKiAt(n: number, unlockEarned: number, who: any?): string
+	local _, mult = Config.KiTier(unlockEarned)
+	return Config.FormatNumber(n * math.max(mult, Config.KiMult(who)))
+end
+-- Ümumi qazanc: hər hissə qazanıldığı səviyyənin rəqəmi ilə toplanır (sıçrayış yoxdur, liderlər lövhəsinin sırası dəyişmir)
+function Config.KiTotal(totalEarned: number): number
+	local sum = 0
+	for i, t in ipairs(Config.KiTiers) do
+		if totalEarned <= t.earned then break end
+		local nextTier = Config.KiTiers[i + 1]
+		local top = nextTier and math.min(totalEarned, nextTier.earned) or totalEarned
+		sum += (top - t.earned) * t.mult
+	end
+	return sum
+end
+function Config.FormatKiTotal(totalEarned: number): string
+	return Config.FormatNumber(Config.KiTotal(totalEarned))
 end
 
 return Config

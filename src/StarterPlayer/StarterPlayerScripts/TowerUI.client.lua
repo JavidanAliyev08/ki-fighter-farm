@@ -18,11 +18,13 @@ local BossDropsUI = require(Shared:WaitForChild("BossDropsUI"))
 local FighterBuilder = require(Shared:WaitForChild("FighterBuilder"))
 local ButtonStyle = require(Shared:WaitForChild("ButtonStyle"))
 local PanelStyle = require(Shared:WaitForChild("PanelStyle"))
+local GameAudio = require(Shared:WaitForChild("GameAudio"))
 local Remotes = ReplicatedStorage:WaitForChild("Remotes")
 local RequestFn = Remotes:WaitForChild("Request")
 local DataEvent = Remotes:WaitForChild("DataUpdate")
 
 local fmt = Config.FormatNumber
+local fmtKi = Config.FormatKi or fmt -- Ki (pul) üçün; fmt = Power, say, XP
 local FONT = Enum.Font.FredokaOne
 local PANEL = Color3.fromRGB(40, 37, 58)
 local CARD = Color3.fromRGB(28, 26, 40)
@@ -275,7 +277,7 @@ local function rewardCard(order, icon, text, color)
 end
 
 local function rewardText(r)
-	if r.kind == "Ki" then return "💰", "+" .. fmt(r.amount) .. " Ki", Color3.fromRGB(120, 255, 140) end
+	if r.kind == "Ki" then return "💰", "+" .. fmtKi(r.amount) .. " Ki", Color3.fromRGB(120, 255, 140) end
 	if r.kind == "DragonBalls" then return "🟠", "+" .. r.amount .. " Dragon Balls", Color3.fromRGB(255, 170, 50) end
 	local cube = Config.CapsuleById[r.id]
 	if r.kind == "Senzu" then return "🫘", "+" .. r.amount .. " Senzu Bean" .. (r.amount > 1 and "s" or ""), Color3.fromRGB(110, 230, 110) end
@@ -586,6 +588,7 @@ end
 
 local function hitFx(card, dmg: number)
 	if not bGui.Enabled then return end
+	GameAudio.sfx("punch", { vol = 0.6 })
 	local p = label(card.holder, "-" .. fmt(dmg), UDim2.fromScale(0.8, 0.12), UDim2.fromScale(0.1, 0.12), Color3.fromRGB(255, 70, 70))
 	p.ZIndex = 4
 	p.Rotation = math.random(-12, 12)
@@ -606,6 +609,7 @@ end
 -- Bir mərtəbənin döyüşü; nəticə serverdən artıq gəlib (res). false = dayandırıldı (Exit)
 local function playBattle(res, tok): boolean
 	local enemy = TowerConfig.Enemy(res.floor, res.cycle)
+	bGui:SetAttribute("Kind", enemy.kind) -- MusicDirector: boss floors have their own song
 	floorTitleB.Text = "Floor " .. res.floor .. ((res.cycle or 1) > 1 and ("  •  Cycle " .. res.cycle) or "")
 	badgeNum.Text = tostring(res.floor)
 	resultLabel.Text = ""
@@ -662,6 +666,9 @@ local function playBattle(res, tok): boolean
 	if res.win and eHp > 0 then setHp(enemyCard, 0, eMax) end
 
 	resultLabel.Text = res.win and ("VICTORY!" .. ((res.traitShards or 0) > 0 and ("  +" .. res.traitShards .. " 🔮") or "")) or "DEFEAT"
+	if bGui.Enabled then
+		if res.win then GameAudio.sfx(enemy.kind == "boss" and "victory" or "ding") else GameAudio.sfx("gong", { pitch = 0.7 }) end
+	end
 	resultLabel.TextColor3 = res.win and Color3.fromRGB(110, 255, 120) or Color3.fromRGB(255, 80, 80)
 	return bwait(tok, res.win and 0.5 or 1.6)
 end
@@ -850,7 +857,7 @@ local function refreshSenzu()
 	if state.senzu > 0 then
 		senzuBtn.Text = "🫘 Senzu x" .. state.senzu .. (n > 0 and ("  (" .. n .. " KO)") or "")
 	else
-		senzuBtn.Text = "🫘 Buy Senzu " .. fmt(TowerConfig.SenzuCost(state.income))
+		senzuBtn.Text = "🫘 Buy Senzu " .. fmtKi(TowerConfig.SenzuCost(state.income))
 	end
 	senzuBtn.BackgroundColor3 = n > 0 and Color3.fromRGB(60, 170, 80) or Color3.fromRGB(70, 90, 75)
 end

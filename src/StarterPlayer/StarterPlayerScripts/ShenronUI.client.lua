@@ -200,6 +200,14 @@ local function playShenron(wishId)
 
 	local folder = Instance.new("Folder")
 	folder.Name = "ShenronFX"
+	local score = require(Shared:WaitForChild("GameAudio")).scene("Shenron")
+	score:bind(folder)
+	score:music("shenron", { fade = 1.5 })
+	score:loop("wind", { vol = 1.2, fade = 1.5 })
+	score:sfx("thunder")
+	task.delay(1.2, function() score:sfx("dragonRoar") end)
+	task.delay(2.6, function() score:sfx("lightning") end)
+	task.delay(C.EffectTime * 0.55, function() score:sfx("gong") score:sfx("sparkle") end)
 	folder.Parent = workspace
 	local dragon
 	local char = player.Character

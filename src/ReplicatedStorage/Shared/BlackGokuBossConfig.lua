@@ -35,7 +35,7 @@ C.KillScale = { aoeWindup = 0.25, size = 0.02, sizeMax = 1.2, dmg = 0.05, aoe = 
 C.WipeReset = 5           -- hamı ölüb bu qədər saniyə keçəndə Black tam canına qayıdır
 C.EndDelay = 45           -- qələbədən sonra krater bu qədər saniyəyə bağlanır (sandıqları açmağa vaxt), qurbangah sıfırlanır
 C.EscapeDelay = 8         -- məğlubiyyətdən (vaxt bitdi) sonra
-C.ModelScale = 3.2        -- client modelinin ölçüsü (~21 stud hündürlük; öldürdükcə böyüyür)
+C.ModelScale = 4.2        -- client modelinin ölçüsü (~33 stud hündürlük, saçla; əvvəl 3.2; öldürdükcə böyüyür)
 
 -- Phase 2: can triggerHp-yə (250B) düşəndə cutscene (BlackGokuRoseCutscene.client.lua): oyunçular rush edir, Black onları
 -- spiritual pressure ilə itələyir, "Enough!", qışqırıb havaya qalxır və Super Saiyan Rose formunda yerə enir.

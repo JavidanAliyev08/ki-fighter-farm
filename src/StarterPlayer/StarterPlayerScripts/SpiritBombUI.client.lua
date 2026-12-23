@@ -11,6 +11,7 @@ local TweenService = game:GetService("TweenService")
 local Debris = game:GetService("Debris")
 
 local C = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("SpiritBombConfig"))
+local GameAudio = require(ReplicatedStorage.Shared:WaitForChild("GameAudio"))
 local remote = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("SpiritBomb") :: RemoteEvent
 
 local player = Players.LocalPlayer
@@ -169,6 +170,8 @@ local function launch(d)
 	light.Parent = core
 	local size = math.clamp(30 + d.donors * 6, 30, 90)
 	local fall = d.fall or C.FallTime
+	GameAudio.sfx("powerUp") GameAudio.sfx("magic")
+	task.delay(math.max(0, fall - 3.1), function() GameAudio.sfx("riser", { at = math.max(0, 3.1 - fall) }) end)
 	TweenService:Create(core, TweenInfo.new(fall * 0.45, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Size = Vector3.new(size, size, size) }):Play()
 	TweenService:Create(glow, TweenInfo.new(fall * 0.45, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Size = Vector3.new(size * 1.35, size * 1.35, size * 1.35) }):Play()
 	task.delay(fall * 0.45, function()
@@ -178,6 +181,7 @@ local function launch(d)
 	task.delay(fall, function()
 		core:Destroy()
 		glow:Destroy()
+		GameAudio.sfx("cosmicBoom") GameAudio.sfx("bass")
 		local boom = part(Vector3.new(size, size, size), CFrame.new(pos), Color3.fromRGB(240, 250, 255), 0.1)
 		TweenService:Create(boom, TweenInfo.new(1.1, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Size = Vector3.new(size * 3, size * 3, size * 3), Transparency = 1 }):Play()
 		Debris:AddItem(boom, 1.2)

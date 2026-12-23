@@ -31,6 +31,7 @@ local Remotes = ReplicatedStorage:WaitForChild("Remotes")
 local IntroEvent = Remotes:WaitForChild("LegendaryIntro")
 local DoneEvent = Remotes:WaitForChild("LegendaryIntroDone")
 local Rig = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("LegendaryBossRig"))
+local GameAudio = require(ReplicatedStorage.Shared:WaitForChild("GameAudio"))
 
 local DURATION = 55
 local BIND = "LegendaryCutscene"
@@ -46,19 +47,19 @@ local TEX_SPARK = "rbxasset://textures/particles/sparkles_main.dds"
 -- id: Creator Store / öz yüklədiyin audio id-si (rəqəm və ya "rbxassetid://..."). Boş = səslənmir.
 -- Vaxtlar timeline-a bağlıdır; Orchestra.peak = treklə zirvənin (spike) saniyəsi -> 0:41.2-yə tam düşür.
 local SOUNDS = {
-	Ambient = { id = "", volume = 0.45, looped = true },   -- 0:00 külək / yanan ərazi; 0:24-də söner, 0:43-də qayıdır
-	Heartbeat = { id = "", volume = 0.6, looped = true },  -- 0:11 yavaş ürək döyüntüsü (gözlər açılır) -> 0:24 dayanır
-	Rubble = { id = "", volume = 0.7 },                    -- 0:16 / 0:18.6 / 0:23 bədən daşları əzir; sütunlar yerə düşəndə
-	Rumble = { id = "", volume = 0.8, looped = true },     -- 0:25 yer gurultusu (fade in) -> 0:43
-	BassHit = { id = "", volume = 1 },                     -- 0:26.8 nərənin sub-bass zərbəsi
-	Scream = { id = "", volume = 1 },                      -- 0:26.8 nərə
+	Ambient = { id = "9120698415", volume = 0.45, looped = true },   -- 0:00 külək / yanan ərazi; 0:24-də söner, 0:43-də qayıdır
+	Heartbeat = { id = "9116329971", volume = 0.6, looped = true },  -- 0:11 yavaş ürək döyüntüsü (gözlər açılır) -> 0:24 dayanır
+	Rubble = { id = "9114221862", volume = 0.7 },                    -- 0:16 / 0:18.6 / 0:23 bədən daşları əzir; sütunlar yerə düşəndə
+	Rumble = { id = "9112863325", volume = 0.8, looped = true },     -- 0:25 yer gurultusu (fade in) -> 0:43
+	BassHit = { id = "9125404320", volume = 1 },                     -- 0:26.8 nərənin sub-bass zərbəsi
+	Scream = { id = "9113980507", volume = 1 },                      -- 0:26.8 nərə
 	Orchestra = { id = "", volume = 0.9, peak = 10.2 },    -- 0:31 orkestr yüksəlişi, zirvə 0:41.2-də
-	Lightning = { id = "", volume = 0.45 },                -- 0:31-0:42 şimşək çırtıltıları
-	ArmorBreak = { id = "", volume = 0.9 },                -- 0:37 zireh qırılır
-	Boom = { id = "", volume = 1 },                        -- 0:41.2 transformasiya partlayışı
-	Whoosh = { id = "", volume = 0.7 },                    -- 0:46.2 hero shot
-	Sting = { id = "", volume = 0.9 },                     -- 0:50 ad kartı
-	BossMusic = { id = "", volume = 0.55, looped = true }, -- boss fight başlayanda (sonda və ya SKIP)
+	Lightning = { id = "9116282791", volume = 0.45 },                -- 0:31-0:42 şimşək çırtıltıları
+	ArmorBreak = { id = "9116892160", volume = 0.9 },                -- 0:37 zireh qırılır
+	Boom = { id = "9114224354", volume = 1 },                        -- 0:41.2 transformasiya partlayışı
+	Whoosh = { id = "9120709477", volume = 0.7 },                    -- 0:46.2 hero shot
+	Sting = { id = "9114630316", volume = 0.9 },                     -- 0:50 ad kartı
+	BossMusic = { id = "", volume = 0.55, looped = true }, -- boş: döyüş musiqisini MusicDirector çalır
 }
 
 ---------------------------------------------------------------- köməkçilər
@@ -445,7 +446,11 @@ local function play(origin: CFrame, entry: CFrame)
 	end
 
 	------------------------------------------------ işıqlandırma (lokal, sonda bərpa)
-	local saved = { ClockTime = Lighting.ClockTime, Brightness = Lighting.Brightness, ExposureCompensation = Lighting.ExposureCompensation }
+	-- Goku Black kraterindən birbaşa gələndə kosmos işığı hələ sönməyib: əsl dəyərlər KFF_Base* atributlarındadır
+	local saved = {}
+	for _, k in ipairs({ "ClockTime", "Brightness", "ExposureCompensation" }) do
+		saved[k] = Lighting:GetAttribute("KFF_Base" .. k) or (Lighting :: any)[k]
+	end
 	Lighting.ClockTime = 17.6
 	Lighting.Brightness = 2
 	Lighting.ExposureCompensation = -0.1
@@ -455,6 +460,7 @@ local function play(origin: CFrame, entry: CFrame)
 	if atmo then
 		atmoSaved = {}
 		for k in pairs(ATMO) do atmoSaved[k] = (atmo :: any)[k] end
+		atmoSaved.Density = atmo:GetAttribute("KFF_BaseDensity") or atmoSaved.Density
 	else
 		atmo = Instance.new("Atmosphere")
 		atmo.Name = "LegendaryAtmosphere"
@@ -503,6 +509,8 @@ local function play(origin: CFrame, entry: CFrame)
 
 	------------------------------------------------ səs
 	local sounds: { [string]: Sound } = {}
+	local score = GameAudio.scene("LegendaryIntro")
+	score:bind(folder)
 	local function sfx(name: string, timePosition: number?)
 		local cfg = SOUNDS[name]
 		if not cfg or cfg.id == "" then return end
@@ -511,6 +519,7 @@ local function play(origin: CFrame, entry: CFrame)
 		s.SoundId = soundId(cfg.id)
 		s.Volume = cfg.volume
 		s.Looped = cfg.looped == true
+		GameAudio.adopt(s, "SFX")
 		s.Parent = folder
 		if timePosition and timePosition > 0 then s.TimePosition = timePosition end
 		s:Play()
@@ -745,6 +754,7 @@ local function play(origin: CFrame, entry: CFrame)
 	local CUES = {
 		{ 0.0, function()
 			fadeInLoop("Ambient", 2)
+			score:music("tension", { fade = 4, mult = 0.7 })
 		end },
 		{ 8.5, function() hum:MoveTo(W(0, 0, -17)) end },
 		{ 11.0, function() fadeInLoop("Heartbeat", 1.5) end },
@@ -758,6 +768,7 @@ local function play(origin: CFrame, entry: CFrame)
 		{ 24.0, function()
 			fadeSound("Ambient", 0, 1.2)
 			fadeSound("Heartbeat", 0, 0.8)
+			score:quiet(1.2)
 		end },
 		{ 25.0, function() fadeInLoop("Rumble", 1.8) end },
 		{ 26.8, function() -- NƏRƏ: bass zərbəsi, titrəmə, şok dalğası
@@ -771,6 +782,7 @@ local function play(origin: CFrame, entry: CFrame)
 		{ 31.0, function()
 			local o = SOUNDS.Orchestra
 			sfx("Orchestra", (o.peak or 0) - (41.2 - 31.0))
+			if o.id == "" then score:music("broly", { sync = os.clock() + 10.2, fade = 4 }) end -- trekin zirvəsi 0:41.2 partlayışına düşür
 		end },
 		{ 33.0, makeCracks },
 		{ 33.6, makeRocks },

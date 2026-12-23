@@ -81,6 +81,7 @@ E.Invasion = {
 	interval = 1500,         -- 25 dəqiqə
 	firstDelay = 480,
 	duration = 300,          -- 5 dəqiqə ərzində məğlub edilməsə Frieza qaçır
+	introTime = 16,          -- FriezaCutscene.client.lua: gəmi enir, əsgərlər düşür; bu müddətdə düşmənlər hərəkət etmir / atmır
 	soldiers = 6,            -- + hər onlayn oyunçu üçün 2
 	soldiersPerPlayer = 2,
 	soldierHits = 10,        -- orta oyunçu bir əsgəri ~bu qədər zərbə ilə yıxır
@@ -119,6 +120,7 @@ E.Beerus = {
 	interval = 2700,         -- 45 dəqiqə
 	firstDelay = 1200,
 	duration = 180,          -- 3 dəqiqə
+	introTime = 11,          -- BeerusCutscene.client.lua: Beerus + Whis göydən enir (taymer bundan sonra başlayır)
 	offerSeconds = 60,       -- hər təqdim = gəlirin 1 dəqiqəsi (minimum minOffer)
 	minOffer = 500,
 	offerCooldown = 4,

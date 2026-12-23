@@ -205,10 +205,15 @@ header("Ki")
 do
 	local r = row()
 	local GREEN = Color3.fromRGB(60, 170, 90)
-	button(r, "+1M", GREEN, 1 / 4, function() act("AddKi", 1e6) end)
-	button(r, "+100M", GREEN, 1 / 4, function() act("AddKi", 1e8) end)
-	button(r, "+10B", GREEN, 1 / 4, function() act("AddKi", 1e10) end)
-	button(r, "+1T", GREEN, 1 / 4, function() act("AddKi", 1e12) end)
+	local btns = {}
+	for i, amount in ipairs({ 1e6, 1e8, 1e10, 1e12 }) do
+		btns[i] = { button(r, "", GREEN, 1 / 4, function() act("AddKi", amount) end), amount }
+	end
+	local function relabel() -- yazılar oyunçunun Ki səviyyəsi ilə
+		for _, b in ipairs(btns) do b[1].Text = "+" .. Config.FormatKi(b[2]) end
+	end
+	player:GetAttributeChangedSignal("KiTierMult"):Connect(relabel)
+	relabel()
 end
 
 -- Capsules ----------------------------------------------------------------
@@ -566,6 +571,45 @@ do
 	paint()
 end
 
+-- Sound (only you hear it): songs from their key part, every effect, spectate and the opening song
+;(function()
+	header("🎵 Sound (only you hear it)")
+	local Audio = require(Shared:WaitForChild("GameAudio"))
+	local function sorted(t)
+		local out = {}
+		for k in pairs(t) do table.insert(out, k) end
+		table.sort(out)
+		return out
+	end
+	local NAV, GO = Color3.fromRGB(60, 60, 90), Color3.fromRGB(70, 160, 90)
+	local function picker(list, play)
+		local i, r, mid = 1, row(30), nil
+		local function paint() mid.Text = "▶ " .. list[i] end
+		button(r, "<", NAV, 1 / 6, function() i = (i - 2) % #list + 1 paint() end)
+		mid = button(r, "", GO, 4 / 6, function() play(list[i]) end)
+		button(r, ">", NAV, 1 / 6, function() i = i % #list + 1 paint() end)
+		paint()
+	end
+	picker(sorted(Audio.Lib.Music), function(k) Audio.music("test", k, { fade = 0.3 }) end)
+	picker(sorted(Audio.Lib.Sfx), function(k) Audio.sfx(k) end)
+	local r = row(30)
+	button(r, "■ Stop test song", Color3.fromRGB(150, 60, 60), 1 / 2, function() Audio.music("test", nil) end)
+	button(r, "Opening song", Color3.fromRGB(70, 150, 200), 1 / 2, function() Audio.menuSong(true) end)
+	local r2 = row(30)
+	button(r2, "Ultra Instinct scene", Color3.fromRGB(120, 130, 190), 1 / 2, function()
+		panel.Visible = false
+		if _G.KFF_EvoCutscene then _G.KFF_EvoCutscene("DyzSwift", "OzarPrime") end
+	end)
+	button(r2, "Spectate Ultra Instinct", Color3.fromRGB(190, 70, 200), 1 / 2, function()
+		panel.Visible = false
+		require(Shared:WaitForChild("Spectate")).open({
+			{ uid = "test1", item = { id = "OzarPrime", level = 50, rank = "S" } },
+			{ uid = "test2", item = { id = "SuperVegito", level = 50, rank = "S" } },
+			{ uid = "test3", item = { id = "LordBast", level = 50, rank = "S" } },
+		}, "test1")
+	end)
+end)()
+
 -- King Kai Evolution ------------------------------------------------------
 header("Evolution (King Kai)")
 do
@@ -585,6 +629,15 @@ do
 	button(r3, "Open Chamber", HTC, 1 / 3, function() act("ChamberOpen") end).TextColor3 = Color3.fromRGB(15, 15, 25)
 	button(r3, "+1 Year", HTC, 1 / 3, function() act("ChamberYears", 1) end).TextColor3 = Color3.fromRGB(15, 15, 25)
 	button(r3, "+5 Years", HTC, 1 / 3, function() act("ChamberYears", 5) end).TextColor3 = Color3.fromRGB(15, 15, 25)
+	-- hər evolution səhnəsinə pulsuz baxış (yalnız bu client; heç nə xərclənmir)
+	local rs
+	for i, e in ipairs(require(Shared:WaitForChild("EvolutionConfig")).List) do
+		if i % 3 == 1 then rs = row(30) end
+		button(rs, "▶ " .. e.id, e.color:Lerp(Color3.new(1, 1, 1), 0.25), 1 / 3, function()
+			panel.Visible = false
+			if _G.KFF_EvoCutscene then _G.KFF_EvoCutscene(e.from, e.to, { evo = e.id }) end
+		end).TextColor3 = Color3.fromRGB(15, 15, 25)
+	end
 end
 
 -- Lore extras: Dragon Radar / Kaioken / Nimbus / Gravity Room -------------
@@ -614,6 +667,26 @@ do
 end
 
 -- Farm life: iksir / Namek top / hədiyyə / mutasiya / missiya (FarmLife) -----
+header("New-player guide")
+do
+	local r = row(30)
+	button(r, "▶ Replay guide (+1 capsule)", Color3.fromRGB(255, 215, 70), 1, function()
+		panel.Visible = false
+		remotes.Request:InvokeServer("GuideReset")
+		act("GiveCapsule", Config.Capsules[1].id, 1)
+	end).TextColor3 = Color3.fromRGB(15, 15, 25)
+	-- milestone cards (GuideConfig.Milestones): shows one now, without its condition
+	local list = require(Shared:WaitForChild("GuideConfig")).Milestones
+	local line
+	for i, m in ipairs(list) do
+		if i % 3 == 1 then line = row(30) end
+		button(line, "▶ " .. m.id:sub(3), Color3.fromRGB(255, 235, 150), 1 / 3, function()
+			panel.Visible = false
+			player:SetAttribute("GuideTest", m.id) -- GuideCoach.client.lua
+		end).TextColor3 = Color3.fromRGB(15, 15, 25)
+	end
+end
+
 header("Farm Life (potions, Porunga, missions)")
 do
 	local LC = Color3.fromRGB(120, 230, 160)

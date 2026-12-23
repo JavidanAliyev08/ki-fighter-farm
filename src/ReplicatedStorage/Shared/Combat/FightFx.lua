@@ -6,6 +6,9 @@
 local RunService = game:GetService("RunService")
 local Shared = script.Parent.Parent
 local Vfx = require(Shared:WaitForChild("Vfx")) :: any
+local GameAudio = require(Shared:WaitForChild("GameAudio"))
+local SOUND = { beam = "kiBlast", orb = "kiShot", ball = "kiShot", volley = "kiShot", disc = "slash", slash = "slash", rush = "dash", blink = "teleport",
+	quake = "deepHit", dome = "zap", pulse = "zap", clones = "whoosh", timestop = "gong", rift = "glass" }
 
 local V = Vector3.new
 local WHITE = Color3.new(1, 1, 1)
@@ -532,6 +535,10 @@ function FightFx.Play(ctx, block, hit: (Vector3, number) -> ())
 	if not fn then
 		warn("[FightFx] unknown block " .. tostring(block.kind))
 		return
+	end
+	local name = SOUND[block.kind]
+	if name and typeof(ctx.target) == "Vector3" and not block.silent and not ctx.quiet then
+		GameAudio.sfx(name, { pos = ctx.target, vol = 0.5, world = true })
 	end
 	local ok, err = pcall(fn, ctx, block, hit)
 	if not ok then warn("[FightFx] " .. block.kind, err) end

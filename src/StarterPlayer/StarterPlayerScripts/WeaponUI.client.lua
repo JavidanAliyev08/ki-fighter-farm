@@ -18,6 +18,7 @@ local RequestFn = Remotes:WaitForChild("Request")
 local DataEvent = Remotes:WaitForChild("DataUpdate")
 
 local fmt = Config.FormatNumber
+local fmtKi = Config.FormatKi or fmt -- Ki (pul) üçün; fmt = Power, say, XP
 local FONT = Enum.Font.FredokaOne
 local PANEL = Color3.fromRGB(40, 37, 58)
 local CARD = Color3.fromRGB(28, 26, 40)
@@ -250,7 +251,7 @@ local function rebuildStock(force: boolean?)
 	local window = WeaponConfig.Window(serverNow())
 	local stock = WeaponConfig.Stock(window)
 	local bought = boughtIn(window)
-	local sig = tostring(window)
+	local sig = tostring(window) .. "x" .. Config.KiMult()
 	for _, w in ipairs(WeaponConfig.List) do
 		if w.price then
 			sig ..= "|" .. w.id .. (stock[w.id] or 0) .. "-" .. (bought[w.id] or 0) .. (state.coins >= w.price and "y" or "n")
@@ -273,13 +274,13 @@ local function rebuildStock(force: boolean?)
 			local name = label(row, w.name, UDim2.new(1, -200, 0, 22), UDim2.fromOffset(70, 6))
 			name.TextXAlignment = Enum.TextXAlignment.Left
 			local stockText = qty == 0 and "No Stock" or (left .. "/" .. qty .. " in stock")
-			local tier = label(row, w.tier .. "  •  " .. stockText .. "  •  " .. fmt(w.price) .. " Ki", UDim2.new(1, -200, 0, 16), UDim2.fromOffset(70, 29), Color3.fromRGB(200, 200, 215))
+			local tier = label(row, w.tier .. "  •  " .. stockText .. "  •  " .. fmtKi(w.price) .. " Ki", UDim2.new(1, -200, 0, 16), UDim2.fromOffset(70, 29), Color3.fromRGB(200, 200, 215))
 			tier.TextXAlignment = Enum.TextXAlignment.Left
 			paintTier(tier, w)
 			local bonus = label(row, WeaponConfig.BonusText(w), UDim2.new(1, -200, 0, 14), UDim2.fromOffset(70, 49), GOLD)
 			bonus.TextXAlignment = Enum.TextXAlignment.Left
 			local can = left > 0 and state.coins >= w.price
-			local btnText = qty == 0 and "No Stock" or (left > 0 and (fmt(w.price) .. " Ki") or "Sold Out")
+			local btnText = qty == 0 and "No Stock" or (left > 0 and (fmtKi(w.price) .. " Ki") or "Sold Out")
 			local b = button(row, btnText, UDim2.fromOffset(116, 44), UDim2.new(1, -124, 0.5, -22),
 				can and Color3.fromRGB(60, 170, 90) or Color3.fromRGB(110, 100, 110))
 			if left <= 0 then

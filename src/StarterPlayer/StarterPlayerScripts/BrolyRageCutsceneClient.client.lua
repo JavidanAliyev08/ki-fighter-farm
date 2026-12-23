@@ -30,6 +30,8 @@ local Debris = game:GetService("Debris")
 
 local Cutscene = require(ReplicatedStorage:WaitForChild("Modules"):WaitForChild("BrolyRageCutscene"))
 local Rig = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("LegendaryBossRig"))
+local GameAudio = require(ReplicatedStorage.Shared:WaitForChild("GameAudio"))
+local score: any = nil -- GameAudio.scene, cutscene boyu
 local remote = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild(Cutscene.RemoteName) :: RemoteEvent
 
 local player = Players.LocalPlayer
@@ -322,10 +324,18 @@ local loops: { [string]: Sound } = {}
 local function sourceSound(name: string): Sound?
 	local folder = ReplicatedStorage:FindFirstChild(Cutscene.Paths.Sounds)
 	local s = folder and folder:FindFirstChild(name)
-	if s and s:IsA("Sound") then
+	if s and s:IsA("Sound") and s.SoundId ~= "" then
 		return s
 	end
-	return nil
+	-- ReplicatedStorage.Sounds-da id yoxdursa: Shared/AudioLibrary
+	local id = GameAudio.Lib.BrolyRage[name]
+	if not id then
+		return nil
+	end
+	local n = Instance.new("Sound")
+	n.Name = name
+	n.SoundId = GameAudio.Lib.Asset(id)
+	return n
 end
 
 local function playSound(name: string, props: { [string]: any }?, key: string?, j: any?, parent: Instance?): Sound?
@@ -337,6 +347,7 @@ local function playSound(name: string, props: { [string]: any }?, key: string?, 
 	for k, v in pairs(props or {}) do
 		(s :: any)[k] = v
 	end
+	GameAudio.adopt(s, "SFX")
 	s.Parent = parent or soundFolder or SoundService
 	;(j or jan):Add(s)
 	s:Play()
@@ -637,6 +648,7 @@ local function endCutscene(skipped: boolean)
 	end
 	active = false
 	lastSkipped = skipped
+	if score then score:finish() end
 	table.clear(loops)
 	jan:Cleanup()
 end
@@ -1120,6 +1132,10 @@ local function startCutscene(data: { startAt: number, duration: number?, boss: M
 
 	------------------------------------------------ CUE-lar (bir dəfəlik hadisələr, server vaxtına bağlı)
 	fadeWorldSounds()
+	score = GameAudio.scene("BrolyRage")
+	at(4, "score tension", function() score:music("tension", { fade = 3, mult = 0.8 }) end)
+	at(27.5, "score out", function() score:quiet(1.5) end)
+	at(30.5, "score rage", function() score:music("broly2", { sync = os.clock() + 5, fade = 3 }) end) -- zirvə 35.5 partlayışında
 	playSound(Cutscene.Sounds.BrolyLowBreathing, { Looped = true, Volume = 0.8 }, "breath")
 	playSound(Cutscene.Sounds.GroundCrack, { Volume = 0.25, PlaybackSpeed = 0.5 })
 	makeCracks()
@@ -1250,6 +1266,7 @@ local function startCutscene(data: { startAt: number, duration: number?, boss: M
 		dustAt(W(0, 1, 0), 30)
 	end)
 	at(46, "music cut", function()
+		score:quiet(0.25)
 		for _, key in ipairs({ "drone", "breath", "cosmic", "ambient", "heart", "static" }) do
 			stopLoop(key, 0.25)
 		end

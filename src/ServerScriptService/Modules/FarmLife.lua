@@ -17,6 +17,8 @@ local C = require(Shared:WaitForChild("FarmLifeConfig"))
 local Config = require(Shared:WaitForChild("GameConfig"))
 local TowerConfig = require(Shared:WaitForChild("TowerConfig"))
 local ExtrasConfig = require(Shared:WaitForChild("ExtrasConfig"))
+local SynergyConfig = require(Shared:WaitForChild("SynergyConfig"))
+local GadgetConfig = require(Shared:WaitForChild("GadgetConfig"))
 
 local M = {}
 M.Actions = {}
@@ -81,22 +83,49 @@ function M.Stat(data, stat: string): number
 	local kind, arg = string.match(stat, "^(%a+):(%w+)$")
 	if kind == "ownMut" or kind == "ownVariant" then
 		for _, it in pairs(data.Inventory) do
-			if (kind == "ownMut" and it.mut == arg) or (kind == "ownVariant" and it.variant == arg) then return 1 end
+			if (kind == "ownMut" and C.HasMut(it, arg)) or (kind == "ownVariant" and it.variant == arg) then return 1 end
 		end
 	end
 	return 0
 end
 
 -- mükafat ---------------------------------------------------------------------------
-local function grant(player: Player, data, rewards): { string }
+local mysteryRng = Random.new()
+local grant
+
+-- ❓ Sirli Kapsul: C.Mystery cədvəlindən bir roll. secret = təsadüfi Secret fighter (Normal)
+local function rollMystery(player: Player, data, lines)
+	local total = 0
+	for _, m in ipairs(C.Mystery) do total += m.chance end
+	local pick = mysteryRng:NextNumber() * total
+	local chosen = C.Mystery[#C.Mystery]
+	for _, m in ipairs(C.Mystery) do
+		pick -= m.chance
+		if pick <= 0 then chosen = m break end
+	end
+	if chosen.secret then
+		local ids = {}
+		for _, f in ipairs(Config.Fighters) do
+			if f.rarity == "Secret" and not f.fusion and not f.exclusive then table.insert(ids, f.id) end
+		end
+		local id = ids[mysteryRng:NextInteger(1, #ids)]
+		local name = ctx.giveFighter(player, data, id, "Normal")
+		table.insert(lines, "🌈 JACKPOT! " .. name)
+		pcall(ctx.notify, player, "❓ Mystery Capsule JACKPOT: " .. name .. "!", "success")
+	else
+		for _, l in ipairs(grant(player, data, chosen.rewards)) do table.insert(lines, l) end
+	end
+end
+
+grant = function(player: Player, data, rewards): { string }
 	local L = life(data)
 	local lines = {}
 	for _, r in ipairs(rewards) do
 		if r.kind == "ki" then
-			local v = math.floor(math.max(r.min or 0, ctx.incomePerSecond(player, data) * 60 * (r.minutes or 0)))
+			local v = math.floor(math.max(r.min or 0, ctx.incomePerSecond(player, data) * 60 * (r.minutes or 0)) * (tonumber(r.mult) or 1))
 			data.Coins += v
 			data.TotalEarned += v
-			table.insert(lines, "💰 " .. Config.FormatNumber(v) .. " Ki")
+			table.insert(lines, "💰 " .. Config.FormatKi(v, player) .. " Ki")
 		elseif r.kind == "potion" and C.PotionById[r.id] then
 			L.Potions[r.id] = (L.Potions[r.id] or 0) + (r.n or 1)
 			table.insert(lines, C.RewardText(r))
@@ -112,10 +141,20 @@ local function grant(player: Player, data, rewards): { string }
 		elseif r.kind == "shards" then
 			data.Traits.Shards = (data.Traits.Shards or 0) + r.n
 			table.insert(lines, C.RewardText(r))
+		elseif r.kind == "capsule" then
+			-- oyunçunun açdığı ən yaxşı kapsul (TotalEarned-ə görə)
+			local name = ctx.giveCapsule(player, data, r.n or 1)
+			table.insert(lines, "🎁 " .. (r.n or 1) .. "x " .. tostring(name))
+		elseif r.kind == "mystery" then
+			for _ = 1, (r.n or 1) do rollMystery(player, data, lines) end
+		elseif r.kind == "fighter" and Config.FighterById[r.id] then
+			local name = ctx.giveFighter(player, data, r.id, r.variant or "Normal")
+			table.insert(lines, "⭐ " .. name)
 		end
 	end
 	return lines
 end
+M.Grant = grant -- GameServer API "GrantRewards" (DailyRewardsServer)
 
 -- Boosts -------------------------------------------------------------------------------
 function M.Boost(data, stat: string): number
@@ -131,7 +170,7 @@ function M.Boost(data, stat: string): number
 end
 
 function M.MutMult(item): number
-	return C.MutMult(item and item.mut)
+	return C.MutMult(item)
 end
 
 -- Z Fighters Bond: serverdəki dost sayı (attr "Bond")
@@ -162,7 +201,9 @@ function M.BondMult(player: Player): number
 end
 
 function M.IncomeMult(player: Player, data): number
-	return M.Boost(data, "ki") * M.BondMult(player)
+	-- DailyBonus: Daily Login seriya bonusu (DailyRewardsServer atributu, 0..0.3)
+	local daily = math.clamp(tonumber(player:GetAttribute("DailyBonus")) or 0, 0, 0.5)
+	return M.Boost(data, "ki") * M.BondMult(player) * (1 + daily)
 end
 
 -- Missions --------------------------------------------------------------------------------
@@ -249,22 +290,30 @@ function M.Actions.AchievementClaim(player, data, id)
 	return { ok = true, lines = lines }
 end
 
--- Playtime gifts (sessiya) --------------------------------------------------------------------
-local sessionStart: { [Player]: number } = {}
-local sessionClaimed: { [Player]: { [number]: boolean } } = {}
-local function playSecs(player: Player): number
-	return os.time() - (sessionStart[player] or os.time())
+-- Playtime gifts (GÜNDƏLIK) -------------------------------------------------------------------
+-- data.Life.PT = { D = gün nömrəsi (UTC), S = bu gün oynanan saniyə, G = { ["i"] = true } açılmış hədiyyələr }.
+-- Çıxıb-girəndə itmir, 00:00 UTC-də yeni gün başlayır: sabah qayıtmaq üçün səbəb.
+local function playDay(data)
+	local L = life(data)
+	local today = C.DayNum(os.time())
+	local pt = L.PT
+	if type(pt) ~= "table" or pt.D ~= today then
+		pt = { D = today, S = 0, G = {} }
+		L.PT = pt
+	end
+	pt.S = math.max(0, tonumber(pt.S) or 0)
+	if type(pt.G) ~= "table" then pt.G = {} end
+	return pt
 end
 
 function M.Actions.PlaytimeClaim(player, data, index)
 	index = math.floor(tonumber(index) or 0)
 	local g = C.Playtime[index]
 	if not g then return { ok = false, msg = "Gift not found" } end
-	local claimed = sessionClaimed[player] or {}
-	sessionClaimed[player] = claimed
-	if claimed[index] then return { ok = false, msg = "Already opened" } end
-	if playSecs(player) < g.min * 60 then return { ok = false, msg = "Not ready yet" } end
-	claimed[index] = true
+	local pt = playDay(data)
+	if pt.G[tostring(index)] then return { ok = false, msg = "Already opened today" } end
+	if pt.S < g.min * 60 then return { ok = false, msg = "Not ready yet" } end
+	pt.G[tostring(index)] = true
 	return { ok = true, lines = grant(player, data, { g.reward }) }
 end
 
@@ -304,8 +353,17 @@ function M.Actions.LockFighter(player, data, uid, on)
 end
 
 -- kilidsiz, pad / Training / Chamber-də olmayan, Normal, trait/silah/fusion/evolution olmayan, rarity <= maxOrder
-local function isJunk(data, uid: string, item, maxOrder: number): boolean
-	if item.lock or item.parts or item.kiId or item.trait or item.weapon or item.mut then return false end
+local function isJunk(player: Player, data, uid: string, item, maxOrder: number): boolean
+	if item.lock or item.parts or item.kiId or item.trait or item.weapon or item.mut or (type(item.muts) == "table" and #item.muts > 0) then return false end
+	if Config.ScaleMult(item.scale) > 1 or (tonumber(item.majin) or 0) > 0 then return false end
+	if ctx.isTradeBusy and ctx.isTradeBusy(player, uid) then return false end
+	if type(data.Expeditions) == "table" then
+		for _, exp in pairs(data.Expeditions) do
+			if type(exp) == "table" and type(exp.uids) == "table" then
+				for _, u in ipairs(exp.uids) do if tostring(u) == uid then return false end end
+			end
+		end
+	end
 	if (item.variant or "Normal") ~= "Normal" or (item.zk or 0) > 0 or (item.htcY or 0) > 0 then return false end
 	for _, t in ipairs({ data.Placed, data.Training or {}, data.Chamber or {} }) do
 		for _, u in pairs(t) do if u == uid then return false end end
@@ -319,7 +377,7 @@ function M.Actions.SellJunk(player, data, maxOrder, confirm)
 	maxOrder = math.clamp(math.floor(tonumber(maxOrder) or 2), 1, 4) -- Epic-ə qədər
 	local list, total = {}, 0
 	for uid, item in pairs(data.Inventory) do
-		if isJunk(data, uid, item, maxOrder) then
+		if isJunk(player, data, uid, item, maxOrder) then
 			table.insert(list, uid)
 			total += Config.GetSellValue(item.id, item.level, item.variant)
 		end
@@ -331,18 +389,29 @@ function M.Actions.SellJunk(player, data, maxOrder, confirm)
 	return { ok = true, count = #list, value = total }
 end
 
--- Mutations ------------------------------------------------------------------------------------------------
-local function setPadMut(player: Player, slot: string, mutId: string?)
+-- Mutations (Multi-Mutation Stacking + Gadget & Synergy hooks) ---------------------------------------------
+local function setPadMut(player: Player, slot: string, item: any?)
 	local holder = ctx.padHolder(player, slot)
-	if holder then holder:SetAttribute("Mut", mutId) end
+	if not holder then return end
+	if type(item) == "table" then
+		local ids = C.ParseMuts(item)
+		item.muts = #ids > 0 and ids or nil
+		item.mut = #ids > 0 and table.concat(ids, ",") or nil
+		holder:SetAttribute("Mut", item.mut)
+	else
+		holder:SetAttribute("Mut", item)
+	end
 end
 
-local function mutate(player: Player, data, slot: string, item, m)
-	item.mut = m.id
+local function mutate(player: Player, data, slot: string, item, m): boolean
+	if not C.ApplyMut(item, m.id) then return false end
 	life(data).Mutations += 1
-	setPadMut(player, slot, m.id)
+	setPadMut(player, slot, item)
 	local f = Config.FighterById[item.id]
-	ctx.notify(player, ("%s %s mutated: %s (x%g Ki)!"):format(m.icon, f and f.name or "Fighter", m.name, m.mult), "success")
+	local stackCount = #(item.muts or {})
+	local stackNote = stackCount > 1 and (" [" .. stackCount .. "x STACK -> x" .. string.format("%.2g", C.MutMult(item)) .. " Ki!]") or (" (x" .. m.mult .. " Ki)")
+	ctx.notify(player, ("%s %s mutated: %s%s!"):format(m.icon, f and f.name or "Fighter", m.name, stackNote), "success")
+	return true
 end
 
 local function skyEvent(): string?
@@ -352,20 +421,54 @@ local function skyEvent(): string?
 	return id
 end
 
+local function canTakeMut(item, m): boolean
+	local cur = C.HasSlotMut(item, m.slot or "weather")
+	if cur and cur.mult >= m.mult then return false end
+	local isSaiyan = ExtrasConfig.SaiyanZenkai.ids[item.id] == true
+	if m.saiyan and not isSaiyan then return false end
+	if m.nonSaiyan and isSaiyan then return false end
+	if m.needsWeather and C.HasSlotMut(item, "weather") == nil then return false end
+	return true
+end
+
 local mutRng = Random.new()
 local function rollMutations()
 	local ev = skyEvent()
-	local m = ev and C.MutByEvent[ev]
-	if not m then return end
+	local nowT = os.time()
 	for player, data in pairs(ctx.sessions) do
+		local syn = SynergyConfig.Evaluate(data.Placed, data.Inventory)
+		local changed = false
 		for slot, uid in pairs(data.Placed) do
 			local item = data.Inventory[uid]
-			if item and C.MutMult(item.mut) < m.mult and (not m.saiyan or ExtrasConfig.SaiyanZenkai.ids[item.id])
-				and mutRng:NextNumber() < m.chance then
-				mutate(player, data, slot, item, m)
-				ctx.pushData(player)
+			if item then
+				local wing = SynergyConfig.WingOfSlot[slot] or 1
+				local gad = GadgetConfig.ActiveOnWing(data.Gadgets, wing, nowT)
+				local synSlot = syn.slots[slot]
+				local chanceMult = (gad and gad.mutMult or 1) * (synSlot and synSlot.mutMult or 1)
+				if ev and C.MutsByEvent[ev] then
+					for _, m in ipairs(C.MutsByEvent[ev]) do
+						if canTakeMut(item, m) and mutRng:NextNumber() < m.chance * chanceMult then
+							if mutate(player, data, slot, item, m) then changed = true break end
+						end
+					end
+				end
+				if gad and gad.artificialMoon and ev ~= "FullMoon" and C.MutsByEvent["FullMoon"] then
+					for _, m in ipairs(C.MutsByEvent["FullMoon"]) do
+						if canTakeMut(item, m) and mutRng:NextNumber() < m.chance * 1.15 * (synSlot and synSlot.mutMult or 1) then
+							if mutate(player, data, slot, item, m) then changed = true break end
+						end
+					end
+				end
+				local hasGodLink = synSlot and synSlot.links and synSlot.links.GodRealm
+				if ev and ((gad and gad.godKi) or hasGodLink) then
+					local gm = C.MutById.GodKi
+					if gm and canTakeMut(item, gm) and mutRng:NextNumber() < gm.chance * chanceMult then
+						if mutate(player, data, slot, item, gm) then changed = true end
+					end
+				end
 			end
 		end
+		if changed then ctx.pushData(player) end
 	end
 end
 
@@ -415,7 +518,7 @@ function M.Actions.PorungaWish(player, data, wishes)
 				local nv = Config.NextVariant(item.variant)
 				item.variant = nv.id
 				ctx.refreshSlot(player, slot)
-				if item.mut then setPadMut(player, slot, item.mut) end
+				if item.mut or item.muts then setPadMut(player, slot, item) end
 				local f = Config.FighterById[item.id]
 				table.insert(lines, "✨ " .. (f and f.name or "Fighter") .. " -> " .. nv.id)
 			else
@@ -441,6 +544,14 @@ function M.Actions.PorungaWish(player, data, wishes)
 end
 
 -- Namek top drop (Tower boss / Invasion və s.)
+function M.AddPotion(data, potionId: string, n: number): boolean
+	local p = C.PotionById[tostring(potionId)]
+	if not p or (tonumber(n) or 0) <= 0 then return false end
+	local L = life(data)
+	L.Potions[p.id] = (L.Potions[p.id] or 0) + math.floor(n)
+	return true
+end
+
 function M.AddNamek(player: Player, data, n: number, why: string?)
 	n = math.max(0, math.floor(n))
 	if n <= 0 then return end
@@ -459,6 +570,8 @@ end
 function M.Tick(player: Player, data)
 	local L = life(data)
 	L.Play += 1
+	local pt = playDay(data)
+	pt.S += 1
 	if L.Play % 30 == 0 then resetMissions(player, data) end
 	-- bitmiş boostları sil
 	local now = os.time()
@@ -474,15 +587,16 @@ function M.Client(player: Player, data)
 	for _, a in ipairs(C.Achievements) do
 		ach[a.id] = { prog = math.min(M.Stat(data, a.stat), a.goal), claimed = L.Ach[a.id] == true }
 	end
+	local pt = playDay(data)
 	local claimed = {}
-	for i in pairs(sessionClaimed[player] or {}) do claimed[tostring(i)] = true end
+	for i in pairs(pt.G) do claimed[tostring(i)] = true end
 	local now = os.time()
 	return {
 		Potions = L.Potions,
 		Boosts = L.Boosts,
 		Namek = L.Namek,
 		PorungaReady = L.PorungaAt + C.Porunga.cooldown,
-		Play = playSecs(player),
+		Play = pt.S, -- bu gün oynanan saniyə (günlük hədiyyələr)
 		PlayClaimed = claimed,
 		Daily = missionView(data, L.M.D),
 		Weekly = missionView(data, L.M.W),
@@ -492,6 +606,7 @@ function M.Client(player: Player, data)
 		WeekEnds = C.WeekEnds(now),
 		Ach = ach,
 		Bond = tonumber(player:GetAttribute("Bond")) or 0,
+		Links = SynergyConfig.Evaluate(data.Placed, data.Inventory).counts,
 	}
 end
 
@@ -504,7 +619,7 @@ function M.Admin(player: Player, data, mode: string)
 		L.Namek += 7
 		L.PorungaAt = 0
 	elseif mode == "playtime" then
-		sessionStart[player] = os.time() - 200 * 60
+		playDay(data).S = 200 * 60
 	elseif mode == "mutate" then
 		local n = 0
 		for slot, uid in pairs(data.Placed) do
@@ -512,19 +627,18 @@ function M.Admin(player: Player, data, mode: string)
 			if item then
 				local pool = {}
 				for _, m in ipairs(C.Mutations) do
-					if C.MutMult(item.mut) < m.mult and (not m.saiyan or ExtrasConfig.SaiyanZenkai.ids[item.id]) then table.insert(pool, m) end
+					if canTakeMut(item, m) then table.insert(pool, m) end
 				end
-				if #pool > 0 then
-					mutate(player, data, slot, item, pool[mutRng:NextInteger(1, #pool)])
+				if #pool > 0 and mutate(player, data, slot, item, pool[mutRng:NextInteger(1, #pool)]) then
 					n += 1
 				end
 			end
 		end
-		return { ok = true, msg = n .. " fighters mutated" }
+		return { ok = true, msg = n .. " fighters mutated (click again to stack!)" }
 	elseif mode == "clearMut" then
 		for slot, uid in pairs(data.Placed) do
 			local item = data.Inventory[uid]
-			if item then item.mut = nil setPadMut(player, slot, nil) end
+			if item then item.mut, item.muts = nil, nil setPadMut(player, slot, nil) end
 		end
 	elseif mode == "missions" then
 		resetMissions(player, data)
@@ -539,15 +653,14 @@ function M.Admin(player: Player, data, mode: string)
 		resetMissions(player, data)
 	elseif mode == "reset" then
 		data.Life = nil
-		sessionClaimed[player] = nil
-		sessionStart[player] = os.time()
 	else
 		return { ok = false, msg = "Unknown mode" }
 	end
 	return { ok = true, msg = "Life: " .. mode }
 end
 
--- Leaderboards: mövcud workspace.Leaderboard lövhəsi 4 statı növbə ilə göstərir ---------------------------------
+-- Leaderboards: server top 10-u workspace.Leaderboard atributlarına (Data_<key>, JSON), hər oyunçunun öz yerini isə
+-- Player atributlarına (LBRank_<key>, LBVal_<key>) yazır. Görünüş və növbə: StarterPlayerScripts.DragonBoard ----------
 local BOARDS = {
 	{ key = "TotalEarned", title = "TOP KI EARNERS", unit = " Ki", get = function(data) return math.floor(data.TotalEarned or 0) end },
 	{ key = "Power", title = "STRONGEST TEAMS", unit = " Power", get = function(data) return math.floor(ctx.teamPower(data)) end },
@@ -572,57 +685,62 @@ local function boardLoop()
 		end
 		b.entries = {}
 	end
+	local function publish(b)
+		local model = workspace:FindFirstChild("Leaderboard")
+		if model then model:SetAttribute("Data_" .. b.key, game:GetService("HttpService"):JSONEncode(b.entries)) end
+		for player, data in pairs(ctx.sessions) do
+			player:SetAttribute("LBVal_" .. b.key, b.get(data))
+			player:SetAttribute("LBRank_" .. b.key, b.ranks[player.UserId] or 0) -- 0 = ilk 100-də deyil
+		end
+	end
 	local function refresh()
 		for _, b in ipairs(BOARDS) do
 			local entries = {}
+			local ranks = {}
 			local got = false
 			if b.store then
 				for player, data in pairs(ctx.sessions) do
 					pcall(b.store.SetAsync, b.store, "u_" .. player.UserId, b.get(data))
 				end
-				local ok, pages = pcall(b.store.GetSortedAsync, b.store, false, 10)
+				local ok, pages = pcall(b.store.GetSortedAsync, b.store, false, 100)
 				if ok and pages then
 					got = true
+					local place = 0
 					for _, it in ipairs(pages:GetCurrentPage()) do
 						local uid = tonumber(string.match(it.key, "%d+"))
-						if uid then table.insert(entries, { name = nameFor(uid), value = it.value }) end
+						if uid then
+							place += 1
+							ranks[uid] = place
+							if place <= 10 then table.insert(entries, { uid = uid, name = nameFor(uid), value = it.value }) end
+						end
 					end
 				end
 			end
 			if not got then
 				for player, data in pairs(ctx.sessions) do
-					table.insert(entries, { name = player.DisplayName, value = b.get(data) })
+					table.insert(entries, { uid = player.UserId, name = player.DisplayName, value = b.get(data) })
 				end
 				table.sort(entries, function(a, c) return a.value > c.value end)
+				for i, e in ipairs(entries) do ranks[e.uid] = i end
+				while #entries > 10 do table.remove(entries) end
 			end
 			b.entries = entries
+			b.ranks = ranks
+			publish(b)
 		end
 	end
-	local function render(b)
-		local model = workspace:FindFirstChild("Leaderboard")
-		local gui = model and model:FindFirstChild("Board") and model.Board:FindFirstChild("Gui")
-		if not gui then return end
-		if gui:FindFirstChild("Title") then gui.Title.Text = b.title end
-		local list = gui:FindFirstChild("List")
-		if not list then return end
-		for i = 1, 10 do
-			local row = list:FindFirstChild("Row" .. i)
-			local e = b.entries[i]
-			if row then
-				row.PName.Text = e and e.name or "---"
-				row.Value.Text = e and (Config.FormatNumber(e.value) .. b.unit) or ""
-			end
-		end
-	end
-	local last, idx = 0, 0
 	while true do
-		if os.clock() - last >= (published and 60 or 8) then
-			last = os.clock()
-			pcall(refresh)
-		end
-		idx = idx % #BOARDS + 1
-		pcall(render, BOARDS[idx])
-		task.wait(10)
+		local ok, err = pcall(refresh)
+		if not ok then warn("[FarmLife] leaderboard refresh:", err) end
+		-- yeni qoşulan oyunçu 60 saniyə gözləməsin: LBVal hələ yoxdursa tez yenilə
+		local waited, limit = 0, published and 60 or 10
+		repeat
+			waited += task.wait(5)
+			local fresh = false
+			for player in pairs(ctx.sessions) do
+				if player:GetAttribute("LBVal_TotalEarned") == nil then fresh = true end
+			end
+		until waited >= limit or (fresh and waited >= (published and 20 or 5))
 	end
 end
 
@@ -635,14 +753,11 @@ function M.Init(c)
 	PorungaFX.Parent = remotes
 
 	local function added(p: Player)
-		sessionStart[p] = os.time()
 		task.spawn(recountBond)
 	end
 	Players.PlayerAdded:Connect(added)
 	for _, p in ipairs(Players:GetPlayers()) do added(p) end
 	Players.PlayerRemoving:Connect(function(p)
-		sessionStart[p] = nil
-		sessionClaimed[p] = nil
 		task.defer(recountBond)
 	end)
 

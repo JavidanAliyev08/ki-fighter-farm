@@ -172,8 +172,9 @@ local function updateBillboard()
 		pLbl.Text = "⚡ Power: " .. Config.FormatNumber(math.floor(fpow)) .. tp
 	end
 	if kLbl then
-		local tot = tkips > 0 and ("  •  Base: " .. Config.FormatNumber(math.floor(tkips)) .. " Ki/s") or ""
-		kLbl.Text = "💰 " .. Config.FormatNumber(math.floor(fkips)) .. " Ki/s" .. tot
+		-- rəqəmlər sahibin Ki səviyyəsi ilə (statue atributu KiTierMult)
+		local tot = tkips > 0 and ("  •  Base: " .. Config.FormatKi(math.floor(tkips), statue) .. " Ki/s") or ""
+		kLbl.Text = "💰 " .. Config.FormatKi(math.floor(fkips), statue) .. " Ki/s" .. tot
 	end
 end
 
@@ -398,7 +399,7 @@ local function spawnFighter(fid: string, level: number, variant: string)
 	local fxOn = VisualSettings.Get("WorldFX") ~= false
 	if fxOn then
 		Vfx.groundRing(standSpot.Position + V(0, 0.4, 0), kiColor, 20, 0.85, 1.1)
-		Vfx.burst("spark", standSpot.Position + V(0, 14, 0), GOLD_BRIGHT, Vfx.low() and 10 or 24, 1.5, 16)
+		Vfx.burst("spark", standSpot.Position + V(0, 14, 0), GOLD_BRIGHT, Vfx.low() and 10 or 24, 1.5)
 	end
 end
 
@@ -424,7 +425,7 @@ local function bindStatue(m: Model)
 	if not standSpot then return end
 
 	for _, attr in ipairs({ "FighterId", "FighterName", "FighterLevel", "FighterVariant", "FighterPower", "FighterKiPS", "OwnerName", "TeamPower", "TotalKiPS",
-		"FighterRank", "FighterTrait", "FighterWeapon", "FighterZk", "FighterMut", "FighterEvoP" }) do
+		"FighterRank", "FighterTrait", "FighterWeapon", "FighterZk", "FighterMut", "FighterEvoP", "KiTierMult" }) do
 		m:GetAttributeChangedSignal(attr):Connect(onStatueChanged)
 	end
 	onStatueChanged()
@@ -495,7 +496,7 @@ RunService.PreRender:Connect(function(dt: number)
 		live.nextFlexAt = now + 9 + math.random() * 4
 		if fxOn and dist < 200 then
 			Vfx.groundRing(standSpot.Position + V(0, 0.4, 0), live.kiColor, 19, 0.75, 0.95)
-			Vfx.burst("spark", standSpot.Position + V(0, 14, 0), GOLD_BRIGHT, Vfx.low() and 8 or 18, 1.4, 14)
+			Vfx.burst("spark", standSpot.Position + V(0, 14, 0), GOLD_BRIGHT, Vfx.low() and 8 or 18, 1.4)
 		end
 	end
 	if now < live.flexUntil then

@@ -1,7 +1,7 @@
 -- Script: ServerScriptService/KamiLookout
 -- Kami's Lookout (_build/KamiLookout.build.lua): Celestial Isle-dakı LookoutPad -> Arrival, ReturnPad -> Celestial Isle.
--- NPC-lər (görünüş: Shared/LookoutNpcs): Orun = fusion ustası (PiccoloSpot, prompt "PiccoloFusion" -> FusionUI.client.lua),
--- Lumi = bulud gözətçisi (DendeSpot, qısa söhbət). Fusion öyrənmək / etmək GameServer Actions FusionLearn / FusionDance.
+-- NPC-lər (görünüş: Shared/LookoutNpcs): Piccolo = fusion ustası (PiccoloSpot, prompt "PiccoloFusion" -> FusionUI.client.lua),
+-- Gohan = bulud gözətçisi (DendeSpot, qısa söhbət). Fusion öyrənmək / etmək GameServer Actions FusionLearn / FusionDance.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local LookoutNpcs = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("LookoutNpcs"))
@@ -111,20 +111,20 @@ local function setup()
 	end
 
 	-- köhnə NPC-ləri sil
-	for _, n in ipairs({ "Piccolo", "Dende", "Orun", "Lumi" }) do
+	for _, n in ipairs({ "Piccolo", "Dende", "Gohan" }) do
 		local old = L:FindFirstChild(n)
 		if old then old:Destroy() end
 	end
 	local ps = L:FindFirstChild("PiccoloSpot") :: BasePart?
 	if ps then
-		prompt(npc("Orun", ps, L), "PiccoloFusion", "Fusion Dance", "Master Orun", 16).KeyboardKeyCode = Enum.KeyCode.E
+		prompt(npc("Piccolo", ps, L), "PiccoloFusion", "Fusion Dance", "Piccolo", 16).KeyboardKeyCode = Enum.KeyCode.E
 	end
 	local ds = L:FindFirstChild("DendeSpot") :: BasePart?
 	if ds then
-		prompt(npc("Lumi", ds, L), "TalkLumi", "Talk", "Lumi (Cloud Keeper)", 14).Triggered:Connect(function(p)
-			story:FireClient(p, "Lumi", {
-				"Welcome to the Lookout! I light the lanterns and herd the clouds up here.",
-				"Master Orun is meditating at the edge. He knows the Fusion Dance...",
+		prompt(npc("Gohan", ds, L), "TalkGohan", "Talk", "Gohan (Lookout Guide)", 14).Triggered:Connect(function(p)
+			story:FireClient(p, "Gohan", {
+				"Welcome to the Lookout! The Time Chamber is where my father and I trained.",
+				"Piccolo can teach you the Fusion Dance. Look for him at the edge of the platform.",
 				"Bring him two fighters that belong together and he'll make them one!",
 			})
 		end)

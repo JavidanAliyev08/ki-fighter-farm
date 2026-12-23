@@ -21,7 +21,7 @@ local NEON = Color3.fromRGB(255, 170, 40)
 local LANTERN = Color3.fromRGB(120, 235, 255)
 local LIFT = Color3.fromRGB(80, 230, 255)
 local UNDER_LIGHT = Color3.fromRGB(255, 225, 170)
-local LAMP_STEP = 14    -- tavan lampaları arası məsafə
+local LAMP_STEP = 24    -- tavan lampaları arası məsafə (optimallaşdırılmış: artıq PointLight yükü olmadan bərabər işıq)
 
 local function mark(p: BasePart)
 	p:SetAttribute("FloorT", p.Transparency)
@@ -85,6 +85,8 @@ local function prepClone(c: Instance)
 			d:Destroy()
 		elseif d:IsA("SurfaceGui") or d:IsA("BillboardGui") then
 			d:SetAttribute("FloorGui", true)
+		elseif d:IsA("Light") then
+			d:SetAttribute("FloorLight", true)
 		elseif d:IsA("BasePart") then
 			mark(d)
 		end
@@ -178,9 +180,18 @@ local function buildPlot(plot: Model)
 		end
 		return false
 	end
+	local SKIP_DECOR = { FighterStand = true, Conveyor = true, Collector = true, Floor2 = true }
+	local function inSkipped(inst: Instance): boolean
+		local cur = inst
+		while cur and cur ~= plot do
+			if SKIP_DECOR[cur.Name] then return true end
+			cur = cur.Parent
+		end
+		return false
+	end
 	local copied = {}
 	for _, d in ipairs(plot:GetDescendants()) do
-		if d:IsA("BasePart") and d ~= base and not d:IsDescendantOf(pads) and not lockCovers[d]
+		if d:IsA("BasePart") and d ~= base and not d:IsDescendantOf(pads) and not lockCovers[d] and not inSkipped(d)
 			and not (d.Parent and d.Parent:IsA("Model") and d.Parent:FindFirstChildOfClass("Humanoid")) then
 			-- bütöv model (məs. fənər dirəyi) varsa onu bir dəfə köçür
 			local root: Instance = d
@@ -240,6 +251,7 @@ local function buildPlot(plot: Model)
 		end
 		l:SetAttribute("FloorLight", true)
 		l.Parent = parent
+		return l
 	end
 	local function ceilingLamps(cx: number, cz: number, w: number, d: number)
 		local nx = math.max(1, math.floor(w / LAMP_STEP + 0.5))
@@ -251,7 +263,9 @@ local function buildPlot(plot: Model)
 				local lamp = mk("CeilingLamp", Vector3.new(2.4, 0.3, 2.4), at(x, floorTop - 1.65, z), UNDER_LIGHT, Enum.Material.Neon, 0, false)
 				lamp.CanQuery = false
 				lamp:SetAttribute("FloorQ", false)
-				light("PointLight", lamp, H + 6, 1.8)
+				lamp:SetAttribute("NoFlicker", true)
+				local pl = light("PointLight", lamp, 22, 1.8)
+				if pl then pl:SetAttribute("NoFlicker", true) end
 			end
 		end
 	end

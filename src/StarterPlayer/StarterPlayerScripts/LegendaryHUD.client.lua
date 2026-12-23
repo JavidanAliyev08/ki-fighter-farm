@@ -1,8 +1,8 @@
 -- LocalScript: StarterPlayer/StarterPlayerScripts/LegendaryHUD
 -- Legendary Super Saiyan boss döyüşünün HUD-u (yalnız LegendaryState == "Fight" olanda):
 --   * animasiyalı HP bar: sürətli doluluq + gecikən "zərər izi", zərbədə titrəmə/ağ parıltı, axan parıltı
---   * Rage bar: dolduqca pulsasiya; Rage rejimində "IMMUNE" + geri sayım, bar tükənir, HP bar qırmızı olur
---   * drop plitələri (Shared/BossDrops): hər əşyanın sənin zərər payına görə canlı faizi
+--   * nazik Rage xətti; Rage rejimində barın içində "IMMUNE" + geri sayım, bar və ad qırmızı olur
+--   * kiçik droplar (Shared/BossDrops): ikon + zərər payına görə canlı faiz; düymə adları və zərər cədvəlini açır
 --   * taymer, sənin zərərin, replikalar (titrəyən böyük yazı), qələbə / məğlubiyyət banneri
 -- Məlumat: arena.LegendaryBoss.Anchor atributları + Remotes.LegendaryFX (Quote / Rage / Defeat / Escape).
 local Players = game:GetService("Players")
@@ -57,125 +57,98 @@ local root = Instance.new("Frame")
 root.Name = "BossBar"
 root.AnchorPoint = Vector2.new(0.5, 0)
 root.Position = UDim2.new(0.5, 0, 0, 118)
-root.Size = UDim2.new(0.5, 0, 0, 104)
+root.Size = UDim2.new(0.39, 0, 0, 104) -- telefonda sağdakı Events düyməsinə dəymir
 root.BackgroundTransparency = 1
 root.Parent = gui
-local sizeC = Instance.new("UISizeConstraint"); sizeC.MaxSize = Vector2.new(680, 104); sizeC.MinSize = Vector2.new(340, 104); sizeC.Parent = root
-local rootScale = Instance.new("UIScale"); rootScale.Parent = root
+local sizeC = Instance.new("UISizeConstraint"); sizeC.MaxSize = Vector2.new(620, 104); sizeC.MinSize = Vector2.new(340, 104); sizeC.Parent = root
 
-local nameLbl = label(root, "☠  " .. C.Name .. "  ☠", UDim2.new(1, 0, 0, 26), UDim2.new(), Color3.new(1, 1, 1))
-local nameGrad = Instance.new("UIGradient")
-nameGrad.Color = ColorSequence.new({ ColorSequenceKeypoint.new(0, RGB(210, 255, 190)), ColorSequenceKeypoint.new(0.5, GREEN), ColorSequenceKeypoint.new(1, RGB(40, 170, 70)) })
-nameGrad.Parent = nameLbl
+-- Bütün hissələr Body-nin içindədir: Studio-dakı FarmArcade BossBar-ın birbaşa uşaqlarının fonunu və çərçivəsini silir.
+local INK = RGB(12, 12, 24)
+local function box(parent, name, pos, size, col, tr, r)
+	local f = Instance.new("Frame")
+	f.Name, f.Position, f.Size = name, pos, size
+	f.BackgroundColor3, f.BackgroundTransparency, f.BorderSizePixel = col, tr, 0
+	f.Parent = parent
+	if r then corner(f, r) end
+	return f
+end
+local function txt(parent, text, pos, size, px, col, align, font)
+	local l = label(parent, text, size, pos, col, font or Enum.Font.GothamBold)
+	l.TextScaled, l.TextSize = false, px
+	l.TextXAlignment = Enum.TextXAlignment[align or "Left"]
+	local s = l:FindFirstChildOfClass("UIStroke") :: UIStroke
+	s.Thickness, s.Color = 1.2, INK
+	return l
+end
+
+local body = box(root, "Body", UDim2.new(), UDim2.new(1, 0, 0, 104), INK, 1)
+
+-- başlıq: ad | can faizi | vaxt | siyahı düyməsi
+local nameLbl = txt(body, C.Name, UDim2.new(), UDim2.new(1, -186, 0, 26), 21, Color3.new(1, 1, 1), "Left", Enum.Font.FredokaOne)
+nameLbl.TextTruncate = Enum.TextTruncate.AtEnd
+nameLbl.TextScaled = true -- dar ekranda ad kiçilir
+local nameCap = Instance.new("UITextSizeConstraint"); nameCap.MaxTextSize, nameCap.MinTextSize = 21, 14; nameCap.Parent = nameLbl
+local hpPct = txt(body, "", UDim2.new(1, -186, 0, -2), UDim2.fromOffset(90, 28), 27, Color3.new(1, 1, 1), "Right", Enum.Font.FredokaOne)
+local timerLbl = txt(body, "", UDim2.new(1, -90, 0, 2), UDim2.fromOffset(54, 24), 19, RGB(255, 222, 110), "Right", Enum.Font.FredokaOne)
+local infoBtn = Instance.new("TextButton")
+infoBtn.Name = "Info"
+infoBtn.Text = ""
+infoBtn.BackgroundTransparency = 1
+infoBtn.AnchorPoint = Vector2.new(1, 0)
+infoBtn.Position = UDim2.new(1, 8, 0, -7)
+infoBtn.Size = UDim2.fromOffset(44, 36) -- barmaq üçün görünən nişandan böyükdür
+infoBtn.ZIndex = 6
+infoBtn.Parent = body
+local infoIcon = box(infoBtn, "Icon", UDim2.new(1, -36, 0, 11), UDim2.fromOffset(28, 20), INK, 0.2, 6)
+for i = 0, 2 do box(infoIcon, "Row", UDim2.fromOffset(7, 5 + i * 4), UDim2.fromOffset(14, 2), Color3.new(1, 1, 1), 0) end
 
 -- HP bar
-local hpBack = Instance.new("Frame")
-hpBack.Name = "HP"
-hpBack.Position = UDim2.fromOffset(0, 30)
-hpBack.Size = UDim2.new(1, 0, 0, 28)
-hpBack.BackgroundColor3 = RGB(18, 20, 24)
+local hpBack = box(body, "HP", UDim2.fromOffset(0, 30), UDim2.new(1, 0, 0, 22), INK, 0.15, 6)
 hpBack.ClipsDescendants = true
-hpBack.Parent = root
-corner(hpBack, 8)
-local hpStroke = stroke(hpBack, GREEN, 2.5)
-local trail = Instance.new("Frame")
-trail.Name = "Trail"
-trail.Size = UDim2.fromScale(1, 1)
-trail.BackgroundColor3 = RGB(255, 240, 160)
-trail.BorderSizePixel = 0
-trail.Parent = hpBack
-corner(trail, 8)
-local fill = Instance.new("Frame")
-fill.Name = "Fill"
-fill.Size = UDim2.fromScale(1, 1)
-fill.BackgroundColor3 = Color3.new(1, 1, 1)
-fill.BorderSizePixel = 0
-fill.Parent = hpBack
-corner(fill, 8)
+local hpStroke = stroke(hpBack, GREEN, 1.5)
+local trail = box(hpBack, "Trail", UDim2.new(), UDim2.fromScale(1, 1), RGB(255, 60, 50), 0, 6)
+local fill = box(hpBack, "Fill", UDim2.new(), UDim2.fromScale(1, 1), Color3.new(1, 1, 1), 0, 6)
 local fillGrad = Instance.new("UIGradient")
 fillGrad.Rotation = 90
 fillGrad.Parent = fill
-local shine = Instance.new("Frame")
-shine.Name = "Shine"
-shine.Size = UDim2.new(0.18, 0, 1, 0)
-shine.BackgroundColor3 = Color3.new(1, 1, 1)
-shine.BackgroundTransparency = 0.75
-shine.BorderSizePixel = 0
-shine.Parent = fill
+local shine = box(fill, "Shine", UDim2.new(), UDim2.new(0.18, 0, 1, 0), Color3.new(1, 1, 1), 0.85)
 local shineGrad = Instance.new("UIGradient")
 shineGrad.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.5, 0), NumberSequenceKeypoint.new(1, 1) })
 shineGrad.Parent = shine
-local hitFlash = Instance.new("Frame")
-hitFlash.Size = UDim2.fromScale(1, 1)
-hitFlash.BackgroundColor3 = Color3.new(1, 1, 1)
-hitFlash.BackgroundTransparency = 1
-hitFlash.BorderSizePixel = 0
+for q = 1, 3 do -- 25 / 50 / 75% bölgüləri
+	box(hpBack, "Tick", UDim2.new(q / 4, -1, 0, 0), UDim2.new(0, 1, 1, 0), INK, 0.55).ZIndex = 2
+end
+local hitFlash = box(hpBack, "Flash", UDim2.new(), UDim2.fromScale(1, 1), Color3.new(1, 1, 1), 1)
 hitFlash.ZIndex = 3
-hitFlash.Parent = hpBack
-local hpText = label(hpBack, "", UDim2.new(1, -16, 1, -6), UDim2.fromOffset(8, 3), Color3.new(1, 1, 1), Enum.Font.GothamBold)
+local hpText = txt(hpBack, "", UDim2.new(), UDim2.fromScale(1, 1), 15, Color3.new(1, 1, 1), "Center", Enum.Font.FredokaOne) -- "312B / 500B" və ya "IMMUNE 5.1s"
 hpText.ZIndex = 4
-local immuneLbl = label(hpBack, "IMMUNE", UDim2.new(1, 0, 1, -4), UDim2.fromOffset(0, 2), RGB(255, 230, 230))
-immuneLbl.ZIndex = 5
-immuneLbl.Visible = false
 
--- Rage bar
-local rageBack = Instance.new("Frame")
-rageBack.Name = "Rage"
-rageBack.Position = UDim2.new(0, 64, 0, 64)
-rageBack.Size = UDim2.new(1, -64, 0, 14)
-rageBack.BackgroundColor3 = RGB(24, 14, 18)
+-- Rage xətti
+local rageBack = box(body, "Rage", UDim2.fromOffset(0, 56), UDim2.new(1, 0, 0, 6), INK, 0.2, 3)
 rageBack.ClipsDescendants = true
-rageBack.Parent = root
-corner(rageBack, 7)
-local rageStroke = stroke(rageBack, RGB(160, 60, 200), 2)
-local rageFill = Instance.new("Frame")
-rageFill.Size = UDim2.fromScale(0, 1)
-rageFill.BackgroundColor3 = Color3.new(1, 1, 1)
-rageFill.BorderSizePixel = 0
-rageFill.Parent = rageBack
-corner(rageFill, 7)
+local rageFill = box(rageBack, "Fill", UDim2.new(), UDim2.fromScale(0, 1), Color3.new(1, 1, 1), 0, 3)
 local rageGrad = Instance.new("UIGradient")
 rageGrad.Color = ColorSequence.new(RGB(150, 60, 255), RAGE)
 rageGrad.Parent = rageFill
-local rageLbl = label(root, "RAGE", UDim2.fromOffset(58, 16), UDim2.fromOffset(0, 63), RGB(220, 120, 255))
 
--- alt sətir: taymer + sənin zərərin
-local timerLbl = label(root, "", UDim2.new(0.35, 0, 0, 18), UDim2.fromOffset(0, 84), Color3.new(1, 1, 1), Enum.Font.GothamBold)
-timerLbl.TextXAlignment = Enum.TextXAlignment.Left
-local dmgLbl = label(root, "", UDim2.new(0.65, 0, 0, 18), UDim2.new(0.35, 0, 0, 84), RGB(255, 230, 120), Enum.Font.GothamBold)
-dmgLbl.TextXAlignment = Enum.TextXAlignment.Right
+-- kiçik droplar: ikon + faiz
+local dropRow = box(body, "Rewards", UDim2.fromOffset(-2, 69), UDim2.new(1, 4, 0, 34), INK, 1)
+local dropStrip = BossDropsUI.new(dropRow, true)
 
--- Drop plitələri: boss bar-ının altında, faizlər zərər payına görə canlı dəyişir
-local dropHead = label(root, "", UDim2.new(0.5, 0, 0, 15), UDim2.fromOffset(0, 107), RGB(255, 225, 120), Enum.Font.GothamBlack)
-dropHead.TextXAlignment = Enum.TextXAlignment.Left
-local dropSure = label(root, "", UDim2.new(0.5, 0, 0, 15), UDim2.new(0.5, 0, 0, 107), RGB(150, 255, 170), Enum.Font.GothamBold)
-dropSure.TextXAlignment = Enum.TextXAlignment.Right
-local dropRow = Instance.new("Frame")
-dropRow.Name = "Drops"
-dropRow.BackgroundTransparency = 1
-dropRow.Position = UDim2.fromOffset(0, 127)
-dropRow.Size = UDim2.new(1, 0, 0, 70)
-dropRow.Parent = root
-local dropStrip = BossDropsUI.new(dropRow)
-
--- Damage cədvəli: drop-ların altında, hər oyunçunun zərər faizi (sənin sətrin sarı)
-local boardLbl = Instance.new("TextLabel")
-boardLbl.Name = "Board"
-boardLbl.BackgroundTransparency = 1
-boardLbl.Position = UDim2.new(0, 0, 0, 204)
-boardLbl.Size = UDim2.new(1, 0, 0, 130)
-boardLbl.Font = Enum.Font.GothamBold
-boardLbl.TextSize = 15
-boardLbl.RichText = true
-boardLbl.TextXAlignment = Enum.TextXAlignment.Left
-boardLbl.TextYAlignment = Enum.TextYAlignment.Top
-boardLbl.TextColor3 = Color3.new(1, 1, 1)
-boardLbl.Text = ""
-local boardStroke = Instance.new("UIStroke")
-boardStroke.Thickness = 1.5
-boardStroke.Color = RGB(5, 10, 5)
-boardStroke.Parent = boardLbl
-boardLbl.Parent = root
+-- siyahı (düymə ilə açılır): zərər cədvəli, drop adları, hər qalibin aldığı
+local details = box(body, "Details", UDim2.new(1, 0, 0, 111), UDim2.fromOffset(270, 0), RGB(16, 17, 32), 0.12, 8)
+details.AnchorPoint = Vector2.new(1, 0)
+details.AutomaticSize = Enum.AutomaticSize.Y
+details.Visible = false
+local pad = Instance.new("UIPadding")
+pad.PaddingTop, pad.PaddingBottom, pad.PaddingLeft, pad.PaddingRight = UDim.new(0, 8), UDim.new(0, 8), UDim.new(0, 10), UDim.new(0, 10)
+pad.Parent = details
+local detailLbl = txt(details, "", UDim2.new(), UDim2.fromScale(1, 0), 14, Color3.new(1, 1, 1))
+detailLbl.AutomaticSize = Enum.AutomaticSize.Y
+detailLbl.RichText = true
+detailLbl.LineHeight = 1.15
+detailLbl.TextYAlignment = Enum.TextYAlignment.Top
+infoBtn.Activated:Connect(function() details.Visible = not details.Visible end)
 
 -- replika
 local quoteLbl = label(gui, "", UDim2.new(0.8, 0, 0, 46), UDim2.new(0.1, 0, 0, 324), GREEN)
@@ -204,14 +177,14 @@ local quoteUntil, quoteStart, quoteRage = 0, 0, false
 ---------------------------------------------------------------- boss profilləri (Broly / Goku Black)
 local PROFILES = {
 	Broly = {
-		name = C.Name, main = C.Colors.Green, rage = C.Colors.Rage, rageWord = "RAGE", immune = "RAGE MODE  —  IMMUNE",
+		name = C.Name, main = C.Colors.Green, rage = C.Colors.Rage,
 		arena = "LegendaryArena", boss = "LegendaryBoss", state = "LegendaryState", dmg = "LegendaryDamage",
 		drops = "legendary", shards = TraitConfig.Shards.legendary,
 		defeat = "THE LEGENDARY SUPER SAIYAN IS DEFEATED!", escape = "TIME'S UP - HE WAS TOO STRONG...",
 		rageQuotes = { Rage = true, Gogeta = true }, grad = { RGB(210, 255, 190), C.Colors.Green, RGB(40, 170, 70) },
 	},
 	Black = {
-		name = BC.Name, main = RGB(190, 110, 255), rage = BC.Colors.Rage, rageWord = "WRATH", immune = "DIVINE WRATH  —  IMMUNE",
+		name = BC.Name, main = RGB(190, 110, 255), rage = BC.Colors.Rage,
 		arena = "BlackGokuArena", boss = "BlackGokuBoss", state = "BlackGokuState", dmg = "BlackGokuDamage",
 		drops = "blackgoku", shards = BC.Reward.shards,
 		defeat = "GOKU BLACK IS DEFEATED!", escape = "GOKU BLACK VANISHED THROUGH TIME...",
@@ -229,8 +202,8 @@ local function applyProfile(p)
 	if prof == p then return end
 	prof = p
 	GREEN, RAGE = p.main, p.rage
-	nameLbl.Text = "☠  " .. p.name .. "  ☠"
-	nameGrad.Color = ColorSequence.new({ ColorSequenceKeypoint.new(0, p.grad[1]), ColorSequenceKeypoint.new(0.5, p.grad[2]), ColorSequenceKeypoint.new(1, p.grad[3]) })
+	nameLbl.Text = p.name
+	nameLbl.TextColor3 = p.grad[1]
 	rageGrad.Color = ColorSequence.new(RGB(150, 60, 255), RAGE)
 	anchor = nil
 	lastHp = nil
@@ -294,6 +267,7 @@ end)
 
 ---------------------------------------------------------------- hər kadr
 local lastBoardRaw, lastKills = nil, nil
+local boardText, dropText = "", ""
 local function esc(s: string): string
 	return (s:gsub("&", "&amp;"):gsub("<", "&lt;"):gsub(">", "&gt;"))
 end
@@ -304,15 +278,15 @@ local function updateBoardText(a: BasePart)
 	lastBoardRaw, lastKills = raw, kills
 	local ok, rows = pcall(HttpService.JSONDecode, HttpService, raw)
 	if not ok or type(rows) ~= "table" then rows = {} end
-	local lines = { ('<b>⚔ DAMAGE</b>   <font color="#9AA0B0">Kills: %d</font>'):format(kills) }
+	local lines = { ('<b>DAMAGE</b>   <font color="#A0A8C4">Kills %d</font>'):format(kills) }
 	if #rows == 0 then
 		table.insert(lines, '<font color="#9AA0B0">No hits yet - fight!</font>')
 	end
 	for i, r in ipairs(rows) do
 		local color = r.n == player.DisplayName and "#FFE060" or "#FFFFFF"
-		table.insert(lines, ('<font color="%s">%d. %s  —  %.1f%%</font>'):format(color, i, esc(tostring(r.n)), tonumber(r.p) or 0))
+		table.insert(lines, ('<font color="%s">%d. %s  %.1f%%</font>'):format(color, i, esc(tostring(r.n)), tonumber(r.p) or 0))
 	end
-	boardLbl.Text = table.concat(lines, "\n")
+	boardText = table.concat(lines, "\n")
 end
 
 -- serverdəki pay ilə eyni: öz zərərin / bütün oyunçuların zərəri (atributlar replikasiya olunur)
@@ -322,15 +296,18 @@ local function updateDrops(t: number)
 	nextDropAt, dropProf = t + 0.3, prof
 	local my, total = tonumber(player:GetAttribute(prof.dmg)) or 0, 0
 	for _, p in ipairs(Players:GetPlayers()) do total += tonumber(p:GetAttribute(prof.dmg)) or 0 end
-	if my > 0 and total > 0 then
-		local share = my / total
-		dropHead.Text = ("🎁 YOUR DROPS  •  %.1f%% of damage"):format(share * 100)
-		dropStrip.set(BossDrops.Event(prof.drops, share))
-	else
-		dropHead.Text = "🎁 MAX DROPS  •  deal 25%+ of damage"
-		dropStrip.set(BossDrops.Event(prof.drops, 1))
+	local share = (my > 0 and total > 0) and my / total or nil
+	local rows = BossDrops.Event(prof.drops, share or 1)
+	dropStrip.set(rows)
+	if not details.Visible then return end
+	local lines = { share and ('<b>DROPS</b>   <font color="#A0A8C4">%.1f%% damage share</font>'):format(share * 100)
+		or '<b>DROPS</b>   <font color="#A0A8C4">best odds at 25%+ damage</font>' }
+	for _, r in ipairs(rows) do
+		table.insert(lines, ('<font color="#%s">%s</font>  %s'):format(r.color:Lerp(Color3.new(1, 1, 1), 0.35):ToHex(), esc(r.name) .. (r.count > 1 and " x" .. r.count or ""),
+			r.chance > 0 and BossDrops.Percent(r.chance) or ("needs %d%% damage"):format(math.floor((r.needShare or 0) * 100 + 0.5))))
 	end
-	dropSure.Text = ("100%%:  💰 Ki  •  🔮 %d  •  ⚡ Zenkai XP"):format(prof.shards)
+	table.insert(lines, ('<font color="#A0A8C4">Always: Ki, %d Shards, Zenkai XP</font>'):format(prof.shards))
+	dropText = table.concat(lines, "\n")
 end
 
 -- bu oyunçu hələ Phase 2 cutscene-inə baxır (başqası skip edib, boss artıq "Fight"-dadır): bar cutscene-in üstünə çıxmasın
@@ -390,7 +367,7 @@ RunService.RenderStepped:Connect(function(dt)
 		local chunk = (lastHp - hp) / maxHp
 		dmgPending += lastHp - hp
 		CombatFx.bossHit(0.35 + chunk * 60)
-		trailHoldUntil = t + 0.45
+		trailHoldUntil = t + 0.5
 		hitFlash.BackgroundTransparency = math.max(0.55, 1 - chunk * 40)
 		if chunk > 0.004 then
 			shakeT, shakeAmp = t, math.min(6, 2 + chunk * 400)
@@ -418,35 +395,25 @@ RunService.RenderStepped:Connect(function(dt)
 	hitFlash.BackgroundTransparency = math.min(1, hitFlash.BackgroundTransparency + dt * 3)
 	shine.Position = UDim2.fromScale(((t * 0.45) % 1.4) - 0.2, 0)
 
-	-- rəng: HP-yə görə yaşıl -> sarı -> qırmızı; rage-də tünd qırmızı nəbz
+	-- rəng: bossun öz rəngi, 35%-dən aşağı qırmızıya keçir; rage-də tünd qırmızı nəbz
 	local hpColor
 	if raging then
 		local p = 0.5 + 0.5 * math.sin(t * 10)
 		hpColor = RGB(150, 20, 30):Lerp(RAGE, p)
-	elseif frac > 0.5 then
-		hpColor = RGB(255, 220, 60):Lerp(GREEN, (frac - 0.5) * 2)
 	else
-		hpColor = RGB(255, 60, 50):Lerp(RGB(255, 220, 60), frac * 2)
+		hpColor = GREEN:Lerp(RGB(255, 60, 50), math.clamp((0.35 - frac) / 0.2, 0, 1))
 	end
 	fillGrad.Color = ColorSequence.new(hpColor:Lerp(Color3.new(1, 1, 1), 0.25), hpColor:Lerp(Color3.new(0, 0, 0), 0.25))
 	hpStroke.Color = raging and RAGE or GREEN
-	hpText.Text = ("%s / %s   •   %.1f%%"):format(fmt(math.floor(hp)), fmt(maxHp), frac * 100)
-	immuneLbl.Visible = raging
-	if raging then
-		immuneLbl.Text = ("%s  %.1fs"):format(prof.immune, rageUntil - now)
-		immuneLbl.TextTransparency = 0.15 + 0.35 * (0.5 + 0.5 * math.sin(t * 12))
-		hpText.TextTransparency = 1
-	else
-		hpText.TextTransparency = 0
-	end
+	-- son zərbələr qırmızı görünür; bar özü qırmızı olanda iz açıq rəngdədir
+	trail.BackgroundColor3 = (raging or frac < 0.35) and RGB(255, 240, 190) or RGB(255, 60, 50)
+	hpPct.Text = ("%.1f%%"):format(frac * 100)
+	hpText.Text = raging and ("IMMUNE  %.1fs"):format(rageUntil - now) or ("%s / %s"):format(fmt(math.floor(hp)), fmt(maxHp))
+	nameLbl.TextColor3 = raging and RAGE:Lerp(Color3.new(1, 1, 1), 0.3 + 0.25 * math.sin(t * 10)) or prof.grad[1]
 
 	-- rage bar
 	rageFill.Size = UDim2.fromScale(math.clamp(rage, 0, 1), 1)
-	local full = rage > 0.85 or raging
-	rageStroke.Color = full and RAGE:Lerp(Color3.new(1, 1, 1), 0.5 + 0.5 * math.sin(t * 14)) or RGB(160, 60, 200)
-	rageStroke.Thickness = full and 3 or 2
-	rageLbl.TextColor3 = raging and RAGE or RGB(220, 120, 255)
-	rageLbl.Text = raging and (prof.rageWord .. "!") or prof.rageWord
+	rageBack.BackgroundColor3 = (rage > 0.85 or raging) and INK:Lerp(RAGE, 0.35 + 0.35 * math.sin(t * 14)) or INK
 	rageGrad.Offset = Vector2.new(raging and math.sin(t * 6) * 0.3 or 0, 0)
 
 	-- taymer + zərər
@@ -455,19 +422,20 @@ RunService.RenderStepped:Connect(function(dt)
 	if anchor:GetAttribute("TimePaused") == true then -- Goku Black Phase 1 sonu: taymer donub
 		left = tonumber(anchor:GetAttribute("TimeLeft")) or 0
 	end
-	timerLbl.Text = anchor:GetAttribute("EndsAt") and ("⏱ " .. clock(left)) or "⏱ waiting for challengers"
-	timerLbl.TextColor3 = left < 30 and RAGE or Color3.new(1, 1, 1)
+	timerLbl.Text = anchor:GetAttribute("EndsAt") and clock(left) or "--:--"
+	timerLbl.TextColor3 = left < 30 and RAGE or RGB(255, 222, 110)
 	local my = player:GetAttribute(prof.dmg) or 0
-	dmgLbl.Text = ("Your damage: %s  (%.1f%%)"):format(fmt(my), my / maxHp * 100)
 	updateBoardText(anchor)
 	updateDrops(t)
+	if details.Visible then
+		detailLbl.Text = ('Your damage  <font color="#FFDE6E">%s</font>\n\n%s\n\n%s'):format(fmt(my), boardText, dropText)
+	end
 
 	-- titrəmə
 	local k = math.max(0, 1 - (t - shakeT) / 0.5)
 	local amp = shakeAmp * k * k
 	root.Position = UDim2.new(0.5, math.noise(t * 40, 1) * amp * 2, 0, 118 + math.noise(t * 40, 2) * amp * 2)
 	root.Rotation = math.noise(t * 30, 3) * amp * 0.3
-	rootScale.Scale = 1 + (raging and 0.03 * math.sin(t * 8) or 0)
 
 	-- replika: titrəyir, sonra sönür
 	if t < quoteUntil then

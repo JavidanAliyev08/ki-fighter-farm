@@ -16,7 +16,7 @@ local NEAR, LOOK, RATE = 70, 24, 1 / 30
 
 type Npc = { m: Model, ph: number, ready: boolean, dirty: boolean, active: boolean, last: number, yaw: number, pitch: number,
 	parts: { BasePart }, base: { CFrame }, rel: { CFrame }, isHead: { boolean }, hip: CFrame, neckInHip: CFrame, eye: Vector3,
-	failed: boolean }
+	ps: { BasePart }, cs: { CFrame }, failed: boolean }
 
 local npcs: { Npc } = {}
 local known = setmetatable({}, { __mode = "k" })
@@ -37,14 +37,15 @@ end
 local function restore(n: Npc)
 	if not n.active then return end
 	n.active = false
-	local ps, cs = {}, {}
+	table.clear(n.ps)
+	table.clear(n.cs)
 	for i, p in n.parts do
 		if p.Parent then
-			table.insert(ps, p)
-			table.insert(cs, n.base[i])
+			table.insert(n.ps, p)
+			table.insert(n.cs, n.base[i])
 		end
 	end
-	if #ps > 0 then workspace:BulkMoveTo(ps, cs, Enum.BulkMoveMode.FireCFrameChanged) end
+	if #n.ps > 0 then workspace:BulkMoveTo(n.ps, n.cs, Enum.BulkMoveMode.FireCFrameChanged) end
 end
 
 -- measure the statue once (it must stand in its home pose)
@@ -52,8 +53,13 @@ local function setup(n: Npc): boolean
 	local m = n.m
 	local parts, base = {}, {}
 	local faceSum, faceN = Vector3.zero, 0
+	-- Use authored sections for statues with tall hair, broad collars or long sleeves.
+	local pose: {[BasePart]: string} = {}
 	for _, d in m:GetDescendants() do
 		if d:IsA("BasePart") and d.Anchored then
+			local group = if d.Parent then d.Parent:GetAttribute("NpcPoseGroup") else nil
+			if group == "Fixed" then continue end
+			if group == "Head" or group == "Torso" then pose[d] = group end
 			table.insert(parts, d)
 			table.insert(base, d.CFrame)
 			if isFace(d.Name) then
@@ -74,7 +80,7 @@ local function setup(n: Npc): boolean
 	end
 	local hs, hn = Vector3.zero, 0
 	for _, p in parts do
-		if p.Position.Y > neckY and near(p.Position, face, 0.3 * h) then
+		if pose[p] == "Head" or (not pose[p] and p.Position.Y > neckY and near(p.Position, face, 0.3 * h)) then
 			hs += p.Position
 			hn += 1
 		end
@@ -86,8 +92,8 @@ local function setup(n: Npc): boolean
 	local keep, keepBase, rel, isHead = {}, {}, {}, {}
 	for i, p in parts do
 		local q = p.Position
-		local head = q.Y > neckY and near(q, headC, 0.3 * h)
-		if head or q.Y > hipY then
+		local head = pose[p] == "Head" or (not pose[p] and q.Y > neckY and near(q, headC, 0.3 * h))
+		if head or pose[p] == "Torso" or (q.Y > hipY and near(q, headC, 0.45 * h)) then
 			table.insert(keep, p)
 			table.insert(keepBase, base[i])
 			table.insert(isHead, head)
@@ -107,7 +113,7 @@ local function track(m: Instance)
 	known[m] = true
 	local n: Npc = { m = m, ph = math.random() * 6, ready = false, dirty = false, active = false, last = 0, yaw = 0, pitch = 0,
 		parts = {}, base = {}, rel = {}, isHead = {}, hip = CFrame.identity, neckInHip = CFrame.identity, eye = m:GetPivot().Position,
-		failed = false }
+		ps = {}, cs = {}, failed = false }
 	-- streaming adds parts later: measure again from the home pose
 	m.DescendantAdded:Connect(function(d) if d:IsA("BasePart") then n.dirty = true end end)
 	table.insert(npcs, n)
@@ -138,19 +144,20 @@ local function step(n: Npc, t: number, dt: number, eye: Vector3?)
 	n.yaw += (yawT - n.yaw) * k
 	n.pitch += (pitchT - n.pitch) * k
 	local neck = hip * n.neckInHip * CFrame.Angles(0, n.yaw, 0) * CFrame.Angles(n.pitch, 0, 0)
-	local ps, cs = {}, {}
+	table.clear(n.ps)
+	table.clear(n.cs)
 	for i, p in n.parts do
 		if p.Parent then
-			table.insert(ps, p)
-			table.insert(cs, (if n.isHead[i] then neck else hip) * n.rel[i])
+			table.insert(n.ps, p)
+			table.insert(n.cs, (if n.isHead[i] then neck else hip) * n.rel[i])
 		end
 	end
-	if #ps > 0 then workspace:BulkMoveTo(ps, cs, Enum.BulkMoveMode.FireCFrameChanged) end
+	if #n.ps > 0 then workspace:BulkMoveTo(n.ps, n.cs, Enum.BulkMoveMode.FireCFrameChanged) end
 	n.active = true
 end
 
 local lastT = os.clock()
-RunService.RenderStepped:Connect(function()
+RunService.PreRender:Connect(function()
 	local t = os.clock()
 	local dt = math.min(t - lastT, 0.1)
 	lastT = t

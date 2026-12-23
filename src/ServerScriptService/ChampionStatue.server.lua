@@ -24,7 +24,7 @@ local function ownerStats(ownerId: number): (string, number, number)
 	local tp = math.max(0, tonumber(p:GetAttribute("PowerLevel")) or 0)
 	local ls = p:FindFirstChild("leaderstats")
 	local kpsVal = ls and ls:FindFirstChild("Ki/s")
-	local kps = (kpsVal and kpsVal:IsA("ValueBase")) and (tonumber(kpsVal.Value) or 0) or 0
+	local kps = (kpsVal and kpsVal:IsA("ValueBase")) and (tonumber(kpsVal.Value) or 0) / Config.KiMult(p) or 0
 	return p.DisplayName, tp, math.max(0, kps)
 end
 
@@ -125,8 +125,9 @@ local function updatePlaque(statue: Model, best, ownerName: string, teamPower: n
 		powerLbl.Text = "⚡ Power: " .. Config.FormatNumber(math.floor(best.power)) .. tpStr
 	end
 	if kiLbl and kiLbl:IsA("TextLabel") then
-		local totStr = totalKiPS > 0 and ("  •  Base: " .. Config.FormatNumber(math.floor(totalKiPS)) .. " Ki/s") or ""
-		kiLbl.Text = "💰 " .. Config.FormatNumber(math.floor(best.kiRate)) .. " Ki/s" .. totStr
+		local owner = Players:GetPlayerByUserId(best.ownerId) -- rəqəmlər sahibin Ki səviyyəsi ilə
+		local totStr = totalKiPS > 0 and ("  •  Base: " .. Config.FormatKi(math.floor(totalKiPS), owner) .. " Ki/s") or ""
+		kiLbl.Text = "💰 " .. Config.FormatKi(math.floor(best.kiRate), owner) .. " Ki/s" .. totStr
 	end
 end
 
@@ -146,6 +147,7 @@ local function refresh()
 		setAttrIfChanged(statue, "FighterPower", best.power)
 		setAttrIfChanged(statue, "FighterKiPS", best.kiRate)
 		setAttrIfChanged(statue, "OwnerUserId", best.ownerId)
+		setAttrIfChanged(statue, "KiTierMult", Config.KiMult(Players:GetPlayerByUserId(best.ownerId))) -- sahibin Ki səviyyəsi (klient Config.FormatKi(n, statue))
 		setAttrIfChanged(statue, "OwnerName", oName)
 		setAttrIfChanged(statue, "TeamPower", tp)
 		setAttrIfChanged(statue, "TotalKiPS", totKi)

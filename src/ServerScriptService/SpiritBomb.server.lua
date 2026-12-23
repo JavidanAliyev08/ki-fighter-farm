@@ -1,6 +1,7 @@
 -- Script: ServerScriptService/SpiritBomb
 -- Spirit Bomb (SpiritBombConfig): Remotes.SpiritBomb (client -> server: "Start" | "Give"; server -> hamı: "Launch", data / "Fizzle").
 -- Vəziyyət workspace atributlarında (bütün client-lər görür): SB_Active, SB_Energy, SB_Need, SB_Ends, SB_By, SB_Boss, SB_ReadyAt.
+local GameConfig = require(game:GetService("ReplicatedStorage"):WaitForChild("Shared"):WaitForChild("GameConfig"))
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ServerStorage = game:GetService("ServerStorage")
@@ -77,8 +78,8 @@ local function finish(success: boolean)
 			if p.Parent then
 				local ki = math.max(C.MinReward, math.floor((tonumber(api("GetIncome", p)) or 0) * C.RewardSeconds))
 				api("AddKi", p, ki)
-				Notify.Send(p, ok and ("🙌 SPIRIT BOMB HIT! -" .. math.floor(frac * 100) .. "% boss HP. Thanks for your energy: +" .. ki .. " Ki")
-					or ("🙌 The boss blocked the Spirit Bomb with his aura! You still get +" .. ki .. " Ki for helping"), ok and "success" or "info")
+				Notify.Send(p, ok and ("🙌 SPIRIT BOMB HIT! -" .. math.floor(frac * 100) .. "% boss HP. Thanks for your energy: +" .. GameConfig.FormatKi(ki, p) .. " Ki")
+					or ("🙌 The boss blocked the Spirit Bomb with his aura! You still get +" .. GameConfig.FormatKi(ki, p) .. " Ki for helping"), ok and "success" or "info")
 			end
 		end
 	end)

@@ -11,21 +11,9 @@ local UserInputService = game:GetService("UserInputService")
 
 local ButtonStyle = {}
 -- one shared click sound for every button
-local clickSound: Sound? = nil
+local GameAudio = require(script.Parent:WaitForChild("GameAudio"))
 local function click()
-	if not clickSound then
-		local s = Instance.new("Sound")
-		s.Name = "UIClick"
-		s.SoundId = "rbxasset://sounds/electronicpingshort.wav"
-		s.Volume = 0.35
-		s.PlaybackSpeed = 1.15
-		s.Parent = game:GetService("SoundService")
-		clickSound = s
-	end
-	local s = clickSound :: Sound
-	s.PlaybackSpeed = 1.1 + math.random() * 0.1
-	s.TimePosition = 0
-	s:Play()
+	GameAudio.sfx("click")
 end
 
 local function darker(c: Color3, a: number): Color3 return c:Lerp(Color3.new(0, 0, 0), a) end

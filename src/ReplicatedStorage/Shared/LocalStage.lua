@@ -67,9 +67,11 @@ local function build()
 	return { folder = m, glow = glow, rim = r, key = k }
 end
 
-function LocalStage.open(color: Color3)
+function LocalStage.open(color: Color3, light: number?) -- light = strength of the two spots (1 = normal)
 	if open then return nil end
 	set = set or build()
+	set.key.Brightness = 2.2 * (light or 1)
+	set.rim.Brightness = 3 * (light or 1)
 	local cc = Instance.new("ColorCorrectionEffect")
 	cc.Name = "KFF_StageCC"
 	cc.Contrast, cc.Saturation = 0.08, 0.08

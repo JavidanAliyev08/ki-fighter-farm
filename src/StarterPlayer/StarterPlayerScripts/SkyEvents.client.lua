@@ -76,6 +76,7 @@ end
 local thunder = Instance.new("Sound")
 thunder.SoundId = "rbxasset://sounds/HalloweenThunder.wav"
 thunder.Volume = 0.35
+require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("GameAudio")).adopt(thunder, "SFX")
 thunder.Parent = SoundService
 local function flash(col: Color3)
 	cc.Brightness = 0.35

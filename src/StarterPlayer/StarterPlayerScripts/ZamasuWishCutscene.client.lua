@@ -22,6 +22,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local C = require(Shared:WaitForChild("BlackGokuConfig"))
 local Models = require(Shared:WaitForChild("CalamityModels"))
 local Rig = require(Shared:WaitForChild("FighterRig"))
+local GameAudio = require(Shared:WaitForChild("GameAudio"))
 local Remotes = ReplicatedStorage:WaitForChild("Remotes")
 local SummonEvent = Remotes:WaitForChild("BlackGokuSummon") :: RemoteEvent
 local FightEvent = Remotes:WaitForChild("BlackGokuFight") :: RemoteEvent
@@ -114,7 +115,23 @@ local B_SMIRK = pose({ chest = V(0.02, 0, 0), head = V(-0.05, 0, 0), uaR = V(0.0
 local B_KEYS = { { 24.45, B_HUNCH }, { 25.6, B_HUNCH }, { 27.2, B_HANDS }, { 32.4, B_HANDS }, { 33.0, B_LAUGH }, { 37.4, B_LAUGH }, { 38.2, B_SMIRK }, { 60, B_SMIRK } }
 
 ---------------------------------------------------------------- köməkçilər
+local score: any = nil -- GameAudio.scene
+local CUES: { [string]: () -> () } = {
+	Ambience = function() score:loop("wind", { vol = 0.8, fade = 2 }) score:music("wish", { fade = 2 }) end,
+	Shenron = function() score:sfx("dragonRoar", { vol = 0.7 }) score:sfx("thunder", { vol = 0.6 }) end,
+	Wish = function() score:sfx("gong", { vol = 0.5, pitch = 0.8 }) end,
+	Granted = function() score:sfx("dragonRoar") score:sfx("riser") end,
+	Swap = function() score:sfx("transform") score:sfx("bass") score:sfx("magic") end,
+	Fascinating = function() score:quiet(1.5) score:sfx("heartbeat") end,
+	Laugh = function()
+		score:sfx("evilLaugh", { pitch = 0.95 })
+		score:music("black", { fade = 1.5 })
+		score:loop("crackle", { vol = 0.6 })
+	end,
+	Guests = function() score:sfx("bass", { vol = 0.7 }) end,
+}
 local function sfx(name: string)
+	if score and CUES[name] then CUES[name]() end
 	local folder = ReplicatedStorage:FindFirstChild("Sounds")
 	local src = folder and folder:FindFirstChild("ZamasuWish_" .. name)
 	if src and src:IsA("Sound") then
@@ -196,6 +213,8 @@ local function play(info)
 	---------------------------------------------------------------- səhnə (t=1.0-da workspace-ə qoyulur, ekran qara olanda)
 	local folder = Instance.new("Folder")
 	folder.Name = "KFF_ZamasuWish"
+	score = GameAudio.scene("ZamasuWish")
+	score:bind(folder)
 	local zam = Models.Zamasu(zCF, SCALE)
 	zam.Parent = folder
 	local blk = Models.GokuBlack(zCF, SCALE)

@@ -2,7 +2,7 @@
 -- Lore əlavələri (server: GameServer Actions, UI: ExtrasUI.client.lua):
 --   Dragon Radar (Bulma) - ən yaxın Dragon Ball-un istiqaməti / məsafəsi. data.Radar = true
 --   Kaioken (King Kai öyrədir) - müvəqqəti Tower / boss Power çarpanı, yüksək səviyyədə bədən gərginliyi (KO). data.Kaioken = öyrənilən ən yüksək səviyyə
---   Flying Nimbus - "qəlbi təmiz" olanlar (Kaz Varro kontraktları) uçan buludla gəzir. data.Nimbus = true (açılanda)
+--   Flying Nimbus - "qəlbi təmiz" olanlar (Goku kontraktları) uçan buludla gəzir. data.Nimbus = true (açılanda)
 --   Gravity Room (Capsule Corp) - Gravity Dome boost-unu gücləndirir və uzadır. data.GravityLevel = 1..#Levels
 local C = {}
 
@@ -23,7 +23,7 @@ C.Kaioken = {
 }
 
 C.Nimbus = {
-	questIndex = 6, -- Kaz Varro-nun ilk 5 kontraktı bitib (data.Quest.Index >= 6) = "qəlbi təmiz"
+	questIndex = 6, -- Goku-nun ilk 5 kontraktı bitib (data.Quest.Index >= 6) = "qəlbi təmiz"
 	speed = 90,
 	climb = 80,
 	maxY = 540, -- əsas xəritədə mütləq tavan: göy adalarından (ən hündürü ~481) yuxarı, Kami's Lookout-dan (620) aşağı

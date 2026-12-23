@@ -12,6 +12,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Combat = Shared:WaitForChild("Combat")
 local Config = require(Shared:WaitForChild("GameConfig"))
 local VisualSettings = require(Shared:WaitForChild("VisualSettings"))
+local GameAudio = require(Shared:WaitForChild("GameAudio"))
 local Vfx = require(Shared:WaitForChild("Vfx")) :: any
 local CombatFx = require(Shared:WaitForChild("CombatFx")) :: any
 local HpBar = require(Shared:WaitForChild("HpBar"))
@@ -162,7 +163,7 @@ local function land(st, foe)
 	local pos = chest(foe)
 	local near = cam and (cam.CFrame.Position - pos).Magnitude < Plan.NumberRange
 	if owed > 0 and near and mine(st) and VisualSettings.Get("MyFX") then
-		CombatFx.damageNumber(pos + V(0, 2.2 * foe.scale, 0), "+" .. Config.FormatNumber(owed), GOLD, false, 0.62)
+		CombatFx.damageNumber(pos + V(0, 2.2 * foe.scale, 0), "+" .. Config.FormatKi(owed), GOLD, false, 0.62)
 		KiOrbs.Fly(pos, 1)
 	end
 	st.hp -= math.max(n, 1)
@@ -190,6 +191,7 @@ local function strike(st, now: number)
 	local target = chest(foe)
 	local dir = foe.home.Position - a.home.Position
 	local function onHit(_pos, k: number)
+		GameAudio.sfx("farmPunch", { pos = target, vol = mine(st) and 1 or 0.6, world = true })
 		if st.foe == foe then foe:hurt(dir, k) end
 	end
 	local function onContact() land(st, foe) end

@@ -61,7 +61,7 @@ local function blackPortrait(vp: ViewportFrame): (Vector3, number)
 	m.Parent = vp
 	local head = m:FindFirstChild("Head", true) :: BasePart?
 	local c = head and head.Position or (m:GetPivot().Position + V(0, 6, 0))
-	return c - V(0, 1.25, 0), 5
+	return c - V(0, 0.7, 0), 5 -- üz nişanla yazının arasında qalsın
 end
 
 ---------------------------------------------------------------- bosslar

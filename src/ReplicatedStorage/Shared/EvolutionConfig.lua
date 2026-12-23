@@ -72,49 +72,81 @@ E.KiGrowth = 1.1
 E.PowerBonus = 1.3 -- Gəlir: Config.ItemBaseIncome, Power: TowerConfig.ItemPower
 
 -- Evolution zəncirləri. from/to = GameConfig fighter id. items = { [itemId] = say }.
+-- theme = özəl səhnə (Cutscene/EvolutionThemes), color = səhnənin rəngi.
 -- partner = xərclənən ikinci fighter (füzyon). balls/ki və s. verilibsə E.Cost-u əvəz edir.
 E.List = {
 	-- Goku
-	{ id = "GokuSSJ", from = "UnitSeventeen", to = "UnleashedKael", items = { NamekRage = 2 },
+	{ id = "GokuSSJ", theme = "Rage", color = RGB(255, 215, 70), from = "UnitSeventeen", to = "UnleashedKael", items = { NamekRage = 2 }, cutsceneTime = 19,
 	  lore = "Frieza killed Krillin on Namek. Goku's rage awakened the legendary Super Saiyan." },
-	{ id = "GokuSSJ3", from = "UnleashedKael", to = "FlameDivineKairo", items = { OtherworldHalo = 3 },
+	{ id = "GokuSSJ3", theme = "Rage", color = RGB(255, 225, 90), from = "UnleashedKael", to = "FlameDivineKairo", items = { OtherworldHalo = 3 },
 	  lore = "Training in Other World after his death, Goku reached Super Saiyan 3. He later used it against Janemba." },
-	{ id = "GokuSSG", from = "FlameDivineKairo", to = "DyzSwift", items = { GodKi = 3 }, balls = 7,
+	{ id = "GokuSSG", theme = "Ritual", color = RGB(255, 70, 70), from = "FlameDivineKairo", to = "DyzSwift", items = { GodKi = 3 }, balls = 7,
 	  lore = "Shenron revealed the Saiyan God ritual. With god ki, Goku stood against Beerus and later Golden Frieza." },
-	{ id = "GokuMUI", from = "DyzSwift", to = "OzarPrime", items = { UIOmen = 8 },
-	  lore = "Jiren pushed Goku past every limit in the Tournament of Power, and his body began to move on its own." },
+	{ id = "GokuMUI", theme = "Silver", color = RGB(215, 228, 255), from = "DyzSwift", to = "OzarPrime", items = { UIOmen = 8 }, cutsceneTime = 31,
+	  lore = "Facing Kefla's overwhelming barrage in the Tournament of Power, Goku broke through his shell and awakened Ultra Instinct." },
 	-- Füzyonlar (Gogeta, Vegito, Gotenks) FusionConfig-dədir (Piccolo)
 	-- Vegeta
-	{ id = "VegetaSSJ", from = "UnitEighteen", to = "SuperBubbo", items = { GeroCore = 3 },
+	{ id = "VegetaSSJ", theme = "Rage", color = RGB(255, 205, 60), from = "UnitEighteen", to = "SuperBubbo", items = { GeroCore = 3 },
 	  lore = "Vegeta returned from space as a Super Saiyan and tore Android 19 apart." },
-	{ id = "MajinVegeta", from = "SuperBubbo", to = "Kairex", items = { BabidiSeal = 3 },
+	{ id = "MajinVegeta", theme = "Dark", color = RGB(235, 70, 170), from = "SuperBubbo", to = "Kairex", items = { BabidiSeal = 3 }, cutsceneTime = 18.5,
 	  lore = "Vegeta let Babidi's spell take him to settle his rivalry with Goku. Dabura welcomed him." },
-	{ id = "UltraEgo", from = "Kairex", to = "BeastKael", items = { HakaiMark = 8 },
+	{ id = "UltraEgo", theme = "Dark", color = RGB(170, 60, 255), from = "Kairex", to = "BeastKael", items = { HakaiMark = 8 }, cutsceneTime = 18.5,
 	  lore = "Vegeta trained on the path of a God of Destruction. His pride became Ultra Ego." },
 	-- Gohan
-	{ id = "UltimateGohan", from = "SuperVexkai", to = "FlameDivineVexar", items = { ZSword = 3 },
+	{ id = "UltimateGohan", theme = "Unleash", color = RGB(190, 225, 255), from = "SuperVexkai", to = "FlameDivineVexar", items = { ZSword = 3 },
 	  lore = "On the Sacred World of the Kai, Gohan broke the Z Sword and the Elder Kai unlocked his hidden power." },
-	{ id = "BeastGohan", from = "FlameDivineVexar", to = "AzureVexkai", items = { CellCore = 8 },
+	{ id = "BeastGohan", theme = "Unleash", color = RGB(255, 90, 130), from = "FlameDivineVexar", to = "AzureVexkai", items = { CellCore = 8 }, cutsceneTime = 18.5,
 	  lore = "When Cell Max struck down Piccolo, Gohan's rage awakened his Beast form." },
 	-- Piccolo
-	{ id = "OrangePiccolo", from = "ZarkonFinal", to = "AzureKairex", items = { CellCore = 5 }, balls = 7,
+	{ id = "OrangePiccolo", theme = "Unleash", color = RGB(255, 150, 50), from = "ZarkonFinal", to = "AzureKairex", items = { CellCore = 5 }, balls = 7,
 	  lore = "Before the battle with Cell Max, Piccolo asked Shenron to unlock his potential." },
 	-- Buu
-	{ id = "KidBuu", from = "GoldenZarkon", to = "VossAssassin", items = { MajinEssence = 3 },
+	{ id = "KidBuu", theme = "Candy", color = RGB(255, 135, 200), from = "GoldenZarkon", to = "VossAssassin", items = { MajinEssence = 3 },
 	  lore = "When the fighters Buu absorbed were freed, Kid Buu, the original pure Majin, was reborn." },
 	-- Frieza
-	{ id = "GoldenFrieza", from = "PerfectHexis", to = "LordBast", items = { GoldenCocoon = 5 }, balls = 7,
+	{ id = "GoldenFrieza", theme = "Cocoon", color = RGB(255, 205, 60), from = "PerfectHexis", to = "LordBast", items = { GoldenCocoon = 5 }, balls = 7, cutsceneTime = 18.5,
 	  lore = "Revived with the Dragon Balls, Frieza trained for the first time in his life and became Golden Frieza." },
-	{ id = "BlackFrieza", from = "LordBast", to = "EgoVexar", items = { GoldenCocoon = 8 }, years = 10,
+	{ id = "BlackFrieza", theme = "Cocoon", color = RGB(96, 70, 150), from = "LordBast", to = "EgoVexar", items = { GoldenCocoon = 8 }, years = 10,
 	  lore = "Ten years of training in the Room of Spirit and Time turned Frieza Black." },
 }
 E.ById = {}
 E.ByFrom = {} -- [fromId] = { evo, ... }
+E.ByTo = {} -- [toId] = evo
 for i, e in ipairs(E.List) do
 	e.order = i
 	E.ById[e.id] = e
+	E.ByTo[e.to] = e
 	E.ByFrom[e.from] = E.ByFrom[e.from] or {}
 	table.insert(E.ByFrom[e.from], e)
+end
+
+-- Evolution ulduzu: nüsxə neçə dəfə evolve olub. item.evo sayğacı sonradan əlavə olunub, ona görə köhnə nüsxələr
+-- evoP-dən (hər evolution × PowerBonus) hesablanır. Fusion uniti (parts) evoP-ni füzyondan alır, ona görə yalnız sayğac.
+E.MaxStars = 5
+function E.Stars(item): number
+	if type(item) ~= "table" then return 0 end
+	local n = tonumber(item.evo) or 0
+	local p = tonumber(item.evoP) or 1
+	if not item.parts and p > 1 then
+		n = math.max(n, math.floor(math.log(p) / math.log(E.PowerBonus) + 0.5))
+	end
+	return math.clamp(math.floor(n), 0, E.MaxStars)
+end
+
+-- Fighterin bütün yolu, başdan axıra: { fromId, ..., toId }
+function E.ChainOf(id: string): { string }
+	local out, first = {}, id
+	while E.ByTo[first] and #out < 10 do
+		first = E.ByTo[first].from
+		table.insert(out, first)
+	end
+	local chain, cur = {}, first :: string?
+	while cur and #chain < 10 do
+		table.insert(chain, cur)
+		local nxt = E.ByFrom[cur]
+		cur = nxt and nxt[1].to or nil
+	end
+	return chain
 end
 
 -- Bu evolution-un tam xərci: { ki, balls, shards, level, zk, items, partner }

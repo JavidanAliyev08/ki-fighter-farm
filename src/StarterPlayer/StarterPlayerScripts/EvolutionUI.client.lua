@@ -1,6 +1,7 @@
 -- LocalScript: StarterPlayerScripts/EvolutionUI
 -- King Kai Evolution pəncərəsi (açılış: workspace.KingKai "OpenEvolution" promptu):
 --   Sol: evolve edə bilən fighterlər (hazır olanlar yuxarıda). Orta: FROM -> TO 3D önizləmə, yol seçimi (bir neçə forma varsa),
+--   bütün forma yolu (zəncir), hazırlıq faizi, çatmayan tələbin yanında haradan alındığı.
 --   lore, tələblər (boss item-ləri, Ki, Dragon Ball, Trait Shard, Lv, Zenkai, füzyon partnyoru), EVOLVE. Sağ: Evolution item-ləri.
 -- Server: GameServer Actions.Evolve, effekt: Remotes.EvolutionDone.
 local Players = game:GetService("Players")
@@ -26,6 +27,7 @@ local RequestFn = Remotes:WaitForChild("Request")
 local DataEvent = Remotes:WaitForChild("DataUpdate")
 
 local fmt = Config.FormatNumber
+local fmtKi = Config.FormatKi or fmt -- Ki (pul) üçün; fmt = Power, say, XP
 local CUR = Config.CurrencyName
 local FONT = Enum.Font.FredokaOne
 local PANEL = Color3.fromRGB(34, 40, 66)
@@ -201,7 +203,7 @@ reqGrid.Size = UDim2.new(1, -20, 1, -16)
 reqGrid.Parent = reqPanel
 do
 	local g = Instance.new("UIGridLayout")
-	g.CellSize = UDim2.new(0.5, -4, 0, 24)
+	g.CellSize = UDim2.new(0.5, -4, 0, 32)
 	g.CellPadding = UDim2.fromOffset(8, 3)
 	g.SortOrder = Enum.SortOrder.LayoutOrder
 	g.Parent = reqGrid
@@ -285,9 +287,12 @@ end
 local function requirements(uid, item, evo)
 	local toDef = Config.FighterById[evo.to]
 	local cost = EvolutionConfig.CostOf(evo, toDef and toDef.rarity)
-	local rows, all = {}, true
-	local function add(text, ok)
-		table.insert(rows, { text = text, ok = ok })
+	local rows, all, sum = {}, true, 0
+	-- have / need = irəliləyiş, where = haradan alınır (çatmayanda yazılır)
+	local function add(text, have, need, where)
+		local ok = have >= need
+		table.insert(rows, { text = text, ok = ok, where = where })
+		sum += need > 0 and math.clamp(have / need, 0, 1) or 1
 		if not ok then all = false end
 	end
 	local ids = {}
@@ -296,31 +301,34 @@ local function requirements(uid, item, evo)
 	for _, id in ipairs(ids) do
 		local it = EvolutionConfig.ItemById[id]
 		local have = state.evoItems[id] or 0
-		add(("%s %d/%d %s"):format(it.icon, have, cost.items[id], it.name), have >= cost.items[id])
+		add(("%s %d/%d %s"):format(it.icon, have, cost.items[id], it.name), have, cost.items[id], it.source)
 	end
 	if cost.partner then
 		local p = Config.FighterById[cost.partner]
-		add("🤝 Partner: " .. (p and p.name or cost.partner), partnerAvailable(cost.partner, uid))
+		add("🤝 Partner: " .. (p and p.name or cost.partner), partnerAvailable(cost.partner, uid) and 1 or 0, 1, "Hatch from capsules")
 	end
-	add("💰 " .. fmt(cost.ki) .. " " .. CUR, state.coins >= cost.ki)
-	add("🐉 " .. cost.balls .. " Dragon Balls (" .. state.balls .. ")", state.balls >= cost.balls)
-	add("🔮 " .. cost.shards .. " Trait Shards (" .. fmt(state.shards) .. ")", state.shards >= cost.shards)
-	add("⭐ Level " .. cost.level .. " (Lv " .. (item.level or 1) .. ")", (item.level or 1) >= cost.level)
+	add("💰 " .. fmtKi(cost.ki) .. " " .. CUR, state.coins, cost.ki, "Pads • Tower wins")
+	add("🐉 " .. cost.balls .. " Dragon Balls (" .. state.balls .. ")", state.balls, cost.balls, "Find on the map • Dragon Radar")
+	add("🔮 " .. cost.shards .. " Trait Shards (" .. fmt(state.shards) .. ")", state.shards, cost.shards, "Tower bosses • Events")
+	add("⭐ Level " .. cost.level .. " (Lv " .. (item.level or 1) .. ")", item.level or 1, cost.level, "Upgrade this fighter")
 	if cost.zk > 0 then
-		add("⚡ Zenkai " .. cost.zk .. " (" .. (item.zk or 0) .. ")", (item.zk or 0) >= cost.zk)
+		add("⚡ Zenkai " .. cost.zk .. " (" .. (item.zk or 0) .. ")", item.zk or 0, cost.zk, "Tower • Training Yard")
 	end
 	if cost.years > 0 then
-		add(("⏳ %d/%d Time Chamber years"):format(item.htcY or 0, cost.years), (item.htcY or 0) >= cost.years)
+		add(("⏳ %d/%d Time Chamber years"):format(item.htcY or 0, cost.years), item.htcY or 0, cost.years, "Train inside the Time Chamber")
 	end
-	return rows, all, cost
+	-- 100% yalnız hamısı ödənəndə
+	return rows, all, cost, all and 1 or math.min(sum / #rows, 0.99)
 end
 
-local function anyReady(uid, item): boolean
+-- ən yaxın yolun hazırlığı (0..1, 1 = hazırdır)
+local function readiness(uid, item): number
+	local best = 0
 	for _, evo in ipairs(evosOf(uid, item) or {}) do
-		local _, all = requirements(uid, item, evo)
-		if all then return true end
+		local _, _, _, pct = requirements(uid, item, evo)
+		best = math.max(best, pct)
 	end
-	return false
+	return best
 end
 
 -- 3D önizləmə ---------------------------------------------------------------
@@ -384,14 +392,20 @@ local function renderItems()
 	end
 end
 
+local function shortName(name: string): string
+	local s = name:gsub("%s*%b()", ""):gsub("Mastered Ultra Instinct", "MUI"):gsub("Super Saiyan Blue", "SSB")
+		:gsub("Super Saiyan God", "SSG"):gsub("Super Saiyan", "SSJ")
+	return s
+end
+
 local function renderCard(pop: boolean?)
 	local item = selectedUid and state.inventory[selectedUid]
 	local evos = item and evosOf(selectedUid, item)
 	for _, c in ipairs(paths:GetChildren()) do
-		if c:IsA("GuiButton") then c:Destroy() end
+		if c:IsA("GuiObject") then c:Destroy() end
 	end
 	for _, c in ipairs(reqGrid:GetChildren()) do
-		if c:IsA("TextLabel") then c:Destroy() end
+		if c:IsA("GuiObject") then c:Destroy() end
 	end
 	if not item or not evos then
 		emptyHint.Visible = true
@@ -416,8 +430,7 @@ local function renderCard(pop: boolean?)
 		for _, e in ipairs(evos) do
 			local d = Config.FighterById[e.to]
 			local sel = e == evo
-			local short = (d and d.name or e.to):gsub("Mastered Ultra Instinct", "MUI"):gsub("Super Saiyan Blue", "SSB")
-				:gsub("Super Saiyan God", "SSG"):gsub("Super Saiyan", "SSJ")
+			local short = shortName(d and d.name or e.to)
 			local b = button(paths, short, UDim2.new(1 / #evos, -6, 1, 0), nil, sel and ACCENT or Color3.fromRGB(60, 64, 96))
 			if sel then stroke(b, GOLD, 2) end
 			b.MouseButton1Click:Connect(function()
@@ -425,31 +438,60 @@ local function renderCard(pop: boolean?)
 				renderCard(true)
 			end)
 		end
+	else
+		-- bütün yol: keçilmiş formalar solğun, indiki göy, növbəti qızılı çərçivə
+		local chain = EvolutionConfig.ChainOf(item.id)
+		local at = table.find(chain, item.id) or 1
+		for i, id in ipairs(chain) do
+			local def = Config.FighterById[id]
+			local chip = Instance.new("Frame")
+			chip.LayoutOrder = i
+			chip.Size = UDim2.new(1 / #chain, -6 + 6 / #chain, 1, 0)
+			chip.BackgroundColor3 = i == at and ACCENT or i == at + 1 and Color3.fromRGB(74, 62, 34) or DARK
+			chip.Parent = paths
+			corner(chip, 8)
+			stroke(chip, i == at + 1 and GOLD or rarityColor(def and def.rarity), i == at + 1 and 2 or 1)
+			local n = label(chip, (i < at and "✔ " or "") .. shortName(def and def.name or id), UDim2.new(1, -8, 1, -8), UDim2.fromOffset(4, 4),
+				i == at and Color3.new(1, 1, 1) or rarityColor(def and def.rarity))
+			n.TextWrapped = true
+			if i < at then n.TextTransparency = 0.35 end
+		end
 	end
 	local fromDef, toDef = Config.FighterById[evo.from], Config.FighterById[evo.to]
 	showModel(fromVP, fromCam, evo.from, item.variant, evo.from .. (item.variant or ""))
 	showModel(toVP, toCam, evo.to, item.variant, evo.to .. (item.variant or ""))
 	fromName.Text = fighterName(evo.from, item.variant)
 	fromName.TextColor3 = rarityColor(fromDef.rarity)
-	fromInfo.Text = "⚔️ " .. fmt(powerOf(item)) .. "  •  " .. fmt(incomeOf(item)) .. "/s"
+	fromInfo.Text = "⚔️ " .. fmt(powerOf(item)) .. "  •  " .. fmtKi(incomeOf(item)) .. "/s"
 	toName.Text = fighterName(evo.to, item.variant)
 	toName.TextColor3 = rarityColor(toDef.rarity)
-	toInfo.Text = "⚔️ " .. fmt(powerOf(item, evo)) .. "  •  " .. fmt(incomeOf(item, evo)) .. "/s"
+	toInfo.Text = "⚔️ " .. fmt(powerOf(item, evo)) .. "  •  " .. fmtKi(incomeOf(item, evo)) .. "/s"
 	toStroke.Color = rarityColor(toDef.rarity)
 	local p0 = powerOf(item)
 	arrowSub.Text = ("x%.1f Power"):format(p0 > 0 and powerOf(item, evo) / p0 or 1)
 	lore.Text = "\"" .. evo.lore .. "\""
 
-	local rows, all = requirements(selectedUid, item, evo)
+	local rows, all, _, pct = requirements(selectedUid, item, evo)
 	for i, r in ipairs(rows) do
-		local l = label(reqGrid, (r.ok and "✔ " or "✖ ") .. r.text, UDim2.new(), nil, r.ok and GOOD or BAD)
-		l.LayoutOrder = i
+		local cell = Instance.new("Frame")
+		cell.BackgroundTransparency = 1
+		cell.LayoutOrder = i
+		cell.Parent = reqGrid
+		local l = label(cell, (r.ok and "✔ " or "✖ ") .. r.text, UDim2.new(1, 0, 0, r.ok and 32 or 18), nil, r.ok and GOOD or BAD)
+		if not r.ok then
+			local w = label(cell, "→ " .. r.where, UDim2.new(1, -18, 0, 13), UDim2.fromOffset(18, 18), Color3.fromRGB(175, 185, 215))
+			w.TextXAlignment = LEFT
+			w.TextScaled = false
+			w.TextSize = 12
+			w.Font = Enum.Font.GothamMedium
+			w.TextTruncate = Enum.TextTruncate.AtEnd
+		end
 		l.TextXAlignment = LEFT
 		l.TextScaled = false
 		l.TextSize = 17
 		l.TextTruncate = Enum.TextTruncate.AtEnd
 	end
-	evolveBtn.Text = all and "⚡ EVOLVE" or "EVOLVE"
+	evolveBtn.Text = all and "⚡ EVOLVE" or ("EVOLVE  •  %d%% ready"):format(math.floor(pct * 100))
 	evolveBtn.BackgroundColor3 = all and Color3.fromRGB(255, 170, 40) or GREY
 	if pop then
 		cardScale.Scale = 0.9
@@ -465,7 +507,8 @@ buildList = function(force: boolean?)
 	local entries = {}
 	for uid, item in pairs(state.inventory) do
 		if evosOf(uid, item) then
-			table.insert(entries, { uid = uid, item = item, ready = anyReady(uid, item), placed = placed[uid] == true,
+			local pct = readiness(uid, item)
+			table.insert(entries, { uid = uid, item = item, ready = pct >= 1, pct = math.floor(pct * 20) * 5, placed = placed[uid] == true,
 				order = Config.RarityById[Config.FighterById[item.id].rarity].order, income = incomeOf(item) })
 		end
 	end
@@ -478,7 +521,7 @@ buildList = function(force: boolean?)
 	if selectedUid and not (state.inventory[selectedUid] and evosOf(selectedUid, state.inventory[selectedUid])) then selectedUid = nil end
 	if not selectedUid and entries[1] then selectedUid = entries[1].uid end
 	local sig = tostring(selectedUid)
-	for _, e in ipairs(entries) do sig ..= "|" .. e.uid .. e.item.id .. tostring(e.ready) .. (e.item.level or 1) end
+	for _, e in ipairs(entries) do sig ..= "|" .. e.uid .. e.item.id .. e.pct .. (e.item.level or 1) .. "s" .. EvolutionConfig.Stars(e.item) .. tostring(e.placed) end
 	if sig == listSig and not force then return end
 	listSig = sig
 	for _, c in ipairs(list:GetChildren()) do
@@ -500,14 +543,12 @@ buildList = function(force: boolean?)
 		b.Parent = list
 		corner(b, 8)
 		stroke(b, selected and GOLD or rarityColor(def.rarity), selected and 2 or 1)
-		local n = label(b, fighterName(e.item.id, e.item.variant), UDim2.new(1, -12, 0, 20), UDim2.fromOffset(6, 4), rarityColor(def.rarity))
+		local n = label(b, (EvolutionConfig.Stars(e.item) > 0 and string.rep("★", EvolutionConfig.Stars(e.item)) .. " " or "") .. fighterName(e.item.id, e.item.variant), UDim2.new(1, -12, 0, 20), UDim2.fromOffset(6, 4), rarityColor(def.rarity))
 		n.TextXAlignment = LEFT
 		local sub = label(b, "Lv " .. (e.item.level or 1) .. "  •  " .. def.rarity .. (e.placed and "  •  on pad" or ""), UDim2.new(1, -70, 0, 15), UDim2.fromOffset(6, 28), Color3.fromRGB(190, 195, 220))
 		sub.TextXAlignment = LEFT
-		if e.ready then
-			local r = label(b, "READY", UDim2.fromOffset(56, 16), UDim2.new(1, -60, 0, 28), GOOD)
-			r.TextXAlignment = RIGHT
-		end
+		local r = label(b, e.ready and "READY" or e.pct .. "%", UDim2.fromOffset(56, 16), UDim2.new(1, -60, 0, 28), e.ready and GOOD or Color3.fromRGB(150, 160, 190))
+		r.TextXAlignment = RIGHT
 		b.MouseButton1Click:Connect(function()
 			selectedUid = e.uid
 			selectedEvo = nil
@@ -520,7 +561,7 @@ end
 local function renderAll(force: boolean?)
 	buildList(force)
 	local item = selectedUid and state.inventory[selectedUid]
-	local sig = tostring(selectedUid) .. tostring(selectedEvo and selectedEvo.id) .. (item and (item.id .. (item.level or 1) .. (item.zk or 0)) or "")
+	local sig = Config.KiMult() .. "x" .. tostring(selectedUid) .. tostring(selectedEvo and selectedEvo.id) .. (item and (item.id .. (item.level or 1) .. (item.zk or 0) .. "y" .. (item.htcY or 0)) or "")
 		.. math.floor(math.log10(state.coins + 1) * 40) .. "|" .. state.balls .. "|" .. state.shards
 	for id, n in pairs(state.evoItems) do sig ..= id .. n end
 	if sig ~= reqSig or force then
@@ -542,7 +583,7 @@ local function doEvolve()
 		return
 	end
 	local fromN, toN = fighterName(evo.from, item.variant), fighterName(evo.to, item.variant)
-	local msg = ("Evolve %s into %s?\nCosts %s %s, %d Dragon Balls, %d Trait Shards and the boss items."):format(fromN, toN, fmt(cost.ki), CUR, cost.balls, cost.shards)
+	local msg = ("Evolve %s into %s?\nCosts %s %s, %d Dragon Balls, %d Trait Shards and the boss items."):format(fromN, toN, fmtKi(cost.ki), CUR, cost.balls, cost.shards)
 	if cost.partner then
 		local p = Config.FighterById[cost.partner]
 		msg ..= "\nOne " .. (p and p.name or cost.partner) .. " will fuse in (consumed)."
@@ -570,7 +611,8 @@ closeBtn.Activated:Connect(function()
 end)
 
 game:GetService("ProximityPromptService").PromptTriggered:Connect(function(prompt)
-	if prompt.Name == "OpenEvolution" and not win.Visible then
+	if prompt.Name == "OpenKaioken" then win.Visible=false return end
+ if prompt.Name == "OpenEvolution" and not win.Visible then
 		win.Visible = true
 		renderAll(true)
 	end

@@ -172,6 +172,7 @@ function P.window(w: Frame, accent: Color3, title: string, icon: string?)
 	P.popIn(w)
 	headerIntro(w, header, t)
 	UIFx.trackWindow(w)
+	UIFx.nameWindow(w, title)
 	return header, t
 end
 

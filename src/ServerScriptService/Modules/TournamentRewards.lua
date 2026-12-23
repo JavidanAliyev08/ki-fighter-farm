@@ -69,7 +69,7 @@ function TournamentRewards.Grant(entries: { { player: Player, power: number } })
 				label = "participation"
 			end
 			api("AddKi", p, amount)
-			Notify.Send(p, ("Tournament %s place! +%s %s"):format(label, Config.FormatNumber(amount), Config.CurrencyName), "success")
+			Notify.Send(p, ("Tournament %s place! +%s %s"):format(label, Config.FormatKi(amount, p), Config.CurrencyName), "success")
 		end
 	end
 end

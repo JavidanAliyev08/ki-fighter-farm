@@ -25,6 +25,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local C = require(Shared:WaitForChild("BlackGokuBossConfig"))
 local Models = require(Shared:WaitForChild("CalamityModels"))
 local Rig = require(Shared:WaitForChild("FighterRig"))
+local GameAudio = require(Shared:WaitForChild("GameAudio"))
 local FX = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("BlackGokuFX") :: RemoteEvent
 
 local V = Vector3.new
@@ -230,6 +231,9 @@ local function play(data)
 
 	local folder = Instance.new("Folder")
 	folder.Name = "KFF_RoseCutscene"
+	folder:SetAttribute("Center", center) -- BlackGokuCosmos üzən qayaları səhnədən kənara çəkir
+	local score = GameAudio.scene("Rose")
+	score:bind(folder)
 	local blk = Models.GokuBlack(feet, s)
 	blk.Parent = folder
 	local rose = Models.GokuBlackRose(feet, s)
@@ -801,7 +805,8 @@ local function play(data)
 				c.model:PivotTo(CFrame.lookAt(pos, V(center.X, pos.Y, center.Z)))
 			elseif c.model.Parent then
 				local lag = c.delay * 14
-				local rLunge = 9 + c.delay * 4
+				local rLunge = 12 + c.delay * 4
+				local face = 5.6 * s - c.yoff -- boss böyükdür: üzünün hündürlüyünə tullanırıq (əvvəl dizinə qədər idi)
 				if t < 4.2 then
 					local k = clamp01((t - 1.2) / 3.0)
 					c.model:PivotTo(cloneCF(c, 60 - 44 * (k ^ 1.2) + lag, 0))
@@ -815,11 +820,12 @@ local function play(data)
 					if t < 4.6 then
 						local k = (t - 4.2) / 0.4
 						r = (16 + lag) + (rLunge - (16 + lag)) * k
-						up = 3.2 * math.sin(k * math.pi * 0.5)
+						up = face * math.sin(k * math.pi * 0.5)
 					else
 						local k = (t - 4.6) / 3.0
 						r = rLunge - 1.3 * k
-						up = 3.2 + 0.4 * k
+						up = face + 0.4 * k
+						if t >= 6.1 then r += 16 end -- göz close-up: kameranın arxasında qalırıq
 						if not c.slow and c.run then
 							c.slow = true
 							c.run:AdjustSpeed(0.05)
@@ -831,7 +837,7 @@ local function play(data)
 					local k = clamp01((t - 7.6) / 1.9)
 					-- ilk anlar hələ yavaş (slow-motion çıxışı), sonra sürətlə uçurlar
 					local e = k < 0.08 and k * 0.25 or (0.02 + 0.98 * (1 - (1 - (k - 0.08) / 0.92) ^ 2.2))
-					local cf = cloneCF(c, rLunge - 1.3 + 150 * e, 3.6 + 40 * math.sin(k * math.pi * 0.55))
+					local cf = cloneCF(c, rLunge - 1.3 + 150 * e, face + 0.4 + 40 * math.sin(k * math.pi * 0.55))
 					c.model:PivotTo(cf * CFrame.Angles(0.5 + c.spin.X * e, c.spin.Y * e, c.spin.Z * e))
 					if k >= 1 then c.model.Parent = nil end
 				end
@@ -943,18 +949,21 @@ local function play(data)
 		---------------------------------------------------------------- hadisələr
 		-- 1) rush / slow motion / spiritual pressure
 		once("slow", t, 4.6, function()
+			score:sfx("bass", { pitch = 0.7 }) score:loop("throb", { vol = 0.9 })
 			doFlash(WHITE, 0.75, 0.3)
 			impulse(4.6, 0.35, 0.3)
 			TweenService:Create(topBar, TweenInfo.new(0.3), { Size = UDim2.fromScale(1, 0.14) }):Play()
 			TweenService:Create(botBar, TweenInfo.new(0.3), { Size = UDim2.fromScale(1, 0.14) }):Play()
 		end)
 		once("eyes", t, 6.7, function()
+			score:sfx("zap", { vol = 0.8 }) score:fade("throb", 0, 0.5)
 			doFlash(KI, 0.85, 0.35)
 			local g = part(folder, KI, V(1, 1, 1), CFrame.new(bHead), { Shape = Enum.PartType.Ball, Transparency = 0.2 })
 			TweenService:Create(g, TweenInfo.new(0.5), { Size = V(6, 6, 6) * s, Transparency = 1 }):Play()
 			Debris:AddItem(g, 0.55)
 		end)
 		once("pressure", t, 7.6, function()
+			score:sfx("explosion") score:sfx("debris") score:loop("rumble", { vol = 0.8 })
 			TweenService:Create(topBar, TweenInfo.new(0.25), { Size = UDim2.fromScale(1, 0.1) }):Play()
 			TweenService:Create(botBar, TweenInfo.new(0.25), { Size = UDim2.fromScale(1, 0.1) }):Play()
 			doFlash(RGB(230, 200, 255), 0.2, 0.6)
@@ -968,6 +977,7 @@ local function play(data)
 		once("pressure2", t, 7.75, function() groundRing(center + V(0, 0.5, 0), 70, WHITE, 0.8) end)
 		once("pressure3", t, 7.9, function() groundRing(center + V(0, 0.6, 0), 55, KI_DARK, 0.8, 1.4) end)
 		once("enough", t, 10.6, function()
+			score:sfx("kiBlast") score:sfx("deepHit") score:fade("rumble", 0.35, 1)
 			doFlash(RGB(200, 120, 255), 0.6, 0.4)
 			dome(center + V(0, 4, 0), 30, KI, 0.5)
 			impulse(10.6, 0.9, 0.6)
@@ -975,6 +985,7 @@ local function play(data)
 
 		-- 2) Rose transformasiyası
 		once("gather", t, 17.6, function()
+			score:sfx("groundCrack") score:sfx("powerUp") score:fade("rumble", 1, 1.5) score:music("rose", { sync = os.clock() + 10.4, fade = 4 }) -- the song peaks on the 28.0 explosion
 			makeCracks()
 			impulse(17.6, 0.4, 1)
 		end)
@@ -992,6 +1003,7 @@ local function play(data)
 			end
 		end
 		once("ignite", t, 20.5, function()
+			score:sfx("fireWhoosh") score:sfx("explosion", { vol = 0.8 }) score:loop("crackle")
 			doFlash(ROSE, 0.3, 0.5)
 			dome(center, 50, ROSE, 0.8)
 			groundRing(center + V(0, 0.4, 0), 60, ROSE, 1.0, 1)
@@ -1037,7 +1049,7 @@ local function play(data)
 			if math.random() < 0.7 then lightning(bChest + V(math.random() - 0.5, math.random() - 0.5, math.random() - 0.5) * 3 * s, 3 * s, ROSE) end
 			-- yerdən qalxan qayalar
 			if math.random() < 0.4 then
-				local a, r = math.random() * math.pi * 2, 10 + math.random() * 40
+				local a, r = math.random() * math.pi * 2, 20 + math.random() * 34 -- bossun içindən keçməsin
 				local sz = 1 + math.random() * 3
 				local rock = part(folder, RGB(64, 52, 60), V(sz, sz, sz), CFrame.new(center + V(math.cos(a) * r, 0, math.sin(a) * r)), { Material = Enum.Material.Slate })
 				TweenService:Create(rock, TweenInfo.new(2.2, Enum.EasingStyle.Sine), { CFrame = rock.CFrame * CFrame.new(0, 30 + math.random() * 30, 0) * CFrame.Angles(math.random() * 3, math.random() * 3, 0), Transparency = 1 }):Play()
@@ -1046,6 +1058,7 @@ local function play(data)
 		end
 		-- işıq kürəsi Black-i bürüyür (26-28)
 		once("orb", t, 26, function()
+			score:sfx("powerUp", { pitch = 1.1 })
 			orb = part(folder, ROSE, V(1, 1, 1), CFrame.new(bChest), { Shape = Enum.PartType.Ball, Transparency = 0.35 })
 			orbCore = part(folder, WHITE, V(1, 1, 1), CFrame.new(bChest), { Shape = Enum.PartType.Ball, Transparency = 0.2 })
 		end)
@@ -1058,6 +1071,7 @@ local function play(data)
 			orbCore.CFrame = CFrame.new(bChest)
 		end
 		once("explode", t, 28.0, function()
+			score:sfx("cosmicBoom") score:sfx("bass") score:fade("rumble", 0, 1.5) score:fade("crackle", 0.4, 1)
 			doFlash(WHITE, 0, 1.6)
 			crossBlast(bChest, 170, ROSE, 1.4)
 			dome(bChest, 170, ROSE, 1.6)
@@ -1135,6 +1149,7 @@ local function play(data)
 		-- 3) Rose yavaş-yavaş enir
 		once("sakura", t, 29.0, function() startSakura(DUR - 29.0 + 3) end)
 		once("land", t, 34.4, function()
+			score:sfx("deepHit") score:sfx("debris", { vol = 0.7 })
 			doFlash(ROSE, 0.6, 0.6)
 			groundRing(center + V(0, 0.3, 0), 40, ROSE, 1.0, 0.8)
 			groundRing(center + V(0, 0.4, 0), 25, WHITE, 0.7)
@@ -1149,6 +1164,7 @@ local function play(data)
 			converge(grip, 9 * s * 0.5, ROSE, 0.4 + math.random() * 0.2)
 		end
 		once("summon", t, 38.8, function()
+			score:sfx("magic") score:sfx("zap")
 			local g = part(folder, ROSE, V(1, 1, 1), CFrame.new(grip), { Shape = Enum.PartType.Ball, Transparency = 0.1 })
 			TweenService:Create(g, TweenInfo.new(1.0), { Size = V(2.2, 2.2, 2.2) * s * 0.5 }):Play()
 			Debris:AddItem(g, 1.0)
@@ -1169,6 +1185,7 @@ local function play(data)
 			scytheLight.Brightness = (t >= 42 and t < 44) and 2 or 0.9 * prog(t, 39.6, 40.8)
 		end
 		once("formed", t, 40.8, function()
+			score:sfx("sparkle", { pitch = 0.8 }) score:sfx("ding", { pitch = 0.7 })
 			doFlash(ROSE, 0.7, 0.4)
 			scytheSparks.Rate = 30
 			impulse(40.8, 0.4, 0.4)
@@ -1180,6 +1197,7 @@ local function play(data)
 		end)
 		-- 5) "DIVINE SCYTHE!!" -> slash
 		once("divine", t, 42.0, function()
+			score:sfx("gong", { pitch = 0.9 })
 			doFlash(ROSE, 0.5, 0.5)
 			dome(center, 40, ROSE, 0.7)
 			groundRing(center + V(0, 0.4, 0), 50, ROSE, 0.9, 1)
@@ -1193,6 +1211,7 @@ local function play(data)
 		end
 		-- slash: nəhəng çəhrayı yarımay dalğası bizə doğru uçur və göyə qalxıb yarığa çevrilir
 		once("slash", t, 43.65, function()
+			score:sfx("slash", { vol = 1.4, pitch = 0.85 }) score:sfx("bass")
 			roseAura.Rate = 40
 			impulse(43.65, 1.6, 0.6)
 			local from = (feet * CFrame.new(0, 4.5 * s, 0)).Position
@@ -1226,6 +1245,7 @@ local function play(data)
 			doFlash(ROSE, 0.5, 0.4)
 		end)
 		once("rift", t, 44.1, function()
+			score:sfx("glass", { vol = 1.2, pitch = 0.7 }) score:sfx("cosmicBoom", { vol = 0.8 }) score:loop("wind")
 			doFlash(WHITE, 0.3, 0.6)
 			local rift = Models.RoseRift(riftCF)
 			rift.Parent = folder
@@ -1263,7 +1283,7 @@ local function play(data)
 			local k = prog(t, 4.6, 6.1)
 			local mid = me:Lerp(bHead, 0.55)
 			local a = 0.9 - 0.7 * k
-			pos = mid + (side * math.cos(a) + look * math.sin(a)) * 12 + V(0, 1.2, 0)
+			pos = mid + (side * math.cos(a) + look * math.sin(a)) * 16 + V(0, 2, 0)
 			focus = mid
 			fov, sh = 48 - 4 * k, 0
 		elseif t < 7.6 then
@@ -1276,7 +1296,7 @@ local function play(data)
 			-- spiritual pressure: Black-in çiyni arxasından (yaxın), klonlar kameradan uzağa uçur
 			local k = prog(t, 7.6, 9.8)
 			pos = (feet * CFrame.new(2.2 * s, 6.2 * s, (3.2 + 1.2 * k) * s)).Position
-			focus = center + look * (24 + 30 * k) + V(0, 6 + 6 * k, 0)
+			focus = center + look * (24 + 30 * k) + V(0, 20 + 8 * k, 0)
 			fov, sh = 64, 0
 		elseif t < 15.1 then
 			local k = prog(t, 9.8, 15.1)

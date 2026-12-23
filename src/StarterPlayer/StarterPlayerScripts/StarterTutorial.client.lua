@@ -1,5 +1,5 @@
 -- src-managed: Başlanğıc mini tutorial. Server yeni oyunçuya Meadow-dan random fighter verib slota qoyur
--- (player attribute "StarterFighter" = slot). Addımlar: 1) budur sənin fighter-in  2) paneldən level up et  3) bitdi.
+-- (player attribute "StarterFighter" = slot). Addımlar: 1) budur sənin fighter-in  2) konveyerdən kapsul al (sonra GuideCoach)  3) level up.
 -- Hədəf üzərində zıplayan ox + halqa + oyunçudan hədəfə işıq xətti göstərilir. X ilə bağlanır.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -18,7 +18,7 @@ local PINK = RGB(255, 120, 200)
 
 local slot: string? = nil
 local data = nil
-local step = 0 -- 0 başlamayıb, 1 fighter-i göstər, 2 level up, 3 bitdi, 4 bağlandı
+local step = 0 -- 0 başlamayıb, 1 fighter-i göstər, 2 kapsul al, 2.5 level up, 3 bitdi, 4 bağlandı
 local startLevel: number? = nil
 local skipped = RunService:IsStudio() -- Roblox Studio-da tutorial göstərilmir
 
@@ -131,37 +131,6 @@ local function say(title: string, msg: string)
 	TweenService:Create(sc, TweenInfo.new(0.3, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1 }):Play()
 end
 
----------------------------------------------------------------- UI düymə vurğusu
-local highlighted = {} -- [GuiButton] = glow Frame
-local function highlightButton(text: string)
-	for _, b in ipairs(player.PlayerGui:GetDescendants()) do
-		if b:IsA("TextButton") and b.Visible and not highlighted[b] and (b.Name == text or string.find(b.Text, text, 1, true)) then
-			-- düymənin öz UIStroke-u ilə toqquşmasın deyə ayrıca çərçivə
-			local glow = Instance.new("Frame")
-			glow.Name = "TutorialGlow"
-			glow.AnchorPoint = Vector2.new(0.5, 0.5)
-			glow.Position = UDim2.fromScale(0.5, 0.5)
-			glow.Size = UDim2.new(1, 14, 1, 14)
-			glow.BackgroundTransparency = 1
-			glow.ZIndex = b.ZIndex + 5
-			local c = Instance.new("UICorner"); c.CornerRadius = UDim.new(0, 14); c.Parent = glow
-			local s = Instance.new("UIStroke")
-			s.Color = GOLD
-			s.Thickness = 4
-			s.Parent = glow
-			glow.Parent = b
-			TweenService:Create(s, TweenInfo.new(0.5, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), { Thickness = 8, Transparency = 0.4 }):Play()
-			highlighted[b] = glow
-		end
-	end
-end
-local function clearHighlights()
-	for _, s in pairs(highlighted) do
-		s:Destroy()
-	end
-	highlighted = {}
-end
-
 ---------------------------------------------------------------- dünyada marker
 local marker: Model? = nil
 local beam: Beam? = nil
@@ -272,14 +241,6 @@ local function placeMarker(slot: string, text: string, onPanel: boolean?)
 end
 
 -- Dünyada sabit nöqtəyə marker (stend / Tower qapısı): halqa + yazı + oyunçudan işıq xətti
-local function groundAt(p: Vector3): Vector3
-	local params = RaycastParams.new()
-	params.FilterType = Enum.RaycastFilterType.Exclude
-	params.FilterDescendantsInstances = player.Character and { player.Character } or {}
-	local hit = workspace:Raycast(Vector3.new(p.X, 400, p.Z), Vector3.new(0, -800, 0), params)
-	return hit and Vector3.new(p.X, hit.Position.Y, p.Z) or p
-end
-
 local function placeWorldMarker(p: Vector3, text: string)
 	clearMarker()
 	local m = Instance.new("Model")
@@ -364,7 +325,6 @@ end)
 ---------------------------------------------------------------- addımlar
 local function finish()
 	step = 4
-	clearHighlights()
 	clearMarker()
 	gui.Enabled = false
 end
@@ -381,50 +341,56 @@ local function fighter()
 	return item, def and def.name or "fighter"
 end
 
--- Tur: bütün əsas yerlər (Market, Rankings, Aura, Weapon Shop, Tower). Hər addımda banner + marker + düymə parıltısı.
-local TOUR = {
-	{ label = "Capsule Market", title = "TOUR 1 / 5 - CAPSULE MARKET", msg = "🛒 Press the Market button at the top to teleport here, then buy capsules and place them on empty pads!", pos = Vector3.new(0, 0, 116), ui = "Plaza" },
-	{ label = "Rankings", title = "TOUR 2 / 5 - RANKINGS", msg = "👑 Reroll fighter ranks with Ki. Higher ranks earn much more!", pos = Vector3.new(36, 0, 138) },
-	{ label = "Aura Shop", title = "TOUR 3 / 5 - AURA SHOP", msg = "🌀 Roll auras with Ki. The equipped aura boosts Ki, Luck and Power!", pos = Vector3.new(36, 0, 156) },
-	{ label = "Weapon Shop", title = "TOUR 4 / 5 - WEAPON SHOP", msg = "⚔ Buy weapons with Ki and equip them on fighters for extra Ki & Power!", pos = Vector3.new(-36, 0, 138) },
-	{ label = "Tenkaichi Budokai", title = "TOUR 5 / 5 - TENKAICHI BUDOKAI", msg = "🥋 Climb floors with your team. Losing knocks fighters out for 5 minutes!", ui = "Tower", tower = true },
-}
+-- konveyerdəki prompt: kapsul varsa BuyPrompt, yoxdursa RollPrompt
+local function conveyorPrompt(): ProximityPrompt?
+	local plot = myPlot()
+	local conv = plot and plot:FindFirstChild("Conveyor")
+	if not conv then return nil end
+	local buy = conv:FindFirstChild("BuyPrompt", true)
+	if buy and buy:IsA("ProximityPrompt") and buy.Enabled then return buy end
+	return conv:FindFirstChild("RollPrompt", true) :: ProximityPrompt?
+end
 
-local function runTour()
-	for _, st in ipairs(TOUR) do
-		if skipped then break end
-		clearHighlights()
-		clearMarker()
-		say(st.title, st.msg)
-		local p = st.pos
-		if st.tower then
-			local t = workspace:FindFirstChild("InfinityTower")
-			if t then p = t:GetPivot().Position end
+-- 2) ilk kapsul: oyunçu alana qədər gözləyir. Alandan sonra GuideCoach (Inventory -> Place -> hatch) danışır.
+local buyKey = ""
+local function buyStep()
+	if next(data.Capsules or {}) or next(data.Eggs or {}) then
+		if buyKey ~= "wait" then
+			buyKey = "wait"
+			clearMarker()
+			gui.Enabled = false
 		end
-		if p then placeWorldMarker(groundAt(p), st.label) end
-		if st.ui then highlightButton(st.ui) end
-		task.wait(9)
+		return
 	end
-	clearHighlights()
-	clearMarker()
-	if not skipped then
-		say("ALL DONE! 🎉", "Explore the town and grow your army. Good luck!")
-		task.wait(5)
+	local prompt = conveyorPrompt()
+	local holder = prompt and prompt.Parent
+	if not (prompt and holder and holder:IsA("BasePart")) then return end
+	local isBuy = prompt.Name == "BuyPrompt"
+	local msg = isBuy and ("🛒 Buy this capsule: " .. prompt.ObjectText .. ". A new fighter is inside!")
+		or "🎲 Follow the gold line to the ROLL board and use it. A capsule comes out."
+	if buyKey ~= prompt.Name then
+		buyKey = prompt.Name
+		say("STEP 2 / 3: GET A CAPSULE", msg)
+		placeWorldMarker(holder.Position - Vector3.new(0, 3, 0), isBuy and "Buy here!" or "Roll here!")
+	else
+		msgLbl.Text = msg
 	end
-	finish()
 end
 
 local function done()
 	if step >= 3 then return end
 	step = 3
-	say("DONE! 🎉", "Buy capsules on the conveyor to get more fighters and fill your slots!")
+	say("WELL DONE! 🎉", "Now follow the contract on the right side of the screen. It always tells you what to do next.")
 	clearMarker()
-	task.spawn(runTour)
+	task.delay(10, function()
+		if step == 3 then finish() end
+	end)
 end
 
 local introDone = false -- LoadingCutscene bitənə qədər tutorial göstərilmir
 
-local function update()
+local update
+function update()
 	if not introDone or skipped or step >= 3 or not slot or not data then return end
 	local item, name = fighter()
 	if not item then
@@ -436,19 +402,26 @@ local function update()
 		-- 1) fighter-i göstər
 		step = 1
 		startLevel = item.level
-		say("STEP 1 / 2", "🎉 Your first fighter: " .. name .. "! It stands on this slot and earns Ki for you.")
+		say("STEP 1 / 3", "🎉 Your first fighter: " .. name .. "! It stands on this slot and earns Ki for you.")
 		placeMarker(slot, "Your fighter!")
 		task.delay(6, function()
 			if step ~= 1 or skipped then return end
-			-- 2) level up
-			step = 2
-			say("STEP 2 / 2", "⬆ Level up " .. name .. " with the panel in front of the slot (x1 / x10 / MAX)!")
-			placeMarker(slot, "Level up here!", true)
-			task.delay(45, function()
-				if step == 2 and not skipped then done() end
-			end)
+			step = 2 -- ilk kapsul (buyStep)
+			update()
 		end)
 	elseif step == 2 then
+		if (data.CubesOpened or 0) > 0 then
+			if player:GetAttribute("GuideBusy") then return end -- GuideCoach hələ yeni fighter-i göstərir
+			-- 3) level up
+			step = 2.5
+			say("STEP 3 / 3: LEVEL UP", "⬆ Go to " .. name .. " and use the panel in front of it. A higher level earns more Ki.")
+			task.delay(75, function()
+				if step == 2.5 and not skipped then done() end
+			end)
+		else
+			buyStep()
+		end
+	elseif step == 2.5 then
 		placeMarker(slot, "Level up here!", true) -- panel yenidən qurulubsa marker-i yenilə
 		if startLevel and item.level > startLevel then
 			done()

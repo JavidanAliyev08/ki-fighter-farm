@@ -20,7 +20,7 @@ local Remotes = ReplicatedStorage:WaitForChild("Remotes")
 local RequestFn = Remotes:WaitForChild("Request")
 local DataEvent = Remotes:WaitForChild("DataUpdate")
 
-local fmt = Config.FormatNumber
+local fmt = Config.FormatKi or Config.FormatNumber -- bu skriptdə yalnız Ki göstərilir
 local CUR = Config.CurrencyName
 local FONT = Enum.Font.FredokaOne
 local DARK = Color3.fromRGB(28, 26, 40)
@@ -92,7 +92,7 @@ end
 local HudColumn = require(Shared:WaitForChild("HudColumn"))
 local extrasBtn = Instance.new("TextButton")
 extrasBtn.Name = "ExtrasButton"
-extrasBtn.Size = UDim2.fromOffset(84, 64)
+extrasBtn.Size = UDim2.fromOffset(84, 84)
 extrasBtn.BackgroundColor3 = Color3.fromRGB(120, 80, 210)
 extrasBtn.Text = ""
 extrasBtn.Parent = gui
@@ -277,6 +277,13 @@ local function renderKaioken()
 	end
 end
 kaiokenBtn.MouseButton1Click:Connect(function() kPanel.Visible = not kPanel.Visible end)
+game:GetService("ProximityPromptService").PromptTriggered:Connect(function(prompt,who)
+ if prompt.Name=="OpenEvolution" then kPanel.Visible=false return end
+ if prompt.Name=="OpenKaioken" and (not who or who==game.Players.LocalPlayer) then
+  renderKaioken()
+  kPanel.Visible=true
+ end
+end)
 kClose.MouseButton1Click:Connect(function() kPanel.Visible = false end)
 
 -- Flying Nimbus --------------------------------------------------------------------

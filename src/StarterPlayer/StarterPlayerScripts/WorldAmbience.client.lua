@@ -116,6 +116,7 @@ end
 
 local function track(p: Instance)
 	if known[p] or not p:IsA("BasePart") then return end
+	if not p.Anchored or p.Name:sub(1, 4) == "KFF_" then return end
 	if not isFoliage(p) or skipAncestor(p) then return end
 	known[p] = true
 	local pos = p.Position
@@ -124,22 +125,11 @@ local function track(p: Instance)
 		pivot = pos - V(0, p.Size.Y * 0.65, 0),
 		ph = (pos.X * 0.13 + pos.Z * 0.07) % (math.pi * 2),
 		amp = math.clamp(0.24 / math.max(p.Size.Y, 3), 0.008, 0.03),
+		active = false,
 	}
 	if isPink(p.Color) then f.petals = addPetals(p) end
 	table.insert(foliage, f)
 end
-
-task.defer(function()
-	local n = 0
-	for _, d in workspace:GetDescendants() do
-		track(d)
-		n += 1
-		if n % 4000 == 0 then task.wait() end
-	end
-	workspace.DescendantAdded:Connect(function(d)
-		if d:IsA("BasePart") then task.defer(track, d) end
-	end)
-end)
 
 ---------------------------------------------------------------- havada zərrələr (bir emitter, kameranı izləyir)
 local motes: { part: Part, e: ParticleEmitter }? = nil
@@ -181,7 +171,11 @@ local knownL = setmetatable({}, { __mode = "k" })
 
 local function trackLight(l: Instance)
 	if knownL[l] or not l:IsA("PointLight") then return end
-	local cur, hit = l.Parent, false
+	if l:GetAttribute("NoFlicker") then return end
+	local holder = l.Parent
+	if not (holder and holder:IsA("BasePart")) or holder:GetAttribute("NoFlicker") then return end
+	if holder.Name == "CeilingLamp" then return end
+	local cur, hit = holder, false
 	for _ = 1, 3 do
 		if not cur or cur == workspace then break end
 		local n = cur.Name:lower()
@@ -192,23 +186,9 @@ local function trackLight(l: Instance)
 		cur = cur.Parent
 	end
 	if not hit or skipAncestor(l) then return end
-	local holder = l.Parent
-	if not (holder and holder:IsA("BasePart")) then return end
 	knownL[l] = true
-	table.insert(lights, { light = l, bright = l.Brightness, range = l.Range, ph = math.random() * 100, part = holder })
+	table.insert(lights, { light = l, bright = l.Brightness, range = l.Range, ph = math.random() * 100, part = holder, active = false })
 end
-
-task.defer(function()
-	local n = 0
-	for _, d in workspace:GetDescendants() do
-		trackLight(d)
-		n += 1
-		if n % 4000 == 0 then task.wait() end
-	end
-	workspace.DescendantAdded:Connect(function(d)
-		if d:IsA("PointLight") then task.defer(trackLight, d) end
-	end)
-end)
 
 ---------------------------------------------------------------- quşlar
 local birdFolder = Instance.new("Folder")
@@ -251,9 +231,18 @@ task.defer(function()
 	if not LOW then makeFlock(hub + V(-280, 85, 240), 100, n, 0.1, Color3.fromRGB(80, 70, 60)) end
 end)
 
-local function stepBirds(t: number, camPos: Vector3, on: boolean)
+local birdParts, birdCfs = {}, {}
+local function stepBirds(t: number, cam: Camera?, camPos: Vector3, on: boolean)
+	table.clear(birdParts)
+	table.clear(birdCfs)
 	for _, fl in flocks do
 		local visible = on and (fl.center - camPos).Magnitude < 700
+		if visible and cam then
+			local a = t * fl.speed + fl.ph
+			local lead = fl.center + V(math.cos(a) * fl.radius, math.sin(a * 2.3) * 6, math.sin(a) * fl.radius)
+			local _, onScreen = cam:WorldToViewportPoint(lead)
+			if not onScreen and (lead - camPos).Magnitude > 140 then visible = false end
+		end
 		for _, b in fl.birds do
 			if not visible then
 				if b.body.Transparency < 1 then b.body.Transparency, b.wl.Transparency, b.wr.Transparency = 1, 1, 1 end
@@ -266,11 +255,12 @@ local function stepBirds(t: number, camPos: Vector3, on: boolean)
 			local frame = CFrame.lookAt(lead, lead + fwd) * CFrame.Angles(0, 0, -0.25) -- dövrə içinə yatır
 			local cf = frame * CFrame.new(b.off)
 			local flap = math.sin(t * 9 + b.flap) * 0.7
-			b.body.CFrame = cf
-			b.wl.CFrame = cf * CFrame.new(-0.25 * b.s, 0.1, 0) * CFrame.Angles(0, 0, flap) * CFrame.new(-0.75 * b.s, 0, 0)
-			b.wr.CFrame = cf * CFrame.new(0.25 * b.s, 0.1, 0) * CFrame.Angles(0, 0, -flap) * CFrame.new(0.75 * b.s, 0, 0)
+			table.insert(birdParts, b.body); table.insert(birdCfs, cf)
+			table.insert(birdParts, b.wl); table.insert(birdCfs, cf * CFrame.new(-0.25 * b.s, 0.1, 0) * CFrame.Angles(0, 0, flap) * CFrame.new(-0.75 * b.s, 0, 0))
+			table.insert(birdParts, b.wr); table.insert(birdCfs, cf * CFrame.new(0.25 * b.s, 0.1, 0) * CFrame.Angles(0, 0, -flap) * CFrame.new(0.75 * b.s, 0, 0))
 		end
 	end
+	if #birdParts > 0 then pcall(workspace.BulkMoveTo, workspace, birdParts, birdCfs, Enum.BulkMoveMode.FireCFrameChanged) end
 end
 
 ---------------------------------------------------------------- NPC-lər
@@ -284,10 +274,30 @@ local function trackNpc(m: Instance)
 	knownN[m] = true
 	table.insert(npcs, { m = m, ph = math.random() * 6, yaw = 0, pitch = 0 })
 end
+-- tək bir başlanğıc skanı (3 ayrı GetDescendants əvəzinə)
 task.defer(function()
-	for _, d in workspace:GetDescendants() do trackNpc(d) end
+	local n = 0
+	for _, d in workspace:GetDescendants() do
+		if d:IsA("BasePart") then
+			track(d)
+		elseif d:IsA("PointLight") then
+			trackLight(d)
+		elseif d:IsA("Model") then
+			trackNpc(d)
+		end
+		n += 1
+		if n % 4000 == 0 then task.wait() end
+	end
 	workspace.DescendantAdded:Connect(function(d)
-		if d:IsA("Model") then task.defer(trackNpc, d) end
+		local name = d.Name
+		if name:sub(1, 4) == "KFF_" or name:sub(1, 5) == "_KFF_" then return end
+		if d:IsA("BasePart") then
+			if d.Anchored then task.defer(track, d) end
+		elseif d:IsA("PointLight") then
+			task.defer(trackLight, d)
+		elseif d:IsA("Model") then
+			task.defer(trackNpc, d)
+		end
 	end)
 end)
 
@@ -329,7 +339,7 @@ local lastFol, lastLight, lastLod, lastT = 0, 0, 0, os.clock()
 local wasOn = nil
 local parts, cfs = {}, {}
 
-RunService.RenderStepped:Connect(function()
+RunService.PreRender:Connect(function()
 	local t = os.clock()
 	local dt = math.min(t - lastT, 0.1)
 	lastT = t
@@ -345,21 +355,23 @@ RunService.RenderStepped:Connect(function()
 			table.clear(parts)
 			table.clear(cfs)
 			for _, f in foliage do
-				if f.part.Parent then
+				if f.active and f.part.Parent then
 					table.insert(parts, f.part)
 					table.insert(cfs, f.base)
 				end
+				f.active = false
 				if f.petals then f.petals.Enabled = false end
 			end
 			if #parts > 0 then pcall(workspace.BulkMoveTo, workspace, parts, cfs, Enum.BulkMoveMode.FireCFrameChanged) end
 			for _, L in lights do
-				if L.light.Parent then L.light.Brightness, L.light.Range = L.bright, L.range end
+				if L.active and L.light.Parent then L.light.Brightness, L.light.Range = L.bright, L.range end
+				L.active = false
 			end
 		end
 	end
 
 	stepMotes(camPos, on and c ~= nil and c.CameraType == Enum.CameraType.Custom)
-	stepBirds(t, camPos, on)
+	stepBirds(t, c, camPos, on)
 	stepNpcs(t, dt, camPos, on)
 	if not on then return end
 
@@ -373,7 +385,7 @@ RunService.RenderStepped:Connect(function()
 		end
 	end
 
-	-- yarpaqlar ~24 FPS
+	-- yarpaqlar ~24 FPS (yalnız ekranda və yaxındakılar; uzaqlaşanlar yerinə qayıdır)
 	if t - lastFol >= 1 / 24 then
 		lastFol = t
 		table.clear(parts)
@@ -384,12 +396,25 @@ RunService.RenderStepped:Connect(function()
 			local p = f.part
 			if not p.Parent then
 				table.remove(foliage, i)
-			elseif (f.base.Position - camPos).Magnitude < FOLIAGE_RANGE then
-				local a = f.amp * gust * (math.sin(t * 1.3 + f.ph) + 0.45 * math.sin(t * 3.1 + f.ph * 1.7))
-				local b = f.amp * gust * 0.6 * math.sin(t * 1.05 + f.ph * 0.6)
-				local pv = f.pivot
-				table.insert(parts, p)
-				table.insert(cfs, CFrame.new(pv) * CFrame.Angles(b, 0, a) * CFrame.new(-pv) * f.base)
+			else
+				local dist = (f.base.Position - camPos).Magnitude
+				local inView = dist < FOLIAGE_RANGE
+				if inView and c and dist > 28 then
+					local _, seen = c:WorldToViewportPoint(f.base.Position)
+					inView = seen
+				end
+				if inView then
+					f.active = true
+					local a = f.amp * gust * (math.sin(t * 1.3 + f.ph) + 0.45 * math.sin(t * 3.1 + f.ph * 1.7))
+					local b = f.amp * gust * 0.6 * math.sin(t * 1.05 + f.ph * 0.6)
+					local pv = f.pivot
+					table.insert(parts, p)
+					table.insert(cfs, CFrame.new(pv) * CFrame.Angles(b, 0, a) * CFrame.new(-pv) * f.base)
+				elseif f.active then
+					f.active = false
+					table.insert(parts, p)
+					table.insert(cfs, f.base)
+				end
 			end
 		end
 		if #parts > 0 then pcall(workspace.BulkMoveTo, workspace, parts, cfs, Enum.BulkMoveMode.FireCFrameChanged) end
@@ -403,10 +428,14 @@ RunService.RenderStepped:Connect(function()
 			local l = L.light
 			if not l.Parent then
 				table.remove(lights, i)
-			elseif (L.part.Position - camPos).Magnitude < LIGHT_RANGE then
+			elseif l.Enabled and (L.part.Position - camPos).Magnitude < LIGHT_RANGE then
+				L.active = true
 				local f = 0.86 + 0.1 * nz(t * 2.6, L.ph) + 0.06 * nz(t * 9, L.ph + 7)
 				l.Brightness = L.bright * f
 				l.Range = L.range * (0.96 + 0.04 * f)
+			elseif L.active then
+				L.active = false
+				l.Brightness, l.Range = L.bright, L.range
 			end
 		end
 	end

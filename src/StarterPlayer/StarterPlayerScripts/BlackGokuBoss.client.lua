@@ -19,7 +19,11 @@ local Models = require(Shared:WaitForChild("CalamityModels"))
 local CombatFx = require(Shared:WaitForChild("CombatFx"))
 local CameraShake = require(Shared:WaitForChild("CameraShake"))
 local Vfx = require(Shared:WaitForChild("Vfx"))
+local BossFx = require(Shared:WaitForChild("BossImpactFx"))
+local Ease = BossFx.Ease
+local evalKeys = BossFx.evalKeys
 local Rig = require(Shared:WaitForChild("FighterRig"))
+local ClashGrip = require(Shared:WaitForChild("ClashGrip"))
 local FX = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("BlackGokuFX") :: RemoteEvent
 
 local V = Vector3.new
@@ -119,14 +123,20 @@ local function inFight(anchor: BasePart?): boolean
 end
 
 ---------------------------------------------------------------- pozalar (FighterRig v2: X+ = qol irəli/yuxarı, sinə X+ = geri əyilmə)
+-- root / rootR = bütün bədənin yerdəyişməsi (model ölçüsü) və fırlanması (bel ətrafında): qol və ayaqlar bütöv mesh-dir
+-- (dirsək, diz yoxdur), ona görə zərbənin gücü bədəndən gəlir: çəkilmə -> təkan -> dayanma.
+local FIELDS = table.clone(Rig.Fields)
+table.insert(FIELDS, "root")
+table.insert(FIELDS, "rootR")
 local function pose(t: { [string]: Vector3 })
 	local p = Rig.RestPose()
+	p.root, p.rootR = ZERO, ZERO
 	for k, v in pairs(t) do p[k] = v end
 	return p
 end
 local function lerpPose(a, b, k: number)
 	local out = {}
-	for _, f in ipairs(Rig.Fields) do out[f] = a[f]:Lerp(b[f], k) end
+	for _, f in ipairs(FIELDS) do out[f] = a[f]:Lerp(b[f], k) end
 	return out
 end
 
@@ -136,131 +146,373 @@ local P = {
 		fR = FR + V(0.05, 0, 0.25), fL = FL + V(-0.05, 0, -0.25) }),
 	Dash = pose({ pel = V(0, 0.2, 0), chest = V(-0.55, 0, 0), head = V(0.35, 0, 0), uaR = V(-0.7, 0, 0.4), laR = V(0.35, 0, 0), uaL = V(-0.7, 0, -0.4), laL = V(0.35, 0, 0),
 		fR = FR + V(0, 0.7, 1.3), fL = FL + V(0, 1.2, 0.8), frR = V(0.6, 0, 0), frL = V(0.9, 0, 0) }),
-	SlashUp = pose({ chest = V(0.15, 0.6, 0), head = V(0, -0.45, 0), uaR = V(2.8, 0, 0.6), laR = V(0.35, 0, 0), uaL = V(0.5, 0, -0.45), laL = V(1.1, 0, 0),
-		fR = FR + V(0.2, 0, 0.6), fL = FL + V(-0.1, 0, -0.6) }),
-	SlashDown = pose({ pel = V(0, -0.5, 0), chest = V(-0.4, -0.6, 0), head = V(-0.1, 0.35, 0), uaR = V(0.5, 0, -0.9), laR = V(0.15, 0, 0), uaL = V(0.1, 0, -0.6), laL = V(0.4, 0, 0),
-		fR = FR + V(0.3, 0, -0.9), fL = FL + V(-0.2, 0, 0.7) }),
-	SweepBack = pose({ chest = V(0.05, 0.95, 0), head = V(0, -0.6, 0), uaR = V(1.25, 0, 1.45), laR = V(0.25, 0, 0), uaL = V(0.7, 0, -0.6), laL = V(0.9, 0, 0),
-		fR = FR + V(0.3, 0, 0.5), fL = FL + V(-0.2, 0, -0.5) }),
-	SweepFront = pose({ pel = V(0, -0.35, 0), chest = V(-0.15, -0.95, 0), head = V(0, 0.5, 0), uaR = V(1.5, 0, -1.1), laR = V(0.1, 0, 0), uaL = V(0.3, 0, -1.0), laL = V(0.3, 0, 0),
-		fR = FR + V(0.3, 0, -0.7), fL = FL + V(-0.2, 0, 0.6) }),
-	PunchR = pose({ pel = V(0, -0.4, 0), chest = V(-0.2, -0.5, 0), head = V(-0.05, 0.3, 0), uaR = V(1.6, 0, 0.05), laR = V(0.02, 0, 0), uaL = V(0.7, 0, -0.25), laL = V(2.0, 0, 0),
-		fR = FR + V(0.2, 0, -0.9), fL = FL + V(-0.1, 0, 0.8) }),
-	PunchL = pose({ pel = V(0, -0.4, 0), chest = V(-0.2, 0.5, 0), head = V(-0.05, -0.3, 0), uaL = V(1.6, 0, -0.05), laL = V(0.02, 0, 0), uaR = V(0.7, 0, 0.25), laR = V(2.0, 0, 0),
-		fR = FR + V(0.1, 0, 0.8), fL = FL + V(-0.2, 0, -0.9) }),
-	KameCharge = pose({ pel = V(0, -0.5, 0), chest = V(0.08, -0.75, 0), head = V(0, 0.6, 0), uaR = V(-0.3, 0, 0.35), laR = V(1.75, 0, -0.25), uaL = V(0.75, 0, -1.05), laL = V(1.5, 0, 0.55),
-		fR = FR + V(0.4, 0, 0.9), fL = FL + V(-0.3, 0, -0.9) }),
-	KameFire = pose({ pel = V(0, -0.45, 0), chest = V(-0.18, 0.05, 0), head = V(-0.05, 0, 0), uaR = V(1.55, 0, -0.16), laR = V(0.02, 0, 0), uaL = V(1.55, 0, 0.16), laL = V(0.02, 0, 0),
-		fR = FR + V(0.4, 0, 0.9), fL = FL + V(-0.3, 0, -0.9) }),
-	Crouch = pose({ pel = V(0, -0.85, 0), chest = V(-0.55, 0, 0), head = V(-0.3, 0, 0), uaR = V(1.25, 0, -0.7), laR = V(1.3, 0, 0), uaL = V(1.25, 0, 0.7), laL = V(1.3, 0, 0),
-		fR = FR + V(0.45, 0, 0), fL = FL + V(-0.45, 0, 0) }),
-	Spread = pose({ pel = V(0, 0.2, 0), chest = V(0.45, 0, 0), head = V(0.55, 0, 0), uaR = V(0.45, 0, 1.55), laR = V(0.15, 0, 0), uaL = V(0.45, 0, -1.55), laL = V(0.15, 0, 0),
-		fR = FR + V(0.4, 0, 0), fL = FL + V(-0.4, 0, 0) }),
-	Overhead = pose({ pel = V(0, 0.4, 0), chest = V(0.35, 0, 0), head = V(0.3, 0, 0), uaR = V(3.0, 0, -0.25), laR = V(0.25, 0, 0), uaL = V(3.0, 0, 0.25), laL = V(0.25, 0, 0),
-		fR = FR + V(0, 0.4, 0.3), fL = FL + V(0, 0.4, -0.3) }),
-	Chop = pose({ pel = V(0, -0.7, 0), chest = V(-0.6, 0, 0), head = V(-0.2, 0, 0), uaR = V(0.8, 0, -0.18), laR = V(0.05, 0, 0), uaL = V(0.8, 0, 0.18), laL = V(0.05, 0, 0),
-		fR = FR + V(0.3, 0, -0.8), fL = FL + V(-0.3, 0, 0.8) }),
-	ThrowUp = pose({ chest = V(0.3, 0, 0), head = V(0.6, 0, 0), uaR = V(2.9, 0, 0.4), laR = V(0.1, 0, 0), uaL = V(2.9, 0, -0.4), laL = V(0.1, 0, 0) }),
 	Laugh = pose({ chest = V(0.4, 0, 0), head = V(0.6, 0, 0), uaR = V(0.35, 0, 1.0), laR = V(0.5, 0, 0), uaL = V(0.35, 0, -1.0), laL = V(0.5, 0, 0) }),
 	-- server holdCF ilə uyğun: sağ əl (1.3, 6.15, -1.95) nöqtəsində
-	Choke = pose({ head = V(0.25, 0.15, 0), uaR = V(2.2, 0, 0.05), laR = V(0, 0, 0), uaL = V(-0.15, 0, -0.3), laL = V(1.4, 0, 0.3),
+	Choke = pose({ chest = V(0, 0.18, 0), head = V(0.06, -0.62, 0), uaR = V(2.2, 0, 0.05), laR = V(0, 0, 0), uaL = V(-0.15, 0, -0.3), laL = V(1.4, 0, 0.3),
 		fR = FR + V(0.1, 0, 0.35), fL = FL + V(-0.1, 0, -0.35) }),
 	Kneel = pose({ pel = V(0, -1.35, 0), chest = V(-0.75, 0, 0), head = V(-0.55, 0, 0), uaR = V(0.1, 0, 0.1), laR = V(0.2, 0, 0), uaL = V(0.7, 0, -0.1), laL = V(0.5, 0, 0),
 		fR = FR + V(0, 0, 0.6), fL = FL + V(0, 0, -0.5) }),
 }
 
--- skill animasiyası: u = başlanğıcdan saniyə -> (hədəf poza, qılınc görünür?) ; nil = bitdi
+-- Skill pozaları. Dönmə qaydası: chest / rootR Y+ = sola dönmək (sağ çiyin önə gedir, sağ əl zərbəsi), Y- = sağa.
+-- Qol: uaR X = irəli qalxma (1.57 düz irəli, 3.14 yuxarı), Z+ = sağa açılma (uaL-də Z- = sola). Baş həmişə hədəfə baxır.
+local LUNGE_L = { fR = FR + V(0.15, 0, 0.95), fL = FL + V(-0.1, 0, -1.0) } -- sol ayaq öndə
+local LUNGE_R = { fR = FR + V(0.1, 0, -1.0), fL = FL + V(-0.15, 0, 0.95) }
+local WIDE = { fR = FR + V(0.6, 0, 0.15), fL = FL + V(-0.6, 0, -0.15) }
+local AIR = { fR = FR + V(0.05, 0.3, 0.75), fL = FL + V(-0.05, 0.12, 0.1), frR = V(-0.45, 0, 0), frL = V(-0.3, 0, 0) }
+local function on(feet, t) -- ayaq duruşu + poza
+	local p = pose(feet)
+	for k, v in pairs(t) do p[k] = v end
+	return p
+end
+local function mirror(p) -- sağ <-> sol
+	local function rot(v) return V(v.X, -v.Y, -v.Z) end
+	local function pos(v) return V(-v.X, v.Y, v.Z) end
+	return {
+		pel = pos(p.pel), pelR = rot(p.pelR), chest = rot(p.chest), head = rot(p.head), root = pos(p.root), rootR = rot(p.rootR),
+		uaR = rot(p.uaL), laR = rot(p.laL), uaL = rot(p.uaR), laL = rot(p.laR),
+		fR = pos(p.fL), fL = pos(p.fR), frR = rot(p.frL), frL = rot(p.frR),
+	}
+end
+
+-- Ki Blade: sol omba yanından çəkilən qılınc (iai), aşağı soldan yuxarı sağa (swingArc ilə eyni yol)
+P.DrawCoil = on(LUNGE_R, { root = V(0, 0, 0.45), rootR = V(-0.06, 0.4, 0), pel = V(0, -0.32, 0), pelR = V(0, 0.2, 0), chest = V(-0.22, 0.55, 0), head = V(0.12, -0.95, 0),
+	uaR = V(0.6, 0, -0.95), uaL = V(-0.55, 0, -0.35) })
+P.DrawCut = on(LUNGE_R, { root = V(0, 0, -1.3), rootR = V(-0.1, -0.2, -0.04), pel = V(0, -0.38, -0.1), pelR = V(0, -0.1, 0), chest = V(0, -0.5, 0), head = V(0.05, 0.7, 0),
+	uaR = V(1.75, 0, 0.85), uaL = V(-0.55, 0, -0.55) })
+P.DrawEnd = on(LUNGE_R, { root = V(0, 0, -1.45), rootR = V(-0.06, -0.35, -0.06), pel = V(0, -0.38, -0.1), pelR = V(0, -0.15, 0), chest = V(0.08, -0.65, 0), head = V(0, 0.95, 0),
+	uaR = V(2.05, 0, 1.15), uaL = V(-0.65, 0, -0.45) })
+-- Blade Crescent: bütün bədənlə üfüqi yarımdairə, soldan sağa
+P.FanCoil = on(LUNGE_R, { root = V(0, 0, 0.35), rootR = V(-0.05, 0.75, 0), pel = V(0, -0.35, 0), chest = V(-0.18, 0.75, 0), head = V(0.1, -1.15, 0),
+	uaR = V(1.2, 0, -0.75), uaL = V(-0.4, 0, -0.6) })
+P.FanCut = on(LUNGE_R, { root = V(0, 0, -0.7), rootR = V(-0.12, -0.5, 0), pel = V(0, -0.4, 0), chest = V(-0.05, -0.55, 0), head = V(0.05, 0.95, 0),
+	uaR = V(1.5, 0, 0.95), uaL = V(-0.6, 0, -0.75) })
+P.FanEnd = on(LUNGE_R, { root = V(0, 0, -0.8), rootR = V(-0.08, -0.75, 0), pel = V(0, -0.4, 0), chest = V(0, -0.7, 0), head = V(0, 1.15, 0),
+	uaR = V(1.45, 0, 1.2), uaL = V(-0.7, 0, -0.6) })
+-- Godly Cleave: havaya qalxır, iki əllə başın üstündən yerə
+P.CleaveDip = on(WIDE, { root = V(0, -0.1, 0.2), rootR = V(-0.18, 0, 0), pel = V(0, -0.3, 0), chest = V(-0.3, 0, 0), head = V(0.35, 0, 0), uaR = V(0.5, 0, -0.35), uaL = V(0.5, 0, 0.35) })
+P.CleaveUp = on(AIR, { root = V(0, 1.7, 0.3), rootR = V(0.16, 0, 0), chest = V(0.22, 0, 0), head = V(-0.35, 0, 0), uaR = V(3.0, 0, -0.3), uaL = V(3.0, 0, 0.3) })
+P.CleaveDown = on(LUNGE_L, { root = V(0, 0, -1.2), rootR = V(-0.24, 0, 0), pel = V(0, -0.35, -0.1), chest = V(-0.42, 0, 0), head = V(0.5, 0, 0), uaR = V(1.2, 0, -0.42), uaL = V(1.2, 0, 0.42) })
+-- Instant Transmission seriyası: hər teleportda bir tam zərbə
+P.HitR = on(LUNGE_L, { root = V(0, 0, -0.7), rootR = V(-0.14, 0.25, 0), pel = V(0, -0.3, -0.1), pelR = V(0, 0.2, 0), chest = V(-0.15, 0.5, 0), head = V(0.15, -0.8, 0),
+	uaR = V(1.6, 0, 0.85), uaL = V(-0.75, 0, -0.35) })
+P.HitL = mirror(P.HitR)
+P.KickR = pose({ root = V(0, 0.35, -0.5), rootR = V(0.28, 0.35, 0), pelR = V(0, 0.2, 0), chest = V(-0.1, -0.35, 0), head = V(-0.2, -0.2, 0),
+	uaR = V(-0.5, 0, 0.75), uaL = V(0.7, 0, -0.75), fR = V(0.15, 3.1, -1.95), frR = V(0.9, 0, 0), fL = FL + V(0, 0.05, 0.25) })
+P.DropL = on(AIR, { root = V(0, 0.9, -0.6), rootR = V(-0.45, -0.2, 0), chest = V(-0.3, -0.45, 0), head = V(0.6, 0.5, 0), uaL = V(1.45, 0, -0.55), uaR = V(-0.8, 0, 0.6) })
+-- Ki atəşi: qollar hədəfdə düz qalır, atan çiyin önə gedir, o biri qol geri təpmədən qalxır
+P.VolleyR = on(LUNGE_L, { root = V(0, 0, -0.35), rootR = V(-0.12, 0, 0), pel = V(0, -0.32, 0), chest = V(-0.14, 0.38, 0.03), head = V(0.18, -0.36, 0), uaR = V(1.55, 0, 0.32), uaL = V(2.0, 0, 0.15) })
+P.VolleyL = on(LUNGE_L, { root = V(0, 0, -0.35), rootR = V(-0.12, 0, 0), pel = V(0, -0.32, 0), chest = V(-0.14, -0.38, -0.03), head = V(0.18, 0.36, 0), uaL = V(1.55, 0, -0.32), uaR = V(2.0, 0, -0.15) })
+P.CastR = on(LUNGE_L, { root = V(0, 0, -0.2), rootR = V(-0.04, 0.2, 0), pel = V(0, -0.28, 0), chest = V(-0.02, 0.45, 0), head = V(0.06, -0.62, 0), uaR = V(1.6, 0, 0.62), uaL = V(-0.4, 0, -0.35) })
+P.CastL = mirror(P.CastR)
+-- Kamehameha: əllər qabaqda birləşir -> sağ ombaya çəkilir -> bütün bədən önə
+P.KameJoin = on(LUNGE_L, { rootR = V(0.02, -0.1, 0), pel = V(0, -0.25, 0), chest = V(0.05, -0.15, 0), head = V(0, 0.22, 0), uaR = V(1.35, 0, -0.42), uaL = V(1.35, 0, 0.42) })
+P.KameCoil = on(LUNGE_L, { root = V(0, 0, 0.45), rootR = V(0.02, -0.5, 0), pel = V(0, -0.38, 0.05), pelR = V(0, -0.15, 0), chest = V(-0.15, -0.5, 0), head = V(0.12, 1.05, 0),
+	uaR = V(-0.3, 0, 0), uaL = V(0.5, 0, 0.95) })
+P.KameFire = on(LUNGE_L, { root = V(0, 0, -1.05), rootR = V(-0.12, 0, 0), pel = V(0, -0.42, -0.1), chest = V(-0.22, 0, 0), head = V(0.26, 0, 0), uaR = V(1.72, 0, -0.42), uaL = V(1.72, 0, 0.42) })
+P.KameHold = on(LUNGE_L, { root = V(0, 0, -0.7), rootR = V(-0.05, 0, 0), pel = V(0, -0.4, 0), chest = V(-0.12, 0, 0), head = V(0.14, 0, 0), uaR = V(1.7, 0, -0.42), uaL = V(1.7, 0, 0.42) })
+-- partlayış: bağlanır -> açılıb havaya qalxır
+P.Curl = on(WIDE, { root = V(0, -0.05, 0), rootR = V(-0.16, 0, 0), pel = V(0, -0.35, 0), chest = V(-0.42, 0, 0), head = V(-0.05, 0, 0), uaR = V(0.95, 0, -0.85), uaL = V(0.95, 0, 0.85) })
+P.Burst = on(AIR, { root = V(0, 1.4, 0), rootR = V(0.1, 0, 0), chest = V(0.28, 0, 0), head = V(0.12, 0, 0), uaR = V(-0.45, 0, 0.95), uaL = V(-0.45, 0, -0.95) })
+-- hökm: bir əl göyə, o biri əl arxada
+P.SkyR = on(AIR, { root = V(0, 0.9, 0), rootR = V(0.03, -0.12, 0), chest = V(0.1, -0.15, 0.05), head = V(0.12, 0.2, 0), uaR = V(3.0, 0, 0.12), uaL = V(-0.4, 0, -0.35) })
+P.SkyDip = on(AIR, { root = V(0, 0.75, -0.1), rootR = V(-0.04, 0.05, 0), chest = V(-0.04, 0.12, 0), head = V(0.1, -0.1, 0), uaR = V(2.35, 0, 0.18), uaL = V(-0.5, 0, -0.4) })
+P.PalmDown = on(LUNGE_L, { root = V(0, 0, -0.5), rootR = V(-0.3, 0.12, 0), pel = V(0, -0.38, 0), chest = V(-0.4, 0.3, 0), head = V(0.55, -0.35, 0), uaR = V(1.3, 0, 0.3), uaL = V(-0.8, 0, -0.45) })
+-- Divine Lattice: 1-ci dalğa sağ əl, 2-ci dalğa sol əl
+P.FlingR = on(WIDE, { root = V(0, 0.5, 0), rootR = V(0.02, -0.25, 0), chest = V(0.06, -0.4, 0), head = V(0.05, 0.6, 0), uaR = V(1.2, 0, 1.0), uaL = V(0.95, 0, 0.8) })
+P.FlingL = on(WIDE, { root = V(0, 0.9, 0), rootR = V(0.04, 0.25, 0), chest = V(0.12, 0.4, 0), head = V(0.05, -0.6, 0), uaL = V(1.2, 0, -1.0), uaR = V(-0.35, 0, 0.8) })
+-- Sorrow Sweep: qılınc düz irəlidə, bədən kəsiklərlə birgə fırlanır
+P.SpinCoil = on(LUNGE_R, { root = V(0, 0, 0.1), rootR = V(-0.05, 0, 0), pel = V(0, -0.35, 0), chest = V(-0.2, 0, 0), head = V(0.1, 0, 0), uaR = V(0.9, 0, 0.5), uaL = V(-0.5, 0, -0.5) })
+P.Spin = pose({ root = V(0, 0.35, 0), rootR = V(-0.1, 0, 0), chest = V(-0.05, 0.2, 0), head = V(0.1, -0.1, 0), uaR = V(1.5, 0, 0.2), uaL = V(-0.2, 0, -1.05),
+	fR = FR + V(0.05, 0, -0.35), fL = FL + V(-0.1, 0.7, 0.95), frL = V(-0.6, 0, 0) })
+-- Divine Scythe: iki əl sapda, bədən soldan sağa tam dönür (oraq da bu yolla gedir)
+P.ScytheUp = on(AIR, { root = V(0, 1.5, 0.35), rootR = V(0.08, 0.75, 0), chest = V(0.08, 0.7, 0), head = V(-0.1, -1.15, 0), uaR = V(1.75, 0, -0.1), uaL = V(1.5, 0, 0.5) })
+P.ScytheCut = on(AIR, { root = V(0, 1.1, -0.5), rootR = V(-0.12, -0.75, 0), chest = V(-0.1, -0.7, 0), head = V(0.1, 1.15, 0), uaR = V(1.5, 0, -0.05), uaL = V(1.3, 0, 0.55) })
+
+local function tremorPose(p, t: number, amp: number)
+	if amp <= 0 then return p end
+	local out = table.clone(p)
+	out.chest = out.chest + V(math.sin(t * 62) * amp, math.cos(t * 51) * amp * 0.6, 0)
+	out.head = out.head + V(math.cos(t * 68) * amp * 0.7, math.sin(t * 54) * amp * 0.4, 0)
+	return out
+end
+
+-- skill animasiyası: u = başlanğıcdan saniyə -> (hədəf poza, qılınc görünür?, snapSpeed?) ; nil = bitdi
 local ACTION = {}
+-- Zərbənin quruluşu: çəkil (coil) -> bir az da dərinə çök (gərginlik) -> təmas düz w anında -> ardını ver -> qayıt.
+local HOLD = 0.1 -- təkanın müddəti
+local function deeper(coil, hit, k: number) return lerpPose(coil, hit, -k) end -- hədəfin əks tərəfinə
+local function strike(u: number, w: number, total: number, coil, hit, follow, holdT: number, from: any?)
+	return evalKeys({
+		{ time = 0, pose = from or P.Idle },
+		{ time = w * 0.5, pose = coil, ease = "outCubic" },
+		{ time = w - HOLD, pose = deeper(coil, hit, 0.12), ease = "smooth" },
+		{ time = w - 0.01, pose = hit, ease = "inQuad" },
+		{ time = w + 0.2, pose = follow, ease = "outCubic" },
+		{ time = w + holdT, pose = follow, ease = "linear" },
+		{ time = total, pose = P.Idle, ease = "smooth" },
+	}, u, lerpPose)
+end
+local function snapSpeed(u: number, w: number): number
+	return (u >= w - HOLD - 0.02 and u <= w + 0.15) and 46 or 20
+end
+
 ACTION.KiBladeSlash = function(u, w)
-	if u < w then return lerpPose(P.Idle, P.SlashUp, ease(u / (w * 0.6))), true end
-	if u < w + 0.55 then return P.SlashDown, true end
+	local total = w + 0.62
+	if u >= total then return nil end
+	return strike(u, w, total, P.DrawCoil, P.DrawCut, P.DrawEnd, 0.32), u < total - 0.12, snapSpeed(u, w)
 end
+
 ACTION.BladeCrescent = function(u, w)
-	if u < w then return lerpPose(P.Idle, P.SweepBack, ease(u / (w * 0.6))), true end
-	if u < w + 0.6 then return P.SweepFront, true end
+	local total = w + 0.68
+	if u >= total then return nil end
+	return strike(u, w, total, P.FanCoil, P.FanCut, P.FanEnd, 0.36), u < total - 0.14, snapSpeed(u, w)
 end
+
 ACTION.GodlyCleave = function(u, w)
-	if u < w then return P.Overhead, true end
-	if u < w + 0.7 then return P.Chop, true end
+	local total = w + 0.82
+	if u >= total then return nil end
+	local p = evalKeys({
+		{ time = 0, pose = P.Idle },
+		{ time = w * 0.25, pose = P.CleaveDip, ease = "outCubic" },
+		{ time = w * 0.65, pose = P.CleaveUp, ease = "outCubic" },
+		{ time = w - HOLD, pose = deeper(P.CleaveUp, P.CleaveDown, 0.08), ease = "smooth" },
+		{ time = w - 0.01, pose = P.CleaveDown, ease = "inQuad" },
+		{ time = w + 0.46, pose = deeper(P.CleaveDown, P.CleaveUp, 0.04), ease = "outCubic" },
+		{ time = total, pose = P.Idle, ease = "smooth" },
+	}, u, lerpPose)
+	return p, u < total - 0.15, snapSpeed(u, w)
 end
+
+-- hər zərbə (server vaxtı ilə): qısa təkan, sonra poza saxlanır; növbəti teleportda başqa zərbə
+local HITS = { P.HitR, P.HitL, P.KickR, P.DropL }
 local function barrage(sk)
 	return function(u, w)
-		local after = u - w
-		if after < 0 then return lerpPose(P.Idle, P.Crouch, 0.5), false end
-		if after < sk.count * sk.stagger + 0.2 then
-			local i = math.floor(after / sk.stagger)
-			return i % 2 == 0 and P.PunchR or P.PunchL, false
+		local fireEnd = w + sk.count * sk.stagger
+		local total = fireEnd + 0.32
+		if u >= total then return nil end
+		if u >= fireEnd then
+			return lerpPose(HITS[(sk.count - 1) % #HITS + 1], P.Idle, Ease.smooth((u - fireEnd) / 0.32)), false, 18
 		end
+		local lead = math.min(0.06, sk.stagger * 0.5)
+		if u < w - lead then
+			return lerpPose(P.Idle, deeper(P.HitL, P.HitR, 0.1), Ease.outCubic(u / math.max(0.05, w - lead)) * 0.8), false, 22
+		end
+		local i = math.clamp(math.floor((u - w + lead) / sk.stagger), 0, sk.count - 1)
+		return HITS[i % #HITS + 1], false, 40
 	end
 end
 ACTION.TransmissionBarrage = barrage(C.Skills.TransmissionBarrage)
 ACTION.ShadowDance = barrage(C.Skills.ShadowDance)
+
 ACTION.KiBlastVolley = function(u, w)
 	local sk = C.Skills.KiBlastVolley
-	if u < w + sk.count * sk.stagger + 0.2 then
-		return math.floor(u / 0.07) % 2 == 0 and P.PunchR or P.PunchL, false
-	end
-end
-ACTION.BlackKamehameha = function(u, w)
-	if u < w then return P.KameCharge, false end
-	if u < w + 1.1 then return P.KameFire, false end
-end
-ACTION.InstantKamehameha = function(u, w)
-	local sk = C.Skills.InstantKamehameha
-	local total = w + (sk.count - 1) * sk.stagger + 0.6
+	local fireEnd = w + sk.count * sk.stagger
+	local total = fireEnd + 0.3
 	if u >= total then return nil end
-	-- hər şüadan əvvəl qısa yükləmə, sonra atəş
-	local hitIdx = math.floor((u - w) / sk.stagger + 1)
-	local nextHit = w + math.max(0, hitIdx) * sk.stagger
-	if u < w or (nextHit - u) < sk.stagger * 0.55 then return P.KameCharge, false end
-	return P.KameFire, false
-end
-ACTION.DivineBurst = function(u, w)
-	if u < w then return P.Crouch, false end
-	if u < w + 0.9 then return P.Spread, false end
-end
-ACTION.FuryBurst = ACTION.DivineBurst
-ACTION.MeteorVolley = function(u, w)
-	local sk = C.Skills.MeteorVolley
-	if u < w then return P.ThrowUp, false end
-	if u < w + sk.count * sk.stagger + 0.3 then
-		return math.floor((u - w) / 0.14) % 2 == 0 and lerpPose(P.ThrowUp, P.PunchR, 0.5) or lerpPose(P.ThrowUp, P.PunchL, 0.5), false
+	if u < w then
+		return evalKeys({
+			{ time = 0, pose = P.Idle },
+			{ time = w * 0.6, pose = P.KameCoil, ease = "outCubic" },
+			{ time = w, pose = P.VolleyR, ease = "inQuad" },
+		}, u, lerpPose), false, 26
+	elseif u < fireEnd then
+		-- saniyədə ~3 təpmə: hər çiyin bir az dayanır, sonra dəyişir
+		local s = math.clamp(math.cos((u - w) * math.pi / 0.17) * 1.7, -1, 1)
+		return lerpPose(P.VolleyL, P.VolleyR, 0.5 + 0.5 * s), false, 30
 	end
+	return lerpPose(P.VolleyR, P.Idle, Ease.smooth((u - fireEnd) / 0.3)), false, 18
 end
 
--- yeni AoE skill-lər
+ACTION.BlackKamehameha = function(u, w)
+	local total = w + 1.25
+	if u >= total then return nil end
+	local p = evalKeys({
+		{ time = 0, pose = P.Idle },
+		{ time = w * 0.25, pose = P.KameJoin, ease = "outCubic" },
+		{ time = w * 0.55, pose = P.KameCoil, ease = "smooth" },
+		{ time = w - HOLD, pose = deeper(P.KameCoil, P.KameFire, 0.1), ease = "smooth" },
+		{ time = w - 0.01, pose = P.KameFire, ease = "inQuad" },
+		{ time = w + 0.95, pose = P.KameHold, ease = "outQuad" }, -- şüa onu yavaş-yavaş geri itələyir
+		{ time = total, pose = P.Idle, ease = "smooth" },
+	}, u, lerpPose)
+	if u > w * 0.6 and u < w + 0.95 then p = tremorPose(p, u, u < w and 0.012 or 0.018) end
+	return p, false, snapSpeed(u, w)
+end
+
+ACTION.InstantKamehameha = function(u, w)
+	local sk = C.Skills.InstantKamehameha
+	local lastFire = w + (sk.count - 1) * sk.stagger
+	local total = lastFire + 0.72
+	if u >= total then return nil end
+	if u < w - HOLD then
+		return evalKeys({
+			{ time = 0, pose = P.Idle },
+			{ time = w * 0.55, pose = P.KameCoil, ease = "outCubic" },
+			{ time = w - HOLD, pose = deeper(P.KameCoil, P.KameFire, 0.1), ease = "smooth" },
+		}, u, lerpPose), false, 24
+	elseif u >= lastFire then
+		return evalKeys({
+			{ time = lastFire, pose = P.KameFire },
+			{ time = lastFire + 0.4, pose = P.KameHold, ease = "outQuad" },
+			{ time = total, pose = P.Idle, ease = "smooth" },
+		}, u, lerpPose), false, 24
+	end
+	local c = (u - w) % sk.stagger -- 0 = atəş
+	return evalKeys({
+		{ time = 0, pose = P.KameFire },
+		{ time = sk.stagger * 0.4, pose = P.KameHold, ease = "outQuad" },
+		{ time = sk.stagger - HOLD, pose = P.KameCoil, ease = "smooth" },
+		{ time = sk.stagger, pose = P.KameFire, ease = "inQuad" },
+	}, c, lerpPose), false, (c > sk.stagger - HOLD or c < 0.1) and 46 or 26
+end
+
+local function burst(holdT: number, tail: number)
+	return function(u, w)
+		local total = w + holdT + tail
+		if u >= total then return nil end
+		local p = evalKeys({
+			{ time = 0, pose = P.Idle },
+			{ time = w * 0.5, pose = P.Curl, ease = "outCubic" },
+			{ time = w - HOLD, pose = deeper(P.Curl, P.Burst, 0.08), ease = "smooth" },
+			{ time = w, pose = P.Burst, ease = "inQuad" },
+			{ time = w + holdT, pose = deeper(P.Burst, P.Curl, 0.08), ease = "outCubic" },
+			{ time = total, pose = P.Idle, ease = "smooth" },
+		}, u, lerpPose)
+		if u > w * 0.45 and u < w + holdT then p = tremorPose(p, u, u < w and 0.015 or 0.02) end
+		return p, false, snapSpeed(u, w)
+	end
+end
+ACTION.DivineBurst = burst(0.72, 0.33)
+ACTION.FuryBurst = ACTION.DivineBurst
+
+-- bir əl göyə: hər meteor dəstəsində əl önə enib qalxır (dirijor kimi)
+ACTION.MeteorVolley = function(u, w)
+	local sk = C.Skills.MeteorVolley
+	local fireEnd = w + sk.count * sk.stagger
+	local total = fireEnd + 0.4
+	if u >= total then return nil end
+	if u < w then
+		return evalKeys({
+			{ time = 0, pose = P.Idle },
+			{ time = w * 0.35, pose = P.CleaveDip, ease = "outCubic" },
+			{ time = w * 0.85, pose = P.SkyR, ease = "outCubic" },
+			{ time = w, pose = P.SkyDip, ease = "inQuad" },
+		}, u, lerpPose), false, 22
+	elseif u < fireEnd then
+		local beat = 0.6
+		return evalKeys({
+			{ time = 0, pose = P.SkyDip },
+			{ time = beat * 0.55, pose = P.SkyR, ease = "smooth" },
+			{ time = beat * 0.75, pose = deeper(P.SkyR, P.SkyDip, 0.08), ease = "smooth" },
+			{ time = beat, pose = P.SkyDip, ease = "inQuad" },
+		}, (u - w) % beat, lerpPose), false, 24
+	end
+	return lerpPose(P.SkyR, P.Idle, Ease.smooth((u - fireEnd) / 0.4)), false, 18
+end
+
 ACTION.JudgmentPulse = function(u, w)
 	local sk = C.Skills.JudgmentPulse
-	if u < w then return P.ThrowUp, false end
-	if u < w + sk.ringDelay + 0.6 then return P.Spread, false end
+	local w2 = w + sk.ringDelay
+	local total = w2 + 0.75
+	if u >= total then return nil end
+	local p = evalKeys({
+		{ time = 0, pose = P.Idle },
+		{ time = w * 0.55, pose = P.SkyR, ease = "outCubic" },
+		{ time = w - HOLD, pose = deeper(P.SkyR, P.PalmDown, 0.08), ease = "smooth" },
+		{ time = w - 0.01, pose = P.PalmDown, ease = "inQuad" },
+		{ time = w + 0.25, pose = deeper(P.PalmDown, P.SkyR, 0.05), ease = "outCubic" },
+		{ time = w2 - HOLD, pose = P.Curl, ease = "smooth" },
+		{ time = w2, pose = P.Burst, ease = "inQuad" },
+		{ time = w2 + 0.42, pose = P.Burst, ease = "linear" },
+		{ time = total, pose = P.Idle, ease = "smooth" },
+	}, u, lerpPose)
+	return p, false, math.max(snapSpeed(u, w), snapSpeed(u, w2))
 end
-ACTION.SorrowSweep = function(u, w)
+
+-- a.turn = kəsiklərin fırlanma tərəfi (+1 = sola): qılınc hər kəsiyin üstünə baxır
+ACTION.SorrowSweep = function(u, w, a)
 	local sk = C.Skills.SorrowSweep
-	if u < w then return P.SweepBack, true end
-	if u < w + sk.beams * sk.sweep + 0.3 then
-		return math.floor((u - w) / 0.12) % 2 == 0 and P.SweepFront or P.SweepBack, true
+	local sweepEnd = w + sk.beams * sk.sweep
+	local total = sweepEnd + 0.4
+	if u >= total then return nil end
+	local turn = (a and a.turn) or 1
+	local function yaw(p, y: number)
+		local out = table.clone(p)
+		out.rootR = p.rootR + V(0, y * turn, 0)
+		return out
 	end
+	if u < w then
+		return evalKeys({
+			{ time = 0, pose = P.Idle },
+			{ time = w * 0.55, pose = yaw(P.SpinCoil, -0.7), ease = "outCubic" },
+			{ time = w - HOLD, pose = yaw(P.SpinCoil, -0.8), ease = "smooth" },
+			{ time = w, pose = P.Spin, ease = "inQuad" },
+		}, u, lerpPose), true, snapSpeed(u, w)
+	elseif u < sweepEnd then
+		return yaw(P.Spin, (u - w) / (sk.beams * sk.sweep) * math.pi * 2), true, 46
+	end
+	return evalKeys({
+		{ time = sweepEnd, pose = yaw(P.Spin, math.pi * 2) },
+		{ time = sweepEnd + 0.16, pose = yaw(P.SpinCoil, math.pi * 2 + 0.25), ease = "outCubic" },
+		{ time = total, pose = yaw(P.Idle, math.pi * 2), ease = "smooth" },
+	}, u, lerpPose), false, 24
 end
+
 ACTION.DivineLattice = function(u, w)
 	local sk = C.Skills.DivineLattice
-	if u < w then return P.Crouch, false end
-	if u < w + sk.waveDelay + 0.6 then return P.Spread, false end
+	local w2 = w + sk.waveDelay
+	local total = w2 + 0.7
+	if u >= total then return nil end
+	local p = evalKeys({
+		{ time = 0, pose = P.Idle },
+		{ time = w * 0.5, pose = P.Curl, ease = "outCubic" },
+		{ time = w - HOLD, pose = deeper(P.Curl, P.FlingR, 0.1), ease = "smooth" },
+		{ time = w, pose = P.FlingR, ease = "inQuad" },
+		{ time = w2 - HOLD, pose = deeper(P.FlingR, P.FlingL, 0.1), ease = "outCubic" },
+		{ time = w2, pose = P.FlingL, ease = "inQuad" },
+		{ time = w2 + 0.36, pose = deeper(P.FlingL, P.FlingR, 0.06), ease = "outCubic" },
+		{ time = total, pose = P.Idle, ease = "smooth" },
+	}, u, lerpPose)
+	return p, false, math.max(snapSpeed(u, w), snapSpeed(u, w2))
 end
--- Divine Scythe ultisi: windup-da scythe başın arxasında, sonra önündən süpürür
+
+-- ulti: uzun gərginlik, sonra oraqla birgə soldan sağa tam dönüş
 ACTION.DivineScythe = function(u, w)
-	if u < w then return P.SweepBack, false end
-	if u < w + 1.0 then return P.SweepFront, false end
+	local total = w + 1.25
+	if u >= total then return nil end
+	local p = evalKeys({
+		{ time = 0, pose = P.Idle },
+		{ time = w * 0.2, pose = P.Curl, ease = "outCubic" },
+		{ time = w * 0.55, pose = P.ScytheUp, ease = "smooth" },
+		{ time = w, pose = deeper(P.ScytheUp, P.ScytheCut, 0.06), ease = "smooth" },
+		{ time = w + 0.35, pose = P.ScytheCut, ease = "outQuad" },
+		{ time = w + 0.8, pose = deeper(P.ScytheCut, P.ScytheUp, 0.04), ease = "outCubic" },
+		{ time = total, pose = P.Idle, ease = "smooth" },
+	}, u, lerpPose)
+	if u > w * 0.55 and u < w then p = tremorPose(p, u, 0.022 * clamp01((u - w * 0.55) / (w * 0.45))) end
+	return p, false, (u >= w and u <= w + 0.35) and 46 or 20
 end
-ACTION.HuntingKi = function(u, w)
-	if u < w + 0.3 then
-		return math.floor(u / 0.08) % 2 == 0 and P.PunchR or P.PunchL, false
-	end
+
+-- a.n = neçənci atış (hər 0.2 s yeni hadisə gəlir): 2 atış bir əl, sonra o biri əl; hər atışda kiçik geri təpmə
+ACTION.HuntingKi = function(u, w, a)
+	local total = w + 0.42
+	if u >= total then return nil end
+	local n = (a and a.n) or 1
+	local cast = math.floor((n - 1) / 2) % 2 == 0 and P.CastR or P.CastL
+	if u > w then return lerpPose(cast, P.Idle, Ease.smooth((u - w) / 0.42)), false, 18 end
+	local kick = math.max(0, 1 - u / 0.16)
+	local p = table.clone(cast)
+	p.root = p.root + V(0, 0, 0.22 * kick)
+	p.chest = p.chest + V(0.12 * kick, 0, 0)
+	return p, false, 22
 end
 
 ---------------------------------------------------------------- boss modeli
 local boss = nil
 
 local function destroyBoss()
+	ClashGrip.stop()
 	if boss then boss.model:Destroy() end
 	boss = nil
 end
@@ -387,304 +639,114 @@ local function debris(pos: Vector3, r: number, color: Color3)
 	end)
 end
 
-local function shockwave(pos: Vector3, r: number, color: Color3, dur: number?)
-	-- içi boş halqalar (Shared/Vfx): yeri örtmür, xəbərdarlıq zonaları görünən qalır
-	local d = (dur or 0.4) * 1.25
-	local ground = V(pos.X, pos.Y - 0.3, pos.Z)
-	Vfx.groundRing(ground, color, r, d, math.clamp(r * 0.1, 0.8, 5))
-	Vfx.groundRing(ground + V(0, 0.4, 0), Color3.new(1, 1, 1), r * 0.8, d * 0.8, math.clamp(r * 0.035, 0.3, 1.6))
-	Vfx.burst("dust", ground, Color3.fromRGB(150, 140, 132), math.clamp(math.floor(r * 0.5), 8, 24), math.clamp(r * 0.1, 1, 4))
+local function shockwave(pos: Vector3, r: number, color: Color3, dur: number?, heavy: boolean?)
+	BossFx.shockwaveStack(pos, r, color, WHITE, dur, heavy)
 end
 
--- Black-in Ki partlayışı: qara qabıq + bənövşəyi kürə + ağ-çəhrayı nüvə + halqa + qırıqlar
-local function explosion(pos: Vector3, r: number, color: Color3, noLight: boolean?, noDebris: boolean?)
-	local shell = part(KI_DARK, V(1, 1, 1), CFrame.new(pos), { Shape = BALL, Material = Enum.Material.Glass, Transparency = 0.3 })
-	local ball = part(color, V(1, 1, 1), CFrame.new(pos), { Shape = BALL, Transparency = 0.1 })
-	local core = part(WHITE, V(1, 1, 1), CFrame.new(pos), { Shape = BALL, Transparency = 0.05 })
-	Vfx.ring(CFrame.new(pos + V(0, 0.3, 0)), color, r * 1.35, 0.5, math.clamp(r * 0.12, 0.4, 2.5))
-	Vfx.burst("ember", pos, color, math.clamp(math.floor(r), 6, 18), math.clamp(r * 0.08, 0.8, 2.2))
-	if not noDebris then debris(pos, r, color) end
-	if r >= 10 then shockwave(pos, r * 1.7, color) end
-	local light = Instance.new("PointLight")
-	light.Color = color
-	light.Range = math.min(60, r * 2.2)
-	light.Brightness = noLight and 0 or 2.5 -- güclü işıq açıq rəngli boss modelini ağardır
-	light.Enabled = not noLight
-	light.Parent = core
-	local t0 = os.clock()
-	addLive(function()
-		local k = (os.clock() - t0) / 0.6
-		if k >= 1 then
-			shell:Destroy(); ball:Destroy(); core:Destroy()
-			return false
-		end
-		local e = 1 - (1 - k) ^ 3
-		local d = r * 2 * (0.3 + 0.85 * e)
-		shell.Size = V(d * 1.12, d * 1.12, d * 1.12)
-		shell.Transparency = 0.3 + 0.7 * k
-		ball.Size = V(d, d, d)
-		ball.Transparency = 0.1 + 0.9 * k
-		local cd = d * 0.55 * (1 - k)
-		core.Size = V(cd, cd, cd)
-		core.Transparency = 0.05 + 0.95 * k
-		light.Brightness = noLight and 0 or 2.5 * (1 - k)
-		return true
-	end)
-	shakeNear(pos, r * 4, math.min(2.5, r / 9), 0.45)
+-- Black-in Ki partlayışı: çoxqatlı anime partlayış + şimşəklər + şok dalğası + optional impact frame
+local function explosion(pos: Vector3, r: number, color: Color3, noLight: boolean?, noDebris: boolean?, impact: string?)
+	BossFx.enhancedExplosion(pos, r, color, WHITE, KI_DARK, { noLight = noLight, noDebris = noDebris, impact = impact }, live)
 end
 
--- yerdə zona: döyünən kontur + dolan hissə
-local function circleTelegraph(c: Vector3, r: number, t0: number, t1: number, color: Color3)
-	local edge = part(color, V(0.2, r * 2, r * 2), CFrame.new(c + V(0, 0.22, 0)) * AXIS_Y, { Shape = CYL, Transparency = 0.65 })
-	local fill = part(color, V(0.25, 0.1, 0.1), CFrame.new(c + V(0, 0.25, 0)) * AXIS_Y, { Shape = CYL, Transparency = 0.35 })
+-- zona = qırmızı kontur xətti + çox şəffaf qırmızı disk (bütün bosslar eyni)
+local TELE_RED = RGB(255, 35, 35)
+local function rimLine(p: BasePart, r: number)
+	local a = Instance.new("CylinderHandleAdornment")
+	a.Adornee = p
+	a.Radius = r
+	a.InnerRadius = math.max(0, r - math.clamp(r * 0.04, 0.25, 0.7))
+	a.Height = 0.14
+	a.CFrame = CFrame.Angles(0, math.pi / 2, 0)
+	a.Color3 = TELE_RED
+	a.Transparency = 0.1
+	a.Parent = p
+end
+
+local function boxLines(base: CFrame, w: number, len: number): { BasePart }
+	local t = math.clamp(w * 0.06, 0.25, 0.6)
+	return {
+		part(TELE_RED, V(t, 0.27, len), base * CFrame.new(-w / 2, 0, -len / 2), { Transparency = 0.1 }),
+		part(TELE_RED, V(t, 0.27, len), base * CFrame.new(w / 2, 0, -len / 2), { Transparency = 0.1 }),
+		part(TELE_RED, V(w, 0.27, t), base * CFrame.new(0, 0, -len), { Transparency = 0.1 }),
+		part(TELE_RED, V(w, 0.27, t), base, { Transparency = 0.1 }),
+	}
+end
+
+-- yerdə zona: qırmızı kontur + dolan şəffaf hissə
+local function circleTelegraph(c: Vector3, r: number, t0: number, t1: number, _color: Color3)
+	local edge = part(TELE_RED, V(0.2, r * 2, r * 2), CFrame.new(c + V(0, 0.22, 0)) * AXIS_Y, { Shape = Enum.PartType.Cylinder, Transparency = 0.88 })
+	local fill = part(TELE_RED, V(0.25, 0.1, 0.1), CFrame.new(c + V(0, 0.25, 0)) * AXIS_Y, { Shape = Enum.PartType.Cylinder, Transparency = 0.8 })
+	rimLine(edge, r)
 	addLive(function(n)
 		local k = (n - t0) / math.max(0.05, t1 - t0)
 		if k >= 1 then edge:Destroy(); fill:Destroy(); return false end
 		local d = math.max(0.1, r * 2 * clamp01(k))
 		fill.Size = V(0.25, d, d)
-		edge.Transparency = 0.45 + 0.25 * math.sin(os.clock() * 16)
+		edge.Transparency = 0.86 + 0.06 * math.sin(os.clock() * 16)
 		return true
 	end)
 end
 
-local function ringTelegraph(c: Vector3, r0: number, r1: number, t0: number, t1: number, color: Color3)
-	local outer = part(color, V(0.2, r1 * 2, r1 * 2), CFrame.new(c + V(0, 0.22, 0)) * AXIS_Y, { Shape = CYL, Transparency = 0.7 })
-	local inner = part(RGB(30, 20, 36), V(0.24, r0 * 2, r0 * 2), CFrame.new(c + V(0, 0.24, 0)) * AXIS_Y, { Shape = CYL, Transparency = 0.4, Material = Enum.Material.SmoothPlastic })
-	local wave = part(color, V(0.3, r0 * 2, r0 * 2), CFrame.new(c + V(0, 0.2, 0)) * AXIS_Y, { Shape = CYL, Transparency = 0.4 })
+local function ringTelegraph(c: Vector3, r0: number, r1: number, t0: number, t1: number, _color: Color3)
+	local outer = part(TELE_RED, V(0.2, r1 * 2, r1 * 2), CFrame.new(c + V(0, 0.22, 0)) * AXIS_Y, { Shape = Enum.PartType.Cylinder, Transparency = 0.88 })
+	local inner = part(RGB(30, 20, 30), V(0.24, r0 * 2, r0 * 2), CFrame.new(c + V(0, 0.24, 0)) * AXIS_Y, { Shape = Enum.PartType.Cylinder, Transparency = 0.75, Material = Enum.Material.SmoothPlastic })
+	local wave = part(TELE_RED, V(0.3, r0 * 2, r0 * 2), CFrame.new(c + V(0, 0.2, 0)) * AXIS_Y, { Shape = Enum.PartType.Cylinder, Transparency = 0.8 })
+	rimLine(outer, r1)
+	rimLine(inner, r0)
 	addLive(function(n)
 		local k = (n - t0) / math.max(0.05, t1 - t0)
 		if k >= 1 then outer:Destroy(); inner:Destroy(); wave:Destroy(); return false end
 		local d = (r0 + (r1 - r0) * clamp01(k)) * 2
 		wave.Size = V(0.3, d, d)
-		outer.Transparency = 0.5 + 0.25 * math.sin(os.clock() * 16)
+		outer.Transparency = 0.86 + 0.06 * math.sin(os.clock() * 16)
 		return true
 	end)
 end
 
-local function lineTelegraph(o: Vector3, d: Vector3, len: number, w: number, t0: number, t1: number, color: Color3)
+local function lineTelegraph(o: Vector3, d: Vector3, len: number, w: number, t0: number, t1: number, _color: Color3)
 	local base = CFrame.lookAt(o + V(0, 0.25, 0), o + V(0, 0.25, 0) + d)
-	local edge = part(color, V(w, 0.2, len), base * CFrame.new(0, 0, -len / 2), { Transparency = 0.65 })
-	local fill = part(color, V(w * 0.9, 0.25, 0.1), base, { Transparency = 0.35 })
+	local edge = part(TELE_RED, V(w, 0.2, len), base * CFrame.new(0, 0, -len / 2), { Transparency = 0.88 })
+	local fill = part(TELE_RED, V(w * 0.9, 0.25, 0.1), base, { Transparency = 0.8 })
+	local lines = boxLines(base, w, len)
 	addLive(function(n)
 		local k = (n - t0) / math.max(0.05, t1 - t0)
-		if k >= 1 then edge:Destroy(); fill:Destroy(); return false end
+		if k >= 1 then
+			edge:Destroy(); fill:Destroy()
+			for _, p in ipairs(lines) do p:Destroy() end
+			return false
+		end
 		local l = math.max(0.1, len * clamp01(k))
 		fill.Size = V(w * 0.9, 0.25, l)
 		fill.CFrame = base * CFrame.new(0, 0, -l / 2)
-		edge.Transparency = 0.45 + 0.25 * math.sin(os.clock() * 16)
+		edge.Transparency = 0.86 + 0.06 * math.sin(os.clock() * 16)
 		return true
 	end)
 end
 
--- uçan Ki kürəsi: grow-a qədər əldə böyüyür, sonra hədəfə uçur (arxasında iz)
+-- uçan Ki kürəsi: grow-a qədər əldə böyüyür, sonra hədəfə uçur (Trail + orbiting halo)
 local function projectile(fromFn: () -> Vector3, to: Vector3, t1: number, size: number, color: Color3, grow: number)
-	local ball = part(color, V(size, size, size), CFrame.new(fromFn()), { Shape = BALL, Transparency = 0.05 })
-	local shell = part(KI_DARK, V(size * 1.3, size * 1.3, size * 1.3), ball.CFrame, { Shape = BALL, Material = Enum.Material.Glass, Transparency = 0.4 })
-	local core = part(WHITE, V(size * 0.45, size * 0.45, size * 0.45), ball.CFrame, { Shape = BALL })
-	local glow = Instance.new("PointLight")
-	glow.Color = color
-	glow.Range = math.min(40, size * 5)
-	glow.Brightness = 1.5
-	glow.Parent = ball
-	local lastTrail = 0
-	addLive(function(n)
-		if n >= t1 then
-			ball:Destroy(); shell:Destroy(); core:Destroy()
-			return false
-		end
-		local pos
-		if n < grow then
-			local k = clamp01((n - (grow - 0.35)) / 0.35)
-			local d = size * (0.2 + 0.8 * k)
-			ball.Size = V(d, d, d)
-			shell.Size = ball.Size * 1.3
-			core.Size = ball.Size * 0.45
-			pos = fromFn()
-		else
-			local k = clamp01((n - grow) / math.max(0.05, t1 - grow))
-			ball.Size = V(size, size, size)
-			shell.Size = ball.Size * 1.3
-			core.Size = ball.Size * 0.45
-			pos = fromFn():Lerp(to, k * k)
-			if os.clock() - lastTrail > 0.03 then
-				lastTrail = os.clock()
-				local tr = part(color, V(size * 0.7, size * 0.7, size * 0.7), CFrame.new(pos), { Shape = BALL, Transparency = 0.4 })
-				TweenService:Create(tr, TweenInfo.new(0.25), { Size = V(0.2, 0.2, 0.2), Transparency = 1 }):Play()
-				Debris:AddItem(tr, 0.3)
-			end
-		end
-		ball.CFrame = CFrame.new(pos)
-		shell.CFrame = ball.CFrame
-		core.CFrame = ball.CFrame
-		return true
-	end)
+	BossFx.enhancedProjectile(fromFn, to, grow - 0.35, t1, size, color, WHITE, KI_DARK, grow, live)
 end
 
--- windup: yüklənən Ki kürəsi + içəri çəkilən işıq zərrələri + çatırdayan qığılcımlar
+-- windup: spiral enerji axınları + implosion halqalar + çatırdayan şimşəklər
 local function charge(fromFn: () -> Vector3, t0: number, t1: number, size: number, color: Color3)
-	local shell = part(KI_DARK, V(0.3, 0.3, 0.3), CFrame.new(fromFn()), { Shape = BALL, Material = Enum.Material.Glass, Transparency = 0.35 })
-	local ball = part(color, V(0.3, 0.3, 0.3), CFrame.new(fromFn()), { Shape = BALL, Transparency = 0.12 })
-	local core = part(WHITE, V(0.2, 0.2, 0.2), CFrame.new(fromFn()), { Shape = BALL, Transparency = 0.05 })
-	local light = Instance.new("PointLight")
-	light.Color = color
-	light.Range = math.min(50, size * 4)
-	light.Brightness = 0.8
-	light.Parent = core
-	local motes = {}
-	for i = 1, 14 do
-		local m = part(i % 3 == 0 and WHITE or color, V(0.3, 0.3, 1.6), CFrame.new(fromFn()))
-		table.insert(motes, { p = m, dir = V(math.random() - 0.5, math.random() - 0.5, math.random() - 0.5).Unit, ph = math.random() })
-	end
-	addLive(function(n)
-		if n >= t1 or not boss then
-			shell:Destroy(); ball:Destroy(); core:Destroy()
-			for _, m in ipairs(motes) do m.p:Destroy() end
-			return false
-		end
-		local k = clamp01((n - t0) / math.max(0.05, t1 - t0))
-		local c = fromFn()
-		local d = size * (0.15 + 0.85 * ease(k)) * (1 + math.sin(os.clock() * 45) * 0.07)
-		ball.Size = V(d, d, d)
-		ball.CFrame = CFrame.new(c)
-		shell.Size = V(d * 1.25, d * 1.25, d * 1.25)
-		shell.CFrame = ball.CFrame
-		core.Size = V(d * 0.55, d * 0.55, d * 0.55)
-		core.CFrame = ball.CFrame
-		light.Brightness = 0.8 + 2.2 * k
-		for _, m in ipairs(motes) do
-			local f = (os.clock() * 2.6 + m.ph) % 1
-			local p = c + m.dir * (size * 2.8 * (1 - f) + d * 0.4)
-			m.p.CFrame = CFrame.lookAt(p, c)
-			m.p.Transparency = 0.2 + 0.8 * f
-		end
-		-- çatırdayan qığılcımlar
-		if math.random() < 0.35 then
-			local p0 = c
-			local dir = V(math.random() - 0.5, math.random() - 0.5, math.random() - 0.5).Unit
-			for _ = 1, 3 do
-				local p1 = p0 + dir * (d * 0.4 + math.random() * d * 0.5)
-				local seg = part(math.random() < 0.5 and WHITE or ROSE, V(0.12, 0.12, (p1 - p0).Magnitude), CFrame.lookAt((p0 + p1) / 2, p1))
-				Debris:AddItem(seg, 0.06)
-				p0 = p1
-				dir = (dir + V(math.random() - 0.5, math.random() - 0.5, math.random() - 0.5)).Unit
-			end
-		end
-		return true
-	end)
+	BossFx.enhancedCharge(fromFn, t0, t1, size, color, WHITE, KI_DARK, live, function() return boss ~= nil end)
 end
 
--- Black Kamehameha şüası: qara qabıq + bənövşəyi + ağ nüvə, boyunca fırlanan halqalar, başlanğıcda parlaq kürə
+-- Black Kamehameha şüası: qara qabıq + bənövşəyi + ağ nüvə + spiral helix + şimşəklər + çıxış halqaları
 local function kameBeam(fromFn: () -> Vector3, to: Vector3, w: number, dur: number)
-	local function cfs()
-		local from = fromFn()
-		local len = (to - from).Magnitude
-		local look = CFrame.lookAt(from, to)
-		return from, len, look, look * CFrame.new(0, 0, -len / 2) * CFrame.Angles(0, math.pi / 2, 0)
-	end
-	local _, len0, look0, cf0 = cfs()
-	local outer = part(KI_DARK, V(len0, w * 1.2, w * 1.2), cf0, { Shape = CYL, Material = Enum.Material.Glass, Transparency = 0.25 })
-	local b = part(KI, V(len0, w, w), cf0, { Shape = CYL, Transparency = 0.1 })
-	local core = part(WHITE, V(len0, w * 0.38, w * 0.38), cf0, { Shape = CYL, Transparency = 0.02 })
-	local muzzle = part(KI_CORE, V(w * 1.5, w * 1.5, w * 1.5), CFrame.new(look0.Position), { Shape = BALL, Transparency = 0.1 })
-	local rings = {}
-	for i = 1, 7 do
-		rings[i] = part(i % 2 == 0 and KI_CORE or KI, V(0.6, w * 1.7, w * 1.7), look0, { Shape = CYL, Transparency = 0.4 })
-	end
-	local light = Instance.new("PointLight")
-	light.Color = KI_CORE
-	light.Range = 60
-	light.Brightness = 3
-	light.Parent = muzzle
-	local t0 = os.clock()
-	addLive(function()
-		local u = os.clock() - t0
-		local k = u / dur
-		if k >= 1 then
-			outer:Destroy(); b:Destroy(); core:Destroy(); muzzle:Destroy()
-			for _, r in ipairs(rings) do r:Destroy() end
-			return false
-		end
-		local from, len, look, cf = cfs()
-		local pulse = 1 + math.sin(u * 55) * 0.09
-		local ww = w * pulse * (1 - k * k * 0.7)
-		outer.Size = V(len, ww * 1.2, ww * 1.2)
-		b.Size = V(len, ww, ww)
-		core.Size = V(len, ww * 0.38, ww * 0.38)
-		outer.CFrame, b.CFrame, core.CFrame = cf, cf, cf
-		outer.Transparency = 0.25 + 0.75 * k
-		b.Transparency = 0.1 + 0.9 * k
-		core.Transparency = 0.02 + 0.98 * k
-		local md = w * 1.5 * pulse * (1 - k * 0.5)
-		muzzle.Size = V(md, md, md)
-		muzzle.CFrame = CFrame.new(from)
-		muzzle.Transparency = 0.1 + 0.9 * k
-		light.Brightness = 3 * (1 - k)
-		for i, r in ipairs(rings) do
-			local f = (u * 3 + i / #rings) % 1
-			r.CFrame = look * CFrame.new(0, 0, -len * f) * CFrame.Angles(0, math.pi / 2, 0) * CFrame.Angles(u * 12, 0, 0)
-			r.Transparency = 0.35 + 0.65 * math.max(k, 1 - math.sin(f * math.pi))
-		end
-		return true
-	end)
+	local col = (boss and boss.stage == 2) and ROSE or KI
+	BossFx.enhancedBeam(fromFn, to, w, col, WHITE, KI_DARK, dur, live)
 end
 
--- Ki Blade yarımay dalğası: əyri parlaq kəsik hədəf boyunca uçur, yerdə yanıq iz qalır
+-- Ki Blade yarımay dalğası: ikiqat parlaq kəsik + qığılcımlar + yerdə yanıq iz
 local function crescentWave(o: Vector3, d: Vector3, len: number, w: number, dur: number)
-	local n = 9
-	local segs = {}
-	for i = 1, n do
-		segs[i] = part(i == 5 and WHITE or BLADE, V(0.5, 0.9, w / n * 1.5), CFrame.new(o), { Transparency = 0.1 })
-	end
-	local right = d:Cross(V(0, 1, 0)).Unit
-	local start = V(o.X, o.Y + 2.4, o.Z)
-	local scar = part(KI_DARK, V(w * 0.25, 0.15, len), CFrame.lookAt(V(o.X, o.Y + 0.2, o.Z) + d * len / 2, V(o.X, o.Y + 0.2, o.Z) + d * len), { Material = Enum.Material.Slate, Transparency = 0.15 })
-	local scarGlow = part(BLADE, V(w * 0.12, 0.18, len), scar.CFrame, { Transparency = 0.3 })
-	local t0 = os.clock()
-	addLive(function()
-		local u = os.clock() - t0
-		local k = u / dur
-		if k >= 1 then
-			for _, s in ipairs(segs) do s:Destroy() end
-			if k >= 3 then scar:Destroy(); scarGlow:Destroy(); return false end
-			scar.Transparency = 0.15 + 0.85 * ((k - 1) / 2)
-			scarGlow.Transparency = 0.3 + 0.7 * ((k - 1) / 2)
-			return true
-		end
-		local center = start + d * len * ease(k)
-		for i, s in ipairs(segs) do
-			local a = (i - (n + 1) / 2) / ((n - 1) / 2) -- -1..1
-			local p = center + right * a * w / 2 - d * (a * a) * w * 0.35 + V(0, (1 - a * a) * 1.2, 0)
-			s.CFrame = CFrame.lookAt(p, p + right) * CFrame.Angles(0, 0, 0)
-			s.Size = V(0.5 + (1 - math.abs(a)) * 0.9, 1.4 + (1 - math.abs(a)) * 2.2, w / n * 1.6)
-			s.Transparency = 0.1 + 0.8 * k
-		end
-		return true
-	end)
-	shakeNear(o, len, 0.9, 0.3)
+	BossFx.slashWave(o, d, len, w, BLADE, WHITE, KI_DARK, dur, live)
 end
 
--- qılınc yelləməsi: bossun önündə yarımdairə şəklində parlaq qövs
+-- qılınc yelləməsi: ikiqat hamar parlayan qövs
 local function swingArc(cf: CFrame, radius: number, fromA: number, toA: number, tilt: number)
-	local n = 14
-	local segs = {}
-	for i = 1, n do
-		local a = fromA + (toA - fromA) * (i - 1) / (n - 1)
-		local base = cf * CFrame.Angles(0, 0, tilt) * CFrame.Angles(0, a, 0) * CFrame.new(0, 0, -radius)
-		segs[i] = part(i % 4 == 0 and WHITE or BLADE, V(0.6, 0.35, radius * math.abs(toA - fromA) / n * 1.3), base * CFrame.Angles(0, math.pi / 2, 0), { Transparency = 1 })
-	end
-	local t0 = os.clock()
-	addLive(function()
-		local u = os.clock() - t0
-		if u > 0.45 then
-			for _, s in ipairs(segs) do s:Destroy() end
-			return false
-		end
-		for i, s in ipairs(segs) do
-			local appear = (i - 1) / n * 0.12
-			s.Transparency = u < appear and 1 or (0.05 + 0.95 * clamp01((u - appear) / 0.3))
-		end
-		return true
-	end)
+	BossFx.swingSlash(cf, radius, fromA, toA, tilt, BLADE, WHITE, 0.44, live)
 end
 
 -- Divine Burst / Wrath günbəzi (çəhrayı ForceField kürəsi)
@@ -823,7 +885,7 @@ local function stepBoss(anchor: BasePart, dt: number)
 	end
 
 	-- hədəf poza
-	local target, bladeOn = nil, false
+	local target, bladeOn, blendSpd = nil, false, 20
 	if boss.phase == "Defeated" then
 		target = P.Kneel
 	elseif anchor:GetAttribute("ClashTarget") then
@@ -833,22 +895,32 @@ local function stepBoss(anchor: BasePart, dt: number)
 		target.head = c.head + V(math.sin(t * 3) * 0.05, math.sin(t * 1.7) * 0.08, 0)
 	elseif boss.dash then
 		target = P.Dash
+		blendSpd = 34
 	elseif boss.action then
 		local a = boss.action
 		local fn = ACTION[a.name]
-		if fn then target, bladeOn = fn(n - a.start, a.windup) end
+		if fn then
+			local sp
+			target, bladeOn, sp = fn(n - a.start, a.windup, a)
+			blendSpd = sp or 24
+		end
 		if not target then boss.action = nil end
 	end
 	if not target then
 		target = boss.raging and lerpPose(P.Idle, P.Laugh, 0.3) or P.Idle
 	end
-	-- rəvan keçid (zərbələrdə çox sürətli)
-	local k = 1 - math.exp(-(boss.dash and 30 or 20) * dt)
-	local cur = boss.cur
-	for _, f in ipairs(Rig.Fields) do
-		cur[f] = cur[f]:Lerp(target[f], k)
+	-- rəvan keçid (hit-stop zamanı poza anlıq donur = anime zərbə ağırlığı)
+	if not (boss.hitStopUntil and t < boss.hitStopUntil) then
+		local k = 1 - math.exp(-blendSpd * dt)
+		local cur = boss.cur
+		-- tam dövrədən sonra geri fırlanmasın: bucaq hədəfə ən yaxın dövrəyə keçirilir
+		local turns = math.round((target.rootR.Y - cur.rootR.Y) / (math.pi * 2))
+		if turns ~= 0 then cur.rootR += V(0, turns * math.pi * 2, 0) end
+		for _, f in ipairs(FIELDS) do
+			cur[f] = cur[f]:Lerp(target[f], k)
+		end
 	end
-	local p = table.clone(cur)
+	local p = table.clone(boss.cur)
 	p.chest = p.chest + V(math.sin(t * 1.8) * 0.025, 0, 0)
 	if boss.raging then
 		p.chest = p.chest + V(math.noise(t * 14, 1) * 0.06, math.noise(t * 13, 2) * 0.04, 0)
@@ -861,7 +933,8 @@ local function stepBoss(anchor: BasePart, dt: number)
 	local wantGrow = (anchor:GetAttribute("Size") or 1) * rageMult
 	boss.grow += (wantGrow - boss.grow) * (1 - math.exp(-(clashing and 20 or 4) * dt))
 	local hover = boss.phase == "Defeated" and 0 or 0.35 * SCALE * boss.grow * (clashing and 1 or (1 + math.sin(t * 2.3) * 0.12))
-	local base = boss.cf * CFrame.new(0, hover, 0)
+	local gs = SCALE * boss.grow
+	local base = boss.cf * CFrame.new(p.root * gs + V(0, hover + 3 * gs, 0)) * CFrame.Angles(p.rootR.X, 0, p.rootR.Z) * CFrame.Angles(0, p.rootR.Y, 0) * CFrame.new(0, -3 * gs, 0)
 	local m = boss.model
 	if math.abs(m:GetScale() - SCALE * boss.grow) > 0.01 then
 		-- ölçü dəyişəndə Poser-i yenidən tut (rest pozada, pivot ayaq altında)
@@ -871,6 +944,7 @@ local function stepBoss(anchor: BasePart, dt: number)
 		boss.poser = Models.Poser(m)
 	end
 	boss.poser.Apply(p, base)
+	ClashGrip.update(m, SCALE * boss.grow, anchor, dt) -- boğma: əl boyunda, oyunçu çırpınır
 	boss.root.CFrame = base * CFrame.new(0, ROOT_Y * SCALE * boss.grow, 0)
 
 	-- qılınc
@@ -951,11 +1025,11 @@ local function divineScythe(data, sk)
 		local a = base - math.pi / 2 + (i + 0.5) * math.pi / N
 		local dir = V(math.cos(a), 0, math.sin(a))
 		local mid = c + dir * (r / 2) + V(0, 0.24, 0)
-		sectors[i + 1] = part(ROSE, V(w, 0.2, r), CFrame.lookAt(mid, mid + dir), { Transparency = 0.75 })
+		sectors[i + 1] = part(TELE_RED, V(w, 0.2, r), CFrame.lookAt(mid, mid + dir), { Transparency = 0.88 })
 	end
 	local right = V(-d.Z, 0, d.X)
 	local lp = c + V(0, 0.32, 0)
-	local edge = part(WHITE, V(1.4, 0.3, r * 2), CFrame.lookAt(lp, lp + right), { Transparency = 0.15 })
+	local edge = part(TELE_RED, V(1.4, 0.3, r * 2), CFrame.lookAt(lp, lp + right), { Transparency = 0.1 })
 	addLive(function(n)
 		local k = (n - t0) / math.max(0.05, t1 - t0)
 		if k >= 1 then
@@ -966,9 +1040,9 @@ local function divineScythe(data, sk)
 		local pulse = 0.5 + 0.5 * math.sin(os.clock() * (8 + 18 * k))
 		for i, p in ipairs(sectors) do
 			local filled = (i - 1) / N < k
-			p.Transparency = filled and (0.3 + 0.2 * pulse) or (0.7 + 0.15 * pulse)
+			p.Transparency = filled and (0.72 + 0.1 * pulse) or (0.88 + 0.06 * pulse)
 		end
-		edge.Transparency = 0.1 + 0.4 * pulse
+		edge.Transparency = 0.1 + 0.25 * pulse
 		return true
 	end)
 
@@ -1044,9 +1118,15 @@ local function divineScythe(data, sk)
 		return true
 	end)
 
-	-- zərbə: yarımdairə süpürgə dalğası (2 qövs), ekran çaxması, güclü silkələnmə — yerdə iz qalmır
+	-- zərbə: yarımdairə süpürgə dalğası (2 qövs), ultimate impact frame, güclü silkələnmə, ölçülərarası şimşək — yerdə iz qalmır
 	task.delay(math.max(0, t1 - now()), function()
-		if show then shake(3, 1.3) end
+		if boss then boss.hitStopUntil = os.clock() + 0.095 end
+		if show then
+			shake(3, 1.4)
+			BossFx.impactFrame("ultimate", ROSE)
+		end
+		shockwave(c + V(0, 1.2, 0), r * 0.85, ROSE, 0.65, true)
+		BossFx.burstLightning(c + V(0, 8, 0), r * 0.35, 8, ROSE, WHITE, 0.16)
 		for ring = 1, 2 do
 			local rad = r * (ring == 1 and 0.45 or 0.85)
 			local n = 26
@@ -1056,27 +1136,32 @@ local function divineScythe(data, sk)
 				local dir = V(math.cos(a), 0, math.sin(a))
 				local pos = c + dir * rad + V(0, 6 + ring * 3, 0)
 				local len = math.pi * rad / n * 1.25
-				local seg = part(i % 6 == 0 and WHITE or ROSE, V(1.2, 7 + ring * 3, len), CFrame.lookAt(pos, pos + dir:Cross(Vector3.yAxis)), { Transparency = 1 })
+				local seg = part(i % 4 == 0 and WHITE or ROSE, V(1.5, 8 + ring * 3.5, len), CFrame.lookAt(pos, pos + dir:Cross(Vector3.yAxis)), { Transparency = 1 })
 				arcs[i] = seg
 			end
 			local st = os.clock()
 			addLive(function()
 				local u = os.clock() - st
-				if u > sweepDur + 0.7 then
+				if u > sweepDur + 0.75 then
 					for _, p in ipairs(arcs) do p:Destroy() end
 					return false
 				end
 				for i, p in ipairs(arcs) do
 					local appear = (i - 1) / n * sweepDur
-					p.Transparency = u < appear and 1 or (0.1 + 0.9 * clamp01((u - appear) / 0.6))
+					p.Transparency = u < appear and 1 or (0.06 + 0.94 * clamp01((u - appear) / 0.65))
 				end
 				return true
 			end)
 		end
 		-- ön yarıda qısa çəhrayı işıq dalğası (zəmini dəyişmir)
-		local glow = part(ROSE, V(0.3, r * 2, r * 2), CFrame.new(c + V(0, 0.5, 0)) * AXIS_Y, { Shape = CYL, Transparency = 0.6 })
-		TweenService:Create(glow, TweenInfo.new(0.6), { Transparency = 1 }):Play()
-		Debris:AddItem(glow, 0.65)
+		for i = 0, N - 1 do
+			local a = base - math.pi / 2 + (i + 0.5) * math.pi / N
+			local dir = V(math.cos(a), 0, math.sin(a))
+			local mid = c + dir * (r / 2) + V(0, 0.5, 0)
+			local glow = part(ROSE, V(w, 0.3, r), CFrame.lookAt(mid, mid + dir), { Transparency = 0.55 })
+			TweenService:Create(glow, TweenInfo.new(0.65), { Transparency = 1 }):Play()
+			Debris:AddItem(glow, 0.7)
+		end
 	end)
 end
 
@@ -1091,14 +1176,24 @@ local function onSkill(data)
 	end
 	local color = data.rage and ROSE or TELE
 	local impact = (data.rage or boss.stage == 2) and ROSE or KI
-	boss.action = { name = name, start = data.start, windup = data.windup }
+	local prev = boss.action
+	boss.action = { name = name, start = data.start, windup = data.windup, n = (data.sub and prev and prev.name == name) and (prev.n or 1) + 1 or 1 }
+	if name == "SorrowSweep" and data.shapes and #data.shapes > 1 then
+		-- yalnız bədənin fırlanma tərəfi (kəsiklər hansı tərəfə gedir)
+		boss.action.turn = data.shapes[1].d:Cross(data.shapes[2].d).Y >= 0 and 1 or -1
+	end
 	local anchor = findAnchor()
 	local show = inFight(anchor)
 	if show and not data.sub then showWarn(data.label or name, data.rage) end
 	local isKame = name == "BlackKamehameha" or name == "InstantKamehameha"
 	local many = #(data.shapes or {}) > 30 -- Divine Lattice: yüngül partlayışlar
 
-	for _, s in ipairs(data.shapes or {}) do
+	local HEAVY_HIT = { GodlyCleave = true, DivineBurst = true, JudgmentPulse = true, InstantKamehameha = true, DivineLattice = true }
+	local ULT_HIT = { BlackKamehameha = true, FuryBurst = true }
+	local LIGHT_HIT = { KiBladeSlash = true, BladeCrescent = true, SorrowSweep = true }
+	local hitFired = false
+
+	for idx, s in ipairs(data.shapes or {}) do
 		if s.kind == "circle" then
 			circleTelegraph(s.c, s.r, data.start, s.t, color)
 		elseif s.kind == "ring" then
@@ -1107,9 +1202,23 @@ local function onSkill(data)
 			lineTelegraph(s.o, s.d, s.len, s.w, data.start, s.t, color)
 		end
 		local shape = s
+		local isFirst = idx == 1
 		task.delay(math.max(0, s.t - now()), function()
+			if not hitFired and boss then
+				hitFired = true
+				if ULT_HIT[name] then
+					boss.hitStopUntil = os.clock() + 0.08
+				elseif HEAVY_HIT[name] then
+					boss.hitStopUntil = os.clock() + 0.055
+				elseif LIGHT_HIT[name] then
+					boss.hitStopUntil = os.clock() + 0.035
+				end
+			end
 			if shape.kind == "circle" then
-				explosion(shape.c + V(0, 1, 0), shape.r, impact, many and math.random() < 0.8, (many and math.random() < 0.7) or (shape.r < 13 and math.random() < 0.5))
+				local imp = (isFirst and ULT_HIT[name]) and "ultimate"
+					or (isFirst and HEAVY_HIT[name]) and "heavy"
+					or nil
+				explosion(shape.c + V(0, 1, 0), shape.r, impact, many and math.random() < 0.8, (many and math.random() < 0.7) or (shape.r < 13 and math.random() < 0.5), imp)
 				if sk.knockback then knock(shape.c, shape.r, sk.knockback) end
 			elseif shape.kind == "ring" then
 				local rr = (shape.r0 + shape.r1) / 2
@@ -1118,24 +1227,38 @@ local function onSkill(data)
 					local a = i / cnt * math.pi * 2
 					explosion(shape.c + V(math.cos(a) * rr, 1, math.sin(a) * rr), (shape.r1 - shape.r0) / 2, impact, i % 3 ~= 0, i % 2 == 1)
 				end
-				shockwave(shape.c + V(0, 1, 0), shape.r1, impact, 0.35)
-				shakeNear(shape.c, shape.r1 * 2, 2, 0.5)
+				shockwave(shape.c + V(0, 1, 0), shape.r1, impact, 0.42, true)
+				if isFirst and ULT_HIT[name] then
+					BossFx.impactNear(shape.c, shape.r1 * 2.6, "ultimate", impact)
+				elseif isFirst and HEAVY_HIT[name] then
+					BossFx.impactNear(shape.c, shape.r1 * 2.6, "heavy", impact)
+				end
+				shakeNear(shape.c, shape.r1 * 2, 2.1, 0.55)
 				if sk.knockback then knock(shape.c, shape.r1, sk.knockback) end
 			elseif isKame then
 				local finish = shape.o + shape.d * shape.len
 				local fromFn = name == "BlackKamehameha" and handsPoint or function() return shape.o + V(0, 4.5 * SCALE, 0) end
-				kameBeam(fromFn, finish + V(0, 3, 0), shape.w, name == "BlackKamehameha" and 1.1 or 0.7)
+				kameBeam(fromFn, finish + V(0, 3, 0), shape.w, name == "BlackKamehameha" and 1.15 or 0.75)
 				for i = 1, 4 do
 					explosion(shape.o + shape.d * (shape.len * i / 5) + V(0, 1, 0), shape.w * 0.45, impact, true, i % 2 == 0)
 				end
-				explosion(finish + V(0, 1, 0), shape.w, impact)
-				shakeNear(finish, 120, 2.2, 0.8)
-				shake(1.2, 0.5)
+				local imp = isFirst and (name == "BlackKamehameha" and "ultimate" or "heavy") or nil
+				explosion(finish + V(0, 1, 0), shape.w, impact, false, false, imp)
+				if show and isFirst then
+					BossFx.impactFrame(name == "BlackKamehameha" and "ultimate" or "heavy", impact)
+				end
+				shakeNear(finish, 140, 2.4, 0.85)
+				shake(1.3, 0.55)
 			else
-				-- qılınc: yarımay dalğası + boyunca kiçik partlayışlar
-				crescentWave(shape.o, shape.d, shape.len, shape.w, name == "KiBladeSlash" and 0.18 or 0.28)
+				-- qılınc: yarımay dalğası + boyunca kiçik partlayışlar + impact frame
+				crescentWave(shape.o, shape.d, shape.len, shape.w, name == "KiBladeSlash" and 0.22 or 0.3)
 				for i = 1, 3 do
 					explosion(shape.o + shape.d * (shape.len * i / 4) + V(0, 1, 0), shape.w * 0.35, BLADE, true, true)
+				end
+				if isFirst and HEAVY_HIT[name] then
+					BossFx.impactNear(shape.o, 160, "heavy", BLADE)
+				elseif isFirst and LIGHT_HIT[name] then
+					BossFx.impactNear(shape.o, 130, "light", BLADE)
 				end
 			end
 		end)
@@ -1212,16 +1335,18 @@ FX.OnClientEvent:Connect(function(kind: string, data)
 		local ok, err = pcall(onSkill, data)
 		if not ok then warn("[BlackGokuBoss] " .. tostring(err)) end
 	elseif kind == "Rage" then
-		shake(2.2, 1)
+		shake(2.5, 1.1)
 		if boss then
 			local c = chestPoint()
-			explosion(c, 18, ROSE)
-			shockwave(boss.cf.Position + V(0, 1, 0), 90, ROSE, 0.6)
-			for _ = 1, 10 do lightning(c, 6 * SCALE) end
+			explosion(c, 20, ROSE, false, false, "ultimate")
+			shockwave(boss.cf.Position + V(0, 1, 0), 95, ROSE, 0.65, true)
+			BossFx.energyPillar(boss.cf.Position, 14, 150, ROSE, WHITE, 1.0, live)
+			BossFx.burstLightning(c, 8 * SCALE, 10, ROSE, WHITE, 0.14)
 		end
 	elseif kind == "Defeat" then
-		shake(1.5, 1)
+		shake(2.0, 1.2)
 		if boss then
+			BossFx.impactNear(boss.cf.Position, 260, "ultimate", ROSE)
 			local m = boss.model
 			task.delay(2.5, function()
 				if not m.Parent then return end
@@ -1230,7 +1355,7 @@ FX.OnClientEvent:Connect(function(kind: string, data)
 						TweenService:Create(d, TweenInfo.new(1.6), { Transparency = 1 }):Play()
 					end
 				end
-				if boss and boss.model == m then explosion(chestPoint(), 14, KI) end
+				if boss and boss.model == m then explosion(chestPoint(), 16, KI, false, false, "heavy") end
 			end)
 		end
 	elseif kind == "Escape" then

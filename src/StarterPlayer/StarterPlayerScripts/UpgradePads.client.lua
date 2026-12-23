@@ -13,7 +13,7 @@ local Remotes = ReplicatedStorage:WaitForChild("Remotes")
 local RequestFn = Remotes:WaitForChild("Request")
 local DataEvent = Remotes:WaitForChild("DataUpdate")
 
-local fmt = Config.FormatNumber
+local fmt = Config.FormatKi or Config.FormatNumber -- bu skriptdə yalnız Ki göstərilir
 local CUR = Config.CurrencyName
 local FONT = Enum.Font.FredokaOne
 local RGB = Color3.fromRGB

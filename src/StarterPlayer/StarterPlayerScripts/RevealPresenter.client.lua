@@ -25,6 +25,21 @@ local CameraShake = require(Shared:WaitForChild("CameraShake")) :: any
 local LocalStage = require(Shared:WaitForChild("LocalStage"))
 local Builder = require(Shared:WaitForChild("FighterBuilder"))
 local Vfx = require(Shared:WaitForChild("Vfx")) :: any
+local GameAudio = require(Shared:WaitForChild("GameAudio"))
+
+-- the riser ends exactly when the capsule opens (3.1 s long: short builds start in its middle)
+local function riser(build: number)
+	GameAudio.sfx("riser", { at = math.max(0, 3.1 - build) })
+end
+-- the higher the rarity, the bigger the sound
+local function openSound(e)
+	local o = e.rarity.order
+	GameAudio.sfx("sparkle", { pitch = 1.15 - o * 0.04 })
+	if o >= 4 then GameAudio.sfx("ding") end
+	if o >= 5 then GameAudio.sfx("gong") GameAudio.sfx("bass", { vol = 0.8 }) end
+	if o >= 6 then GameAudio.sfx("explosion", { vol = 0.7 }) end
+	if o >= 7 then GameAudio.sfx("cosmicBoom", { vol = 0.8 }) GameAudio.sfx("crowd") end
+end
 local Combat = Shared:WaitForChild("Combat")
 local SlotFx = require(Combat:WaitForChild("SlotFx"))
 local FightFx = require(Combat:WaitForChild("FightFx"))
@@ -280,7 +295,8 @@ local function panelShow(e, build: number, legend: boolean)
 		local r = math.clamp(math.ceil(k * 1.02 * e.rarity.order), 1, e.rarity.order)
 		if r ~= rung then
 			rung = r
-			UIFx.sound("tick", 0.8 + r * 0.14)
+			if r == 1 then riser(build) end
+			GameAudio.sfx("eggCrack", { pitch = 0.85 + r * 0.06 })
 			UIFx.ring(mid, LADDER[r], UDim2.fromScale(0.5, 0.5), 150 + r * 30, 2)
 		end
 		local col = LADDER[rung]
@@ -299,7 +315,7 @@ local function panelShow(e, build: number, legend: boolean)
 		orb:Destroy()
 		if sil then sil:Destroy() end
 		if pillar then TweenService:Create(pillar, TweenInfo.new(0.5), { Size = UDim2.new(0, 900, 1, 0), BackgroundTransparency = 1 }):Play() end
-		UIFx.sound("reveal", legend and 1 or 1.15)
+		openSound(e)
 		UIFx.ring(mid, e.color, UDim2.fromScale(0.5, 0.5), legend and 760 or 520, 2)
 		UIFx.burst(mid, e.color, legend and 34 or 20, UDim2.fromScale(0.5, 0.5), 2)
 		flashOn(root, legend and e.color:Lerp(WHITE, 0.6) or WHITE, legend and 0.4 or 0.25)
@@ -410,6 +426,10 @@ local function stageShow(e, build: number, cinema: boolean, lost: () -> ())
 	function show.update(t: number, dt: number)
 		if not show.at then
 			local k = build > 0 and math.clamp(t / build, 0, 1) or 1
+			if not show.riser and t >= build - 3.1 then
+				show.riser = true
+				riser(build - t)
+			end
 			local beat = cinema and math.abs(math.sin(t * (3 + 5 * k))) or 0
 			local amp = 0.05 + 0.3 * k * k
 			local cf = CFrame.new(center + V(0, math.sin(t * 2) * 0.2, 0)) * CFrame.Angles(math.sin(t * (16 + 30 * k)) * amp * 0.5, t * 1.2 * (1 - k), math.sin(t * (18 + 34 * k)) * amp)
@@ -419,7 +439,7 @@ local function stageShow(e, build: number, cinema: boolean, lost: () -> ())
 				local a = cracks * 2.4
 				piece(V(0.16, 2 - cracks % 3 * 0.5, 0.14), WHITE, CFrame.Angles(0.4 - cracks % 3 * 0.4, a, 0) * CFrame.new(0, 0, -2.3) * CFrame.Angles(0, 0, a), Enum.PartType.Block, Enum.Material.Neon)
 				Vfx.burst("spark", center, e.capAccent, 8, 1.3)
-				UIFx.sound("tick", 0.7 + k * 0.9)
+				GameAudio.sfx("eggCrack", { pitch = 0.8 + k * 0.4, vol = 0.7 + k * 0.5 })
 			end
 			if t - (show.pull or 0) > 0.3 - 0.15 * k and #cap > 0 then
 				show.pull = t
@@ -437,7 +457,8 @@ local function stageShow(e, build: number, cinema: boolean, lost: () -> ())
 						dark.Enabled = true
 					end
 					stage:tint(e.color, 0.5)
-					UIFx.sound("tick", 0.5)
+					GameAudio.sfx("bass", { pitch = 0.8, vol = 0.6 })
+					GameAudio.sfx("heartbeat")
 				end
 			end
 			local d = show.sil and 13 - 2.5 * (t - silAt) or 17 - 6.5 * k
@@ -459,7 +480,8 @@ local function stageShow(e, build: number, cinema: boolean, lost: () -> ())
 		dark:Destroy()
 		stage.cc.Brightness = 0
 		stage:tint(e.color)
-		UIFx.sound("reveal", cinema and 0.8 or 0.95)
+		openSound(e)
+		GameAudio.sfx("powerUp", { vol = 0.6 })
 		flashOn(root, e.color:Lerp(WHITE, 0.7), cinema and 0.7 or 0.45)
 		CameraShake.add(cinema and 1 or 0.7, 0.5)
 		if actor then
@@ -531,8 +553,10 @@ end)
 local function cardShow(e)
 	local s = Plan.Shows.card
 	UIFx.sound("pop")
+	GameAudio.sfx("eggCrack")
+	if e.rarity.order >= 3 then GameAudio.sfx("sparkle", { vol = 0.6 }) end
 	smallCard(e, s.total + s.linger)
-	task.wait(owned.FastOpen and 0 or s.build)
+	task.wait((owned.FastOpen or owned.FastHatch) and 0 or s.build)
 	release(e)
 end
 
@@ -542,7 +566,7 @@ local function play(e, force: string?)
 		cardShow(e)
 		return tier
 	end
-	local build, total = Plan.times(tier, owned.FastOpen == true)
+	local build, total = Plan.times(tier, owned.FastOpen == true or owned.FastHatch == true)
 	local stop = false
 	local show
 	if tier == "stage" or tier == "cinema" then show = stageShow(e, build, tier == "cinema", function() stop = true end) end
@@ -613,7 +637,7 @@ local function entry(capId: any, r: any)
 	local cap = Config.CapsuleById[capId]
 	return { id = f.id, name = f.name, rarity = rarity, variant = variant, uid = r.uid, slot = r.slot, isNew = r.isNew == true,
 		color = variant.id ~= "Normal" and variant.color or rarity.color, capColor = cap and cap.color or rarity.color, capAccent = cap and cap.accent or WHITE,
-		info = "+" .. Config.FormatNumber(Config.GetIncome(f.id, 1, variant.id)) .. " " .. Config.CurrencyName .. "/s   Power " .. Config.FormatNumber(f.power),
+		info = "+" .. Config.FormatKi(Config.GetIncome(f.id, 1, variant.id)) .. " " .. Config.CurrencyName .. "/s   Power " .. Config.FormatNumber(f.power),
 		score = rarity.order * 10 + (variant.order or 1) }
 end
 

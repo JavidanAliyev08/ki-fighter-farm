@@ -10,6 +10,7 @@ local Lighting = game:GetService("Lighting")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 
+local CombatFx = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("CombatFx"))
 local player = Players.LocalPlayer
 local C = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("BlackGokuConfig"))
 
@@ -126,7 +127,7 @@ local function lantern(m: Model, pos: Vector3, color: Color3)
 	local l = Instance.new("PointLight")
 	l.Color = color
 	l.Range = 60
-	l.Brightness = 2.2
+	l.Brightness = 0.9 -- güclü olanda boss-un üzü ağappaq yanırdı
 	l.Shadows = false
 	l.Parent = holder
 end
@@ -176,7 +177,10 @@ local function applySpace()
 	end
 	for _, d in ipairs(Lighting:GetChildren()) do
 		if d:IsA("Atmosphere") and d.Density > 0 then
-			if savedAtmos[d] == nil then savedAtmos[d] = d.Density end
+			if savedAtmos[d] == nil then
+				savedAtmos[d] = d.Density
+				d:SetAttribute("KFF_BaseDensity", d.Density)
+			end
 			d.Density = 0
 		elseif d:IsA("Sky") and d ~= mySky then
 			table.insert(movedSkies, d)
@@ -189,7 +193,10 @@ local function enter()
 	player:SetAttribute("KFF_InCosmos", true)
 	for _, k in ipairs(LIGHT_PROPS) do
 		local ok, v = pcall(function() return (Lighting :: any)[k] end)
-		if ok then saved[k] = v end
+		if ok then
+			saved[k] = v
+			Lighting:SetAttribute("KFF_Base" .. k, v) -- kosmosdayken başlayan kino əsl işığı buradan oxuyur
+		end
 	end
 	mySky = Instance.new("Sky")
 	mySky.Name = "KFF_SpaceSky"
@@ -217,9 +224,11 @@ local function leave()
 	player:SetAttribute("KFF_InCosmos", false)
 	for k, v in pairs(saved) do
 		pcall(function() (Lighting :: any)[k] = v end)
+		Lighting:SetAttribute("KFF_Base" .. k, nil)
 	end
 	saved = {}
 	for atm, d in pairs(savedAtmos) do
+		atm:SetAttribute("KFF_BaseDensity", nil)
 		if atm.Parent then atm.Density = d end
 	end
 	savedAtmos = {}
@@ -234,7 +243,7 @@ local function leave()
 end
 
 ---------------------------------------------------------------- üzən qayalar
-type Rock = { p: BasePart, base: CFrame, kids: { { BasePart | CFrame } }, bob: number, speed: number, spin: number, phase: number }
+type Rock = { p: BasePart, base: CFrame, kids: { { BasePart | CFrame } }, bob: number, speed: number, spin: number, phase: number, half: number, off: Vector3 }
 local rocks: { Rock }? = nil
 
 local function collectRocks(): { Rock }
@@ -254,13 +263,58 @@ local function collectRocks(): { Rock }
 				p = p, base = p.CFrame, kids = kids,
 				bob = tonumber(p:GetAttribute("Bob")) or 3, speed = tonumber(p:GetAttribute("Speed")) or 0.5,
 				spin = tonumber(p:GetAttribute("Spin")) or 0.1, phase = rng:NextNumber(0, math.pi * 2),
+				half = p.Size.Magnitude / 2, off = Vector3.zero,
 			})
 		end
 	end
 	return list
 end
 
+-- Boss (~33 stud) qayaların hündürlüyündədir: qayalar ondan kənara itələnir, kinoda isə bütün səhnə boşaldılır.
+local BODY_R = 15      -- boss gövdəsi + qolları
+local BODY_UP = 32     -- gövdə mərkəzindən yuxarı / aşağı
+local SCENE_R = 82     -- Rose kinosunda kameranın dövrə vurduğu sahə
+local solids: { BasePart }? = nil
+
+local function collectSolids(): { BasePart }
+	local list = {}
+	local a = arena()
+	local fz = a and a:FindFirstChild("FightZone")
+	for _, p in ipairs(fz and fz:GetChildren() or {}) do
+		if p:IsA("BasePart") and (p.Name == "SkyPlatform" or p.Name == "SkyPlatformUnder" or p.Name == "BrokenPillar") then table.insert(list, p) end
+	end
+	return list
+end
+
+-- qaytarır: mərkəz, radius, şaquli hədd (kinoda sonsuz), kino gedirmi
+local function clearZone(): (Vector3?, number, number, boolean)
+	local scene = workspace:FindFirstChild("KFF_RoseCutscene")
+	local c = scene and scene:GetAttribute("Center")
+	if typeof(c) == "Vector3" then return c, SCENE_R, math.huge, true end
+	local m = CombatFx.getBossModel()
+	if m and m.Parent and m.PrimaryPart then return m.PrimaryPart.Position, BODY_R, BODY_UP, false end
+	return nil, 0, 0, false
+end
+
+local function pushOut(pos: Vector3, half: number, c: Vector3?, r: number, up: number): Vector3
+	if not c or math.abs(pos.Y - c.Y) > up + half then return Vector3.zero end
+	local d = V(pos.X - c.X, 0, pos.Z - c.Z)
+	local need = r + half
+	if d.Magnitude >= need then return Vector3.zero end
+	local dir = d.Magnitude > 0.1 and d.Unit or Vector3.xAxis
+	return dir * (need - d.Magnitude)
+end
+
+local function fadeSolids(c: Vector3?, r: number, up: number, scene: boolean)
+	if not solids then solids = collectSolids() end
+	for _, p in ipairs(solids :: { BasePart }) do
+		local hit = pushOut(p.Position, p.Size.Magnitude / 2, c, r, up) ~= Vector3.zero
+		p.LocalTransparencyModifier = hit and (scene and 1 or 0.7) or 0
+	end
+end
+
 local function resetRocks()
+	fadeSolids(nil, 0, 0, false)
 	for _, r in ipairs(rocks or {}) do
 		if r.p.Parent then
 			r.p.CFrame = r.base
@@ -272,13 +326,17 @@ end
 ---------------------------------------------------------------- vəziyyət
 local inside = false
 
-RunService.RenderStepped:Connect(function()
+RunService.RenderStepped:Connect(function(dt: number)
 	if not inside then return end
 	if not rocks then rocks = collectRocks() end
 	local t = os.clock()
+	local c, rad, up, scene = clearZone()
+	fadeSolids(c, rad, up, scene)
+	local k = scene and 1 or 1 - math.exp(-dt * 10)
 	for _, r in ipairs(rocks :: { Rock }) do
 		if r.p.Parent then
-			local cf = r.base * CFrame.new(0, math.sin(t * r.speed + r.phase) * r.bob, 0) * CFrame.Angles(t * r.spin * 0.4, t * r.spin, 0)
+			r.off = r.off:Lerp(pushOut(r.base.Position, r.half + r.bob, c, rad, up), k)
+			local cf = (r.base + r.off) * CFrame.new(0, math.sin(t * r.speed + r.phase) * r.bob, 0) * CFrame.Angles(t * r.spin * 0.4, t * r.spin, 0)
 			r.p.CFrame = cf
 			for _, k in ipairs(r.kids) do (k[1] :: BasePart).CFrame = cf * (k[2] :: CFrame) end
 		end

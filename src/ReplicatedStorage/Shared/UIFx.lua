@@ -23,8 +23,15 @@ local SOUNDS = {
 	pop = { id = "rbxasset://sounds/button.wav", vol = 0.3, speed = 1.2 },
 	error = { id = "rbxasset://sounds/electronicpingshort.wav", vol = 0.3, speed = 0.6 },
 }
+-- these come from Shared/AudioLibrary
+local LIB = { error = "error", success = "ding", click = "click", pop = "pop", coin = "coin", register = "register", reveal = "sparkle" }
+local GameAudio = require(script.Parent:WaitForChild("GameAudio"))
 local cache: { [string]: Sound } = {}
 function U.sound(name: string, pitch: number?)
+	if LIB[name] then
+		GameAudio.sfx(LIB[name], { pitch = pitch })
+		return
+	end
 	local def = SOUNDS[name]
 	if not def then return end
 	local s = cache[name]
@@ -33,6 +40,7 @@ function U.sound(name: string, pitch: number?)
 		s.Name = "UIFx_" .. name
 		s.SoundId = def.id
 		s.Volume = def.vol
+		GameAudio.adopt(s, "SFX")
 		s.Parent = SoundService
 		cache[name] = s
 	end
@@ -56,6 +64,23 @@ local function refreshBlur()
 		blur = b
 	end
 	tw(blur :: BlurEffect, 0.25, { Size = n > 0 and 10 or 0 })
+end
+-- windows with a name: MusicDirector plays AudioLibrary.WindowSongs[title] while one is open
+local named: { [GuiObject]: string } = {}
+function U.nameWindow(w: GuiObject, title: string)
+	named[w] = title
+end
+function U.openWindows(): { string }
+	local list = {}
+	for w, title in pairs(named) do
+		local gui = w:FindFirstAncestorWhichIsA("ScreenGui")
+		if not w.Parent then
+			named[w] = nil
+		elseif w.Visible and gui and gui.Enabled then
+			table.insert(list, title)
+		end
+	end
+	return list
 end
 function U.trackWindow(w: GuiObject)
 	if w:GetAttribute("UIFxTracked") then return end

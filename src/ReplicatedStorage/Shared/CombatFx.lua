@@ -8,6 +8,7 @@
 local TweenService = game:GetService("TweenService")
 local Players = game:GetService("Players")
 local Vfx = require(script.Parent:WaitForChild("Vfx")) :: any
+local GameAudio = require(script.Parent:WaitForChild("GameAudio"))
 
 local M = {}
 
@@ -91,6 +92,7 @@ function M.sparks(pos: Vector3, color: Color3, count: number?)
 end
 -- hollow ring + flash + speed streaks, faces the camera; size = ring diameter in studs
 function M.impactRing(pos: Vector3, color: Color3, size: number?)
+	GameAudio.sfx((size or 5) >= 8 and "heavyPunch" or "punch", { pos = pos, vol = 0.8, world = true })
 	Vfx.impact(pos, color, math.clamp(((size or 5) - 3) / 6, 0, 1))
 end
 
@@ -121,6 +123,10 @@ end
 local bossModel: Model? = nil
 local bossHl: Highlight? = nil
 local lastFlash = 0
+function M.getBossModel(): Model?
+	return bossModel
+end
+
 function M.setBossModel(m: Model?)
 	bossModel = m
 	if bossHl then bossHl:Destroy(); bossHl = nil end
@@ -179,6 +185,7 @@ local function vig(): Frame
 	return f
 end
 function M.hurt(intensity: number)
+	GameAudio.sfx("deepHit", { vol = 0.35 + 0.4 * math.clamp(intensity, 0, 1), pitch = 1.1 })
 	local f = vig()
 	local g = f.Parent :: ScreenGui
 	local a = math.clamp(intensity, 0.15, 1)

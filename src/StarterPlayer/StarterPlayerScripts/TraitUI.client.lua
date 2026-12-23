@@ -23,6 +23,7 @@ local RequestFn = Remotes:WaitForChild("Request")
 local DataEvent = Remotes:WaitForChild("DataUpdate")
 
 local fmt = Config.FormatNumber
+local fmtKi = Config.FormatKi or fmt -- Ki (pul) üçün; fmt = Power, say, XP
 local CUR = Config.CurrencyName
 local FONT = Enum.Font.FredokaOne
 local PANEL = Color3.fromRGB(40, 37, 58)
@@ -370,7 +371,7 @@ local function renderCard(pop: boolean?)
 	tierPaint(cardTrait, tr and tr.tier)
 	cardBonus.Text = tr and TraitConfig.BonusText(tr) or ""
 	cardName.Text = fighterName(item)
-	cardIncome.Text = "+" .. fmt(fighterIncome(item)) .. " " .. CUR .. "/s"
+	cardIncome.Text = "+" .. fmtKi(fighterIncome(item)) .. " " .. CUR .. "/s"
 	cardInfo.Text = "Lv." .. (item.level or 1) .. "  -  " .. (f and f.rarity or "")
 	cardStroke.Color = tr and TraitConfig.TierColor(tr.id) or GOLD_LINE
 	local cost = costOf(item)
@@ -412,7 +413,7 @@ buildList = function(force: boolean?)
 	end)
 	if selectedUid and not (state.inventory[selectedUid] and placed[selectedUid]) then selectedUid = nil end
 	if not selectedUid and entries[1] then selectedUid = entries[1].uid end
-	local sig = tostring(selectedUid)
+	local sig = tostring(selectedUid) .. "x" .. Config.KiMult()
 	for _, e in ipairs(entries) do sig ..= "|" .. e.uid .. ":" .. tostring(e.item.trait) .. ":" .. math.floor(e.income) end
 	if (sig == listSig and not force) or spinning then return end
 	listSig = sig
@@ -437,7 +438,7 @@ buildList = function(force: boolean?)
 		TraitConfig.Badge(b, e.item.trait, UDim2.fromOffset(40, 40), UDim2.fromOffset(4, 4))
 		local n = label(b, fighterName(e.item), UDim2.new(1, -54, 0, 20), UDim2.fromOffset(50, 4))
 		n.TextXAlignment = LEFT
-		local t = label(b, tr and tr.name or ("+" .. fmt(e.income) .. "/s"), UDim2.new(1, -54, 0, 16), UDim2.fromOffset(50, 27),
+		local t = label(b, tr and tr.name or ("+" .. fmtKi(e.income) .. "/s"), UDim2.new(1, -54, 0, 16), UDim2.fromOffset(50, 27),
 			tr and nil or Color3.fromRGB(90, 255, 120))
 		t.TextXAlignment = LEFT
 		if tr then tierPaint(t, tr.tier) end

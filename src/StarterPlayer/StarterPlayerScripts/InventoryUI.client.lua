@@ -1,4 +1,4 @@
--- src-managed: Inventory (E). Kapsullar və silahlar ələ (Backpack) düşmür, burada yığılır.
+-- src-managed: Inventory (E). Fighters, capsules and weapons share one window.
 --  * Capsules: "Place" -> ilk boş pad-a, "Pick Pad" -> HeldPlace.client.lua pad seçmə rejimi (LocalPlayer attr InvHeld).
 --  * Weapons: "Equip" -> fighter siyahısı (Actions.WeaponEquip), "Pick Pad" -> pad-dakı fighterə (PlaceHeld).
 --  * E: yaxında ProximityPrompt görünürsə (onun da düyməsi E-dir) açılmır. Menyu M-dədir (ClientUI).
@@ -23,7 +23,7 @@ local DARK = Color3.fromRGB(28, 26, 40)
 local ACCENT = Color3.fromRGB(150, 95, 60)
 
 local data = nil
-local tab = "Capsules"
+local tab = "Fighters"
 local busy = false
 
 -- helpers --------------------------------------------------------------------
@@ -76,6 +76,7 @@ win.Size = UDim2.fromScale(1, 1) -- tam ekran
 win.BackgroundColor3 = PANEL
 win.Visible = false
 win.Parent = gui
+require(Shared:WaitForChild("UIFx")).nameWindow(win, "Inventory") -- MusicDirector song
 
 local header = Instance.new("Frame")
 header.Position = UDim2.fromOffset(0, 36) -- Roblox top bar-ın altı
@@ -83,6 +84,7 @@ header.Size = UDim2.new(1, 0, 0, 48)
 header.BackgroundColor3 = ACCENT
 header.Parent = win
 local title = label(header, "🎒 Inventory", UDim2.new(1, -120, 0, 34), UDim2.new(0, 14, 0, 7))
+title.Name = "InventoryTitle"
 title.TextXAlignment = Enum.TextXAlignment.Left
 local closeBtn = button(header, "X", UDim2.fromOffset(40, 36), UDim2.new(1, -56, 0, 6), Color3.fromRGB(230, 70, 70))
 
@@ -93,8 +95,30 @@ tabsRow.Size = UDim2.new(1, -24, 0, 36)
 tabsRow.Parent = win
 local tl = Instance.new("UIListLayout"); tl.FillDirection = Enum.FillDirection.Horizontal
 tl.Padding = UDim.new(0, 8); tl.Parent = tabsRow
-local capTab = button(tabsRow, "🎁 Capsules", UDim2.fromOffset(150, 36), nil, Color3.fromRGB(255, 120, 200))
-local wepTab = button(tabsRow, "⚔ Weapons", UDim2.fromOffset(150, 36), nil, Color3.fromRGB(150, 90, 255))
+tabsRow.Name = "Tabs"
+tabsRow.Size = UDim2.new(0.75, -26, 0, 40)
+tl.SortOrder = Enum.SortOrder.LayoutOrder
+local fighterTab = button(tabsRow, "Fighters", UDim2.new(1/3, -6, 1, 0), nil, Color3.fromRGB(80, 170, 255))
+local capTab = button(tabsRow, "Capsules", UDim2.new(1/3, -6, 1, 0), nil, Color3.fromRGB(255, 120, 200))
+local wepTab = button(tabsRow, "Weapons", UDim2.new(1/3, -6, 1, 0), nil, Color3.fromRGB(150, 90, 255))
+for order, b in ipairs({fighterTab, capTab, wepTab}) do
+	b.Name = b.Text .. "Tab"
+	b.LayoutOrder = order
+end
+tabsRow:SetAttribute("SelectedTab", tab)
+local fighters = Instance.new("Frame")
+fighters.Name = "FightersPage"
+fighters.BackgroundTransparency = 1
+fighters.Position = UDim2.fromOffset(12, 140)
+fighters.Size = UDim2.new(1, -24, 1, -185)
+fighters.Visible = false
+fighters.Parent = win
+local bestBtn = button(win, "Equip Best", UDim2.new(0.24, -8, 0, 40), UDim2.new(0.76, -4, 0, 92), Color3.fromRGB(255, 171, 30))
+bestBtn.Name = "EquipBestButton"
+local stats = label(header, "", UDim2.new(0.54, -80, 1, -16), UDim2.new(0.46, 0, 0, 8))
+stats.Name = "RosterStats"
+stats.TextXAlignment = Enum.TextXAlignment.Right
+Instance.new("UITextSizeConstraint", stats).MaxTextSize = 19
 
 local status = label(win, "", UDim2.new(1, -24, 0, 22), UDim2.new(0, 12, 1, -130), Color3.fromRGB(255, 230, 140))
 
@@ -251,7 +275,44 @@ local function weaponRows()
 	return rows
 end
 
+-- Keep the free-pad badge with the inventory entry point.
+local idleBadge = label(openBtn, "", UDim2.fromOffset(22, 22), UDim2.new(1, -12, 0, -8))
+idleBadge.Name = "Badge"
+idleBadge.ZIndex = 58
+idleBadge.Visible = false
+local feedbackId = 0
+local function refreshStats()
+	if not data then return end
+	local count, placed = 0, 0
+	for _ in pairs(data.Inventory or {}) do count += 1 end
+	for _ in pairs(data.Placed or {}) do placed += 1 end
+	local available = math.max(0, math.min(#freeSlots(), count - placed))
+	idleBadge.Visible = available > 0
+	idleBadge.Text = available > 9 and "9+" or tostring(available)
+	local summary = ("%d %s   •   %d on farm"):format(count, count == 1 and "fighter" or "fighters", placed)
+	stats:SetAttribute("Summary", summary)
+	if not stats:GetAttribute("Feedback") then stats.Text = summary end
+	bestBtn.BackgroundColor3 = count > 0 and Color3.fromRGB(255, 171, 30) or Color3.fromRGB(91, 100, 129)
+end
 local function setStatus(text: string?, bad: boolean?)
+	feedbackId += 1
+	local id = feedbackId
+	stats:SetAttribute("Feedback", nil)
+	stats.Text = stats:GetAttribute("Summary") or ""
+	stats.TextColor3 = Color3.new(1,1,1)
+	if tab == "Fighters" and text and text ~= "" then
+		status.Text = ""
+		stats:SetAttribute("Feedback", true)
+		stats.Text = text
+		stats.TextColor3 = bad and Color3.fromRGB(255,220,130) or Color3.fromRGB(161,255,155)
+		task.delay(2.4, function()
+			if id ~= feedbackId then return end
+			stats:SetAttribute("Feedback", nil)
+			stats.Text = stats:GetAttribute("Summary") or ""
+			stats.TextColor3 = Color3.new(1,1,1)
+		end)
+		return
+	end
 	status.Text = text or ""
 	status.TextColor3 = bad and Color3.fromRGB(255, 110, 110) or Color3.fromRGB(140, 255, 150)
 end
@@ -307,7 +368,7 @@ local function sellCapsules(uids: { string })
 	local res = invoke("SellCapsules", uids)
 	busy = false
 	if res.ok then
-		setStatus(("Sold %d capsule(s) for %s coins!"):format(res.sold or 0, Config.FormatNumber(res.value or 0)))
+		setStatus(("Sold %d capsule(s) for %s coins!"):format(res.sold or 0, Config.FormatKi(res.value or 0)))
 	else
 		setStatus(res.msg or "Failed", true)
 	end
@@ -407,13 +468,22 @@ local function card(order: number, color: Color3, icon: string, name: string, su
 end
 
 function refresh()
+	local showFighters = tab == "Fighters"
+	tabsRow:SetAttribute("SelectedTab", tab)
+	body.Visible = not showFighters
+	fighters.Visible = win.Visible and showFighters
+	stats.Visible = showFighters
+	bestBtn.Visible = showFighters
+	if not fighterTab:FindFirstChild("ArcTab") then fighterTab.BackgroundTransparency = showFighters and 0 or 0.45 end
 	for _, c in ipairs(body:GetChildren()) do
 		if c:IsA("GuiObject") then c:Destroy() end
 	end
 	grid.CellSize = tab == "Capsules" and UDim2.fromOffset(170, 206) or UDim2.fromOffset(170, 170)
-	capTab.BackgroundTransparency = tab == "Capsules" and 0 or 0.45
-	wepTab.BackgroundTransparency = tab == "Weapons" and 0 or 0.45
-	if not data then return end
+	if not capTab:FindFirstChild("ArcTab") then
+		capTab.BackgroundTransparency = tab == "Capsules" and 0 or 0.45
+		wepTab.BackgroundTransparency = tab == "Weapons" and 0 or 0.45
+	end
+	if showFighters or not data then return end
 	local empty = true
 	if tab == "Capsules" then
 		for i, g in ipairs(capsuleGroups()) do
@@ -421,6 +491,7 @@ function refresh()
 			local cube = Config.CapsuleById[g.id]
 			local f = card(i, cube and cube.color or Color3.new(1, 1, 1), "🎁", cube and cube.name or g.id, "Hatch on an empty pad", #g.uids)
 			local place = button(f, "Place", UDim2.new(0.5, -9, 0, 34), UDim2.new(0, 6, 1, -98), Color3.fromRGB(60, 200, 110))
+			place.Name = "PlaceButton" -- GuideCoach spotlight
 			local pick = button(f, "Pick Pad", UDim2.new(0.5, -9, 0, 34), UDim2.new(0.5, 3, 1, -98), Color3.fromRGB(80, 170, 255))
 			local all = button(f, "Place All", UDim2.new(0.5, -9, 0, 22), UDim2.new(0, 6, 1, -60), Color3.fromRGB(255, 160, 40))
 			local hold = button(f, "✋ Hold", UDim2.new(0.5, -9, 0, 22), UDim2.new(0.5, 3, 1, -60), Color3.fromRGB(255, 120, 200))
@@ -431,7 +502,7 @@ function refresh()
 				local uids = table.clone(g.uids)
 				local cube = Config.CapsuleById[g.id]
 				local value = cube and cube.price and math.floor(cube.price * 0.5) * #uids or 0
-				ConfirmDialog.ask(("Sell all %d x %s for ~%s coins? This cannot be undone."):format(#uids, cube and cube.name or g.id, Config.FormatNumber(value)), function()
+				ConfirmDialog.ask(("Sell all %d x %s for ~%s coins? This cannot be undone."):format(#uids, cube and cube.name or g.id, Config.FormatKi(value)), function()
 					sellCapsules(uids)
 				end)
 			end)
@@ -498,8 +569,43 @@ player:GetAttributeChangedSignal("InvHeld"):Connect(updateBanner)
 bannerCancel.MouseButton1Click:Connect(function() player:SetAttribute("InvHeld", nil) end)
 
 -- wiring ---------------------------------------------------------------------
-capTab.MouseButton1Click:Connect(function() tab = "Capsules"; picker.Visible = false; refresh() end)
-wepTab.MouseButton1Click:Connect(function() tab = "Weapons"; picker.Visible = false; refresh() end)
+local function selectTab(nextTab)
+	tab = nextTab
+	picker.Visible = false
+	body.CanvasPosition = Vector2.zero
+	setStatus("")
+	refresh()
+end
+fighterTab.Activated:Connect(function() selectTab("Fighters") end)
+capTab.Activated:Connect(function() selectTab("Capsules") end)
+wepTab.Activated:Connect(function() selectTab("Weapons") end)
+
+-- The same server action used by the original dock button ranks by income and power.
+bestBtn.Activated:Connect(function()
+	if not win.Visible or tab ~= "Fighters" or busy then return end
+	if not data then setStatus("Loading fighters…") return end
+	if not next(data.Inventory or {}) then setStatus("Hatch a capsule to get your first fighter.") return end
+	busy = true
+	bestBtn.Text = "Equipping…"
+	local res = invoke("PlaceBest")
+	bestBtn.Text = "Equip Best"
+	busy = false
+	if win.Visible and tab == "Fighters" then
+		setStatus(res.ok and "Best fighters equipped!" or (res.msg or "Could not equip fighters."), not res.ok)
+	end
+end)
+win:GetPropertyChangedSignal("Visible"):Connect(function()
+	fighters.Visible = win.Visible and tab == "Fighters"
+	if not win.Visible then picker.Visible = false end
+end)
+local lastRosterPrompt = -math.huge
+ProximityPromptService.PromptTriggered:Connect(function(prompt, actor)
+ if prompt.Name == "OpenTraining" and (not actor or actor == player) then setOpen(false) return end
+	if prompt.Name ~= "OpenFighters" or (actor and actor ~= player) then return end
+	lastRosterPrompt = os.clock()
+	setOpen(true)
+	selectTab("Fighters")
+end)
 closeBtn.MouseButton1Click:Connect(function() setOpen(false) end)
 pickBack.MouseButton1Click:Connect(function() picker.Visible = false end)
 openBtn.MouseButton1Click:Connect(function()
@@ -512,6 +618,8 @@ ProximityPromptService.PromptShown:Connect(function() promptsShown += 1 end)
 ProximityPromptService.PromptHidden:Connect(function() promptsShown = math.max(0, promptsShown - 1) end)
 UserInputService.InputBegan:Connect(function(input, processed)
 	if input.KeyCode ~= Enum.KeyCode.E then return end
+ -- A zero-duration prompt can run earlier in the same key press.
+ if os.clock() - lastRosterPrompt < 0.18 then return end
 	if win.Visible then -- açıqdırsa E həmişə bağlayır (fon nə olursa olsun)
 		setOpen(false)
 		return
@@ -535,6 +643,7 @@ end)
 DataEvent.OnClientEvent:Connect(function(d)
 	if type(d) ~= "table" then return end
 	data = d
+	refreshStats()
 	if not heldStillValid() then player:SetAttribute("InvHeld", nil) end
-	if win.Visible and not picker.Visible then refresh() end
+	if win.Visible and not picker.Visible and tab ~= "Fighters" then refresh() end
 end)

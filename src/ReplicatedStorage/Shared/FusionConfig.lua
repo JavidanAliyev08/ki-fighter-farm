@@ -86,7 +86,8 @@ function M.Check(r, s, a, b)
 			add(("%s %s %d/%d"):format(it.icon, it.name, have, n), have >= n, ("Missing %s (%d/%d) - %s"):format(it.name, have, n, it.source))
 		end
 	end
-	local ki = Config.FormatNumber(r.ki) .. " " .. Config.CurrencyName
+	local ki = Config.FormatKi(r.ki, s.who) .. -- s.who: serverdə oyunçu, klientdə nil = özümüz
+		 " " .. Config.CurrencyName
 	add("💰 " .. ki, (s.coins or 0) >= r.ki, "Needs " .. ki)
 	if r.balls then add(("🐉 Dragon Balls %d/%d"):format(s.balls or 0, r.balls), (s.balls or 0) >= r.balls, "Needs " .. r.balls .. " Dragon Balls") end
 	if r.shards then add(("🔮 Trait Shards %d/%d"):format(s.shards or 0, r.shards), (s.shards or 0) >= r.shards, "Needs " .. r.shards .. " Trait Shards") end

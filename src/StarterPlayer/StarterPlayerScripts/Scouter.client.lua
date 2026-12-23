@@ -11,6 +11,7 @@ local TweenService = game:GetService("TweenService")
 
 local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("GameConfig"))
 local CameraShake = require(ReplicatedStorage.Shared:WaitForChild("CameraShake"))
+local GameAudio = require(ReplicatedStorage.Shared:WaitForChild("GameAudio"))
 
 local player = Players.LocalPlayer
 local KEY = Enum.KeyCode.T
@@ -196,6 +197,7 @@ local function explode(target: Player)
 		task.delay(i * 0.03, function() c.Visible = true end)
 	end
 	CameraShake.add(1.6, 0.6)
+	GameAudio.sfx("glass") GameAudio.sfx("explosion", { vol = 0.6 })
 	-- şüşə titrəyir
 	task.spawn(function()
 		for _ = 1, 12 do
@@ -254,6 +256,7 @@ local function scan()
 	gui.Enabled = true
 	nameLbl.Text = "TARGET: " .. (target == player and "YOU" or target.DisplayName)
 	capLbl.Text = "POWER LEVEL"
+	GameAudio.sfx("beep")
 	subLbl.Text = "Scanning..."
 	local head = target.Character and target.Character:FindFirstChild("Head")
 	marker.Adornee = head

@@ -24,7 +24,7 @@ local RequestFn = Remotes:WaitForChild("Request")
 local DataEvent = Remotes:WaitForChild("DataUpdate")
 local NotifyEvent = Remotes:WaitForChild("Notify")
 
-local fmt = Config.FormatNumber
+local fmt = Config.FormatKi or Config.FormatNumber -- bu skriptdə yalnız Ki göstərilir
 local CUR = Config.CurrencyName
 
 local state = { Coins = 0, Income = 0, Inventory = {}, Placed = {}, Capsules = {}, Eggs = {}, Owned = {}, MaxInventory = Config.MaxInventory }
@@ -195,8 +195,6 @@ layout.Parent = side
 local shopBtn = button(side, "🎁\nCapsules", UDim2.fromOffset(96, 96), nil, Color3.fromRGB(255, 160, 40))
 local capBtn = button(side, "🎒\nMy Capsules", UDim2.fromOffset(96, 96), nil, Color3.fromRGB(255, 120, 200))
 capBtn.Visible = false -- kapsullar artıq Backpack-də Tool kimi (HeldPlace.client.lua)
-local invBtn = button(side, "🥋\nFighters", UDim2.fromOffset(96, 96), nil, Color3.fromRGB(80, 170, 255))
-
 local indexBtn = button(side, "📖\nIndex", UDim2.fromOffset(96, 96), nil, Color3.fromRGB(70, 200, 170))
 indexBtn.Name = "IndexButton" -- IndexUI.client.lua bu düyməyə qoşulur
 local upgBtn = button(side, "⬆\nUpgrades", UDim2.fromOffset(96, 96), nil, Color3.fromRGB(60, 160, 230))
@@ -209,17 +207,13 @@ local passBtn = button(side, "💎\nPasses", UDim2.fromOffset(96, 96), nil, Colo
 passBtn.Name = "PassesButton"
 ButtonStyle.addShine(passBtn)
 passBtn.LayoutOrder = 8
-local equipBestBtn = button(side, "⭐\nEquip Best", UDim2.fromOffset(96, 96), nil, Color3.fromRGB(255, 200, 60))
-equipBestBtn.Name = "EquipBestButton"
-equipBestBtn.LayoutOrder = 9
 ButtonStyle.addShine(towerBtn)
 side.Size = UDim2.new(0, 202, 0, 308)
-for _, mb in ipairs({ shopBtn, capBtn, invBtn, indexBtn }) do
+for _, mb in ipairs({ shopBtn, capBtn, indexBtn }) do
 	ButtonStyle.addShine(mb)
 end
 -- sıra: Index 3-cüdür (Passes silinib). Skill Tree (ZenkaiUI) 4-cüdür.
 shopBtn.LayoutOrder = 1
-invBtn.LayoutOrder = 2
 indexBtn.LayoutOrder = 3
 upgBtn.LayoutOrder = 5
 towerBtn.LayoutOrder = 6
@@ -373,8 +367,41 @@ local shopWin, shopBody, shopGrid = makeWindow("Capsule Shop", Color3.fromRGB(25
 shopGrid.CellSize = UDim2.new(0.5, -8, 0, 186)
 local capWin, capBody, capGrid = makeWindow("My Capsules", Color3.fromRGB(255, 120, 200))
 capGrid.CellSize = UDim2.new(0.5, -8, 0, 150)
-local invWin, invBody, invGrid = makeWindow("Your Fighters", Color3.fromRGB(90, 170, 255))
-invGrid.CellSize = UDim2.new(0.333, -8, 0, 296)
+-- The roster lives inside InventoryUI. Keep all existing fighter controls on this client.
+local invWin = Instance.new("Frame")
+invWin.Name = "FighterRoster"
+invWin.Size = UDim2.fromScale(1, 1)
+invWin.BackgroundTransparency = 1
+invWin.Visible = false
+local invBody = Instance.new("ScrollingFrame")
+invBody.Name = "RosterList"
+invBody.BackgroundTransparency = 1
+invBody.BorderSizePixel = 0
+invBody.ScrollBarThickness = 6
+invBody.ScrollBarImageColor3 = Color3.fromRGB(65, 213, 255)
+invBody.AutomaticCanvasSize = Enum.AutomaticSize.Y
+invBody.CanvasSize = UDim2.new()
+invBody.ScrollingDirection = Enum.ScrollingDirection.Y
+invBody.Parent = invWin
+local invGrid = Instance.new("UIGridLayout")
+invGrid.CellPadding = UDim2.fromOffset(12, 12)
+invGrid.SortOrder = Enum.SortOrder.LayoutOrder
+invGrid.HorizontalAlignment = Enum.HorizontalAlignment.Center
+invGrid.CellSize = UDim2.new(1/3, -10, 0, 296)
+invGrid.Parent = invBody
+do
+	local pad = Instance.new("UIPadding")
+	pad.PaddingTop = UDim.new(0, 5)
+	pad.PaddingBottom = UDim.new(0, 7)
+	pad.PaddingLeft = UDim.new(0, 5)
+	pad.PaddingRight = UDim.new(0, 10)
+	pad.Parent = invBody
+	local empty = label(invWin, "No fighters yet. Hatch a capsule to get started!", UDim2.fromScale(0.8, 0.14), UDim2.fromScale(0.1, 0.43))
+	empty.Name = "EmptyRoster"
+	empty.TextWrapped = true
+	empty.Visible = false
+	Instance.new("UITextSizeConstraint",empty).MaxTextSize = 23
+end
 
 local RAINBOW = ColorSequence.new({
 	ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 90, 90)), ColorSequenceKeypoint.new(0.25, Color3.fromRGB(255, 220, 80)),
@@ -466,33 +493,27 @@ local function toggle(win)
 	rankWin.Visible = false
 	shopWin.Visible = false
 	capWin.Visible = false
-	invWin.Visible = false
 	passWin.Visible = false
 	upgWin.Visible = false
 	win.Visible = show
 end
 -- başqa skriptin düyməsi (Index, Tower, Skill Tree, Daily ...) basılanda bu skriptin pəncərələri bağlanır
-shopBtn.Name, capBtn.Name, invBtn.Name, upgBtn.Name = "CapsulesButton", "MyCapsulesButton", "FightersButton", "UpgradesButton"
-local OWN_BUTTONS = { CapsulesButton = true, MyCapsulesButton = true, FightersButton = true, UpgradesButton = true, PassesButton = true }
+shopBtn.Name, capBtn.Name, upgBtn.Name = "CapsulesButton", "MyCapsulesButton", "UpgradesButton"
+local OWN_BUTTONS = { CapsulesButton = true, MyCapsulesButton = true, UpgradesButton = true, PassesButton = true }
 side:GetAttributeChangedSignal("ActiveSeq"):Connect(function()
 	if OWN_BUTTONS[side:GetAttribute("ActiveButton") or ""] then return end
-	for _, w in ipairs({ rankWin, shopWin, capWin, invWin, passWin, upgWin }) do w.Visible = false end
+	for _, w in ipairs({ rankWin, shopWin, capWin, passWin, upgWin }) do w.Visible = false end
 end)
 upgBtn.MouseButton1Click:Connect(function() toggle(upgWin) end)
 passBtn.MouseButton1Click:Connect(function() toggle(passWin) end)
 shopBtn.MouseButton1Click:Connect(function() toggle(shopWin) end)
 capBtn.MouseButton1Click:Connect(function() toggle(capWin) end)
-invBtn.MouseButton1Click:Connect(function() toggle(invWin) end)
 
 ProximityPromptService.PromptTriggered:Connect(function(prompt)
 	-- Cube Shrine and the capsule stalls on the ring / sky islands
 	if prompt.Name == "OpenShop" then
 		shopWin.Visible = false
 		toggle(shopWin)
-	-- Training Dojo (upgrade) and Merchant (sell) both use the Fighters window
-	elseif prompt.Name == "OpenFighters" then
-		invWin.Visible = false
-		toggle(invWin)
 	elseif prompt.Name == "OpenUpgrades" then
 		upgWin.Visible = false
 		toggle(upgWin)
@@ -554,6 +575,7 @@ local function toast(text, kind)
 	timer.Parent = f
 	PanelStyle.corner(timer, 2)
 	TweenService:Create(timer, TweenInfo.new(3.2, Enum.EasingStyle.Linear), { Size = UDim2.new(0, 0, 0, 3) }):Play()
+	if kind == "success" then UIFx.sound("coin") end
 	if kind == "error" then
 		-- error: quick side-to-side shake + low buzz
 		UIFx.sound("error")
@@ -592,12 +614,6 @@ local function request(action, ...)
 	if not result.ok and not result.confirm and result.msg and result.msg ~= "Slow down!" then toast(result.msg, "error") end
 	return result
 end
-
--- ⭐ Equip Best: ən yaxşı fighterləri (Ki/s × Power) pad-lara avtomatik taxır
-equipBestBtn.MouseButton1Click:Connect(function()
-	local res = request("PlaceBest")
-	if res and res.ok then toast("Best fighters equipped!", "success") end
-end)
 
 -- Kapsul reveal-ı: RevealPresenter.client.lua (qaydalar Shared/RevealPlan)
 
@@ -639,7 +655,7 @@ for i, cube in ipairs(Config.Capsules) do
 	odds.TextYAlignment = Enum.TextYAlignment.Top
 	local lock = label(card, "", UDim2.new(1, -24, 0, 18), UDim2.new(0, 12, 1, -84), Color3.fromRGB(255, 120, 120))
 	lockLabels[cube.id] = lock
-	local buy = button(card, "Buy - " .. fmt(cube.price) .. " " .. CUR, UDim2.new(1, -24, 0, 50), UDim2.new(0, 12, 1, -62), Color3.fromRGB(60, 170, 90))
+	local buy = button(card, "Buy - " .. Config.FormatKiAt(cube.price, cube.unlockEarned) .. " " .. CUR, UDim2.new(1, -24, 0, 50), UDim2.new(0, 12, 1, -62), Color3.fromRGB(60, 170, 90))
 	shopButtons[cube.id] = buy
 	buy.MouseButton1Click:Connect(function()
 		-- kapsul inventara düşür (server bildiriş göndərir); "My Capsules"-dən pad-a qoyursan
@@ -811,7 +827,8 @@ for i, gp in ipairs(Config.GamePasses) do
 	icon.BackgroundColor3 = gp.color
 	icon.Image = ""
 	icon.Parent = card
-	local PASS_ICONS = { DoubleKi = "💰", Lucky = "🍀", VIP = "👑", BigStorage = "📦", FastOpen = "⚡" }
+	local PASS_ICONS = { DoubleKi = "💰", Lucky = "🍀", VIP = "👑", BigStorage = "📦", FastOpen = "⚡", FastHatch = "⚡",
+		OfflinePlus = "🌙", DoubleBalls = "🟠", AuraLuck = "✨", AutoRoll = "🔁" }
 	PanelStyle.badge(icon, gp.color, PASS_ICONS[gp.key] or "★")
 	local title = label(card, gp.name, UDim2.new(1, -86, 0, 28), UDim2.fromOffset(76, 8), gp.color)
 	title.TextXAlignment = Enum.TextXAlignment.Left
@@ -847,6 +864,44 @@ for i, gp in ipairs(Config.GamePasses) do
 			return
 		end
 		MarketplaceService:PromptGamePassPurchase(player, gp.id)
+	end)
+end
+
+-- Developer product cards (təkrar alınır; GameServer ProcessReceipt verir) -----------
+local PRODUCT_ICONS = { ki = "💰", kiBoost = "⏫", luckBoost = "🍀", balls = "🟠", shards = "💎" }
+for i, dp in ipairs(Config.DevProducts or {}) do
+	local card = Instance.new("Frame")
+	card.Name = "Product_" .. dp.key
+	card.LayoutOrder = 100 + i
+	card.BackgroundColor3 = DARK
+	card.Parent = passBody
+	PanelStyle.card(card, dp.color, 3)
+	PanelStyle.hoverLift(card)
+	local icon = Instance.new("ImageLabel")
+	icon.Size = UDim2.fromOffset(56, 56)
+	icon.Position = UDim2.fromOffset(10, 10)
+	icon.BackgroundColor3 = dp.color
+	icon.Image = ""
+	icon.Parent = card
+	PanelStyle.badge(icon, dp.color, PRODUCT_ICONS[dp.kind] or "★")
+	local title = label(card, dp.name, UDim2.new(1, -86, 0, 28), UDim2.fromOffset(76, 8), dp.color)
+	title.TextXAlignment = Enum.TextXAlignment.Left
+	local desc = label(card, dp.desc, UDim2.new(1, -86, 0, 34), UDim2.fromOffset(76, 38), Color3.fromRGB(220, 220, 235))
+	desc.TextXAlignment = Enum.TextXAlignment.Left
+	desc.TextWrapped = true
+	local buy = button(card, dp.id > 0 and ("R$ " .. dp.robux) or "Coming soon", UDim2.new(1, -20, 0, 46), UDim2.new(0, 10, 1, -56),
+		dp.id > 0 and Color3.fromRGB(0, 140, 220) or Color3.fromRGB(90, 90, 100))
+	if dp.id > 0 then
+		task.spawn(function()
+			local ok, info = pcall(function()
+				return MarketplaceService:GetProductInfo(dp.id, Enum.InfoType.Product)
+			end)
+			if ok and info and info.PriceInRobux then buy.Text = "R$ " .. info.PriceInRobux end
+		end)
+	end
+	buy.MouseButton1Click:Connect(function()
+		if dp.id <= 0 then toast(dp.name .. " isn't on sale yet", "info") return end
+		MarketplaceService:PromptProductPurchase(player, dp.id)
 	end)
 end
 
@@ -961,18 +1016,18 @@ local invSel = nil
 local invPrevSig = ""
 local invPrev = Instance.new("Frame")
 invPrev.Name = "SelPreview"
-invPrev.Position = UDim2.fromOffset(12, 68)
-invPrev.Size = UDim2.new(1, -24, 0, 170)
+invPrev.Position = UDim2.fromOffset(3, 5)
+invPrev.Size = UDim2.new(0.265, -6, 1, -12)
 invPrev.BackgroundColor3 = DARK
 invPrev.Visible = false
 invPrev.Parent = invWin
 local invPrevCorner = Instance.new("UICorner"); invPrevCorner.CornerRadius = UDim.new(0, 12); invPrevCorner.Parent = invPrev
-invBody.Position = UDim2.new(0, 12, 0, 68 + 180)
-invBody.Size = UDim2.new(1, -24, 1, -(68 + 180 + 12))
+invBody.Position = UDim2.new(0.265, 11, 0, 0)
+invBody.Size = UDim2.new(0.735, -11, 1, 0)
 
 local invVp = Instance.new("ViewportFrame")
-invVp.Size = UDim2.new(0, 200, 1, -10)
-invVp.Position = UDim2.fromOffset(5, 5)
+invVp.Size = UDim2.new(1, -16, 1, -119)
+invVp.Position = UDim2.fromOffset(8, 9)
 invVp.BackgroundTransparency = 1
 invVp.Ambient = Color3.fromRGB(200, 200, 210)
 invVp.LightColor = Color3.new(1, 1, 1)
@@ -980,16 +1035,20 @@ invVp.Parent = invPrev
 local invCam = Instance.new("Camera")
 invCam.Parent = invVp
 invVp.CurrentCamera = invCam
-local invKi = label(invPrev, "", UDim2.fromOffset(200, 28), UDim2.fromOffset(5, 8), Color3.fromRGB(90, 255, 120))
-local invName = label(invPrev, "", UDim2.new(1, -230, 0, 34), UDim2.fromOffset(215, 14), Color3.new(1, 1, 1))
-invName.TextXAlignment = Enum.TextXAlignment.Left
-local invInfo = label(invPrev, "", UDim2.new(1, -230, 0, 22), UDim2.fromOffset(215, 54), Color3.fromRGB(210, 210, 230))
-invInfo.TextXAlignment = Enum.TextXAlignment.Left
+local invKi = label(invPrev, "", UDim2.new(1, -24, 0, 38), UDim2.new(0, 12, 1, -49), Color3.fromRGB(90, 255, 120))
+local invName = label(invPrev, "", UDim2.new(1, -18, 0, 30), UDim2.new(0, 9, 1, -109))
+local invInfo = label(invPrev, "", UDim2.new(1, -18, 0, 23), UDim2.new(0, 9, 1, -80), Color3.fromRGB(210, 210, 230))
+invKi.Name, invName.Name, invInfo.Name = "Income", "FighterName", "FighterInfo"
 
 -- 🗑 Sell Junk: kilidsiz, pad-da olmayan, Normal, trait/silah/mutasiya olmayan Common/Uncommon fighterləri satır (FarmLife.SellJunk)
 ;(function()
-	local junk = button(invPrev, "🗑 Sell Junk", UDim2.fromOffset(150, 32), UDim2.new(1, -160, 1, -40), Color3.fromRGB(190, 80, 70))
-	junk.ZIndex = 3
+	-- sol paneldə (seçilmiş fighter) yuxarı sağ küncdə: kartların Gift düyməsi ilə üst-üstə düşmür
+	local junk = button(invPrev, "🗑 Sell Junk", UDim2.fromOffset(124, 30), UDim2.new(1, -132, 0, 8), Color3.fromRGB(190, 80, 70))
+	junk.Name = "SellJunkButton"
+	junk.ZIndex = 6
+	for _, d in ipairs(junk:GetDescendants()) do
+		if d:IsA("GuiObject") then d.ZIndex = math.max(d.ZIndex, 6) end
+	end
 	junk.MouseButton1Click:Connect(function()
 		local res = request("SellJunk", 2, false)
 		if not (res and res.ok and res.preview) then return end
@@ -997,6 +1056,32 @@ invInfo.TextXAlignment = Enum.TextXAlignment.Left
 			local done = request("SellJunk", 2, true)
 			if done and done.ok then toast(("Sold %d fighters for %s %s"):format(done.count, fmt(done.value), CUR), "success") end
 		end)
+	end)
+end)()
+
+-- 👁 Spectate: seçilmiş fighterə yaxından bax, onun mahnısı çalınır (Shared/Spectate)
+;(function()
+	local eye = button(invPrev, "👁 Spectate", UDim2.fromOffset(124, 30), UDim2.new(1, -132, 0, 44), Color3.fromRGB(80, 110, 210))
+	eye.Name = "SpectateButton"
+	eye.ZIndex = 6
+	for _, d in ipairs(eye:GetDescendants()) do
+		if d:IsA("GuiObject") then d.ZIndex = math.max(d.ZIndex, 6) end
+	end
+	eye.MouseButton1Click:Connect(function()
+		if not invSel or not state.Inventory[invSel] then return end
+		local list = {}
+		for uid, item in pairs(state.Inventory) do
+			local f = Config.FighterById[item.id]
+			local r = f and Config.RarityById[f.rarity]
+			table.insert(list, { uid = uid, item = item, sort = (isPlaced(uid) and 1e6 or 0) + (r and r.order or 0) * 1e4 + (item.level or 1) })
+		end
+		table.sort(list, function(a, b)
+			if a.sort ~= b.sort then return a.sort > b.sort end
+			return a.uid < b.uid
+		end)
+		-- pəncərə Spectate boyu bütün HUD ilə birlikdə gizlənir və sonda özü qayıdır
+		local ok, msg = require(Shared:WaitForChild("Spectate")).open(list, invSel)
+		if not ok and msg then toast(msg, "error") end
 	end)
 end)()
 
@@ -1041,9 +1126,9 @@ local function buildInventory()
 	local list = {}
 	for uid, item in pairs(state.Inventory) do
 		local variant = item.variant or "Normal"
-		table.insert(list, { uid = uid, id = item.id, level = item.level, variant = variant, rank = item.rank or "E", trait = item.trait, lock = item.lock == true, mut = item.mut,
+		table.insert(list, { uid = uid, id = item.id, level = item.level, variant = variant, rank = item.rank or "E", trait = item.trait, lock = item.lock == true, mut = item.muts or item.mut, scale = item.scale, majin = item.majin,
 			income = Config.ItemBaseIncome(item) * RankConfig.Mult(item.rank) * ZenkaiConfig.FighterIncomeMult(item.zk) * WeaponConfig.KiMult(item.weapon) * TraitConfig.KiMult(item.trait)
-				* require(Shared.FarmLifeConfig).MutMult(item.mut) })
+				* require(Shared.FarmLifeConfig).MutMult(item) * require(Shared.MajinConfig).KiMult(item.majin) })
 	end
 	table.sort(list, function(a, b)
 		if a.income ~= b.income then return a.income > b.income end
@@ -1063,17 +1148,17 @@ local function buildInventory()
 		local k = it.id .. "|" .. it.variant
 		sameCount[k] = (sameCount[k] or 0) + 1
 	end
-	if #list == 0 then
-		local empty = Instance.new("Frame"); empty.BackgroundTransparency = 1; empty.Parent = invBody
-		label(empty, "No fighters yet - buy a capsule and hatch it on a pad!", UDim2.fromScale(1, 0.4), UDim2.fromScale(0, 0.3))
-		return
-	end
+	invWin.EmptyRoster.Visible = #list == 0
+	invBody.Visible = #list > 0
+	invWin:SetAttribute("FighterCount", #list)
+	if #list == 0 then return end
 	for i, it in ipairs(list) do
 		local f = Config.FighterById[it.id]
 		local r = Config.RarityById[f.rarity]
 		local placed = isPlaced(it.uid)
 		local card = Instance.new("Frame")
 		card.LayoutOrder = i
+		card.Name = "FighterCard"
 		card.BackgroundColor3 = DARK
 		card.Parent = invBody
 		card.InputBegan:Connect(function(io)
@@ -1085,7 +1170,13 @@ local function buildInventory()
 		local v = Config.VariantById[it.variant]
 		PanelStyle.card(card, (it.variant ~= "Normal") and v.color or r.color, placed and 4 or 2.5)
 		PanelStyle.hoverLift(card)
-		paintRarity(label(card, f.name, UDim2.new(1, -50, 0, 24), UDim2.fromOffset(8, 6), r.color), r)
+		local caption = label(card, f.name, UDim2.new(1, -50, 0, 24), UDim2.fromOffset(8, 6), r.color)
+		if #list == 1 then
+			caption.Text = placed and "ON FARM" or "IN INVENTORY"
+			caption.TextColor3 = placed and Color3.fromRGB(111, 255, 160) or Color3.fromRGB(126, 213, 255)
+		else
+			paintRarity(caption, r)
+		end
 		-- 🔒 kilid: satış / fuse / hədiyyə qorunur (FarmLife.LockFighter)
 		local lockBtn = button(card, it.lock and "🔒" or "🔓", UDim2.fromOffset(34, 26), UDim2.new(1, -40, 0, 5),
 			it.lock and Color3.fromRGB(255, 200, 70) or Color3.fromRGB(70, 70, 90))
@@ -1093,10 +1184,13 @@ local function buildInventory()
 			local res = request("LockFighter", it.uid, not it.lock)
 			if res and res.ok then toast(res.locked and (f.name .. " locked 🔒") or (f.name .. " unlocked"), "info") end
 		end)
-		local mutDef = it.mut and require(Shared.FarmLifeConfig).MutById[it.mut]
-		local tagText = (mutDef and (mutDef.icon .. " " .. mutDef.name .. "  ") or "") .. "[" .. it.rank .. "]  " .. (it.variant ~= "Normal" and (it.variant .. "  -  ") or "") .. f.rarity
+		local mutLabel = require(Shared.FarmLifeConfig).MutTag(it.mut)
+		local scaleLabel = Config.ScaleLabel(it.scale)
+		local majinLabel = require(Shared.MajinConfig).Tag(it.majin)
+		local evoStars = require(Shared.EvolutionConfig).Stars(state.Inventory[it.uid]) -- ★ = evolution sayı
+		local tagText = (evoStars > 0 and (string.rep("★", evoStars) .. "  ") or "") .. (majinLabel ~= "" and (majinLabel .. "  ") or "") .. (scaleLabel ~= "" and ("🔥 " .. scaleLabel .. "  ") or "") .. (mutLabel ~= "" and (mutLabel .. "  ") or "") .. "[" .. it.rank .. "]  " .. (it.variant ~= "Normal" and (it.variant .. "  -  ") or "") .. f.rarity
 		label(card, tagText, UDim2.new(1, -16, 0, 18), UDim2.fromOffset(8, 32), (it.variant ~= "Normal") and v.color or Color3.fromRGB(210, 210, 230))
-		label(card, "Lv." .. it.level .. "  -  Power " .. fmt(require(Shared.TowerConfig).ItemPower(state.Inventory[it.uid])) .. (placed and "  (on farm)" or ""), UDim2.new(1, -16, 0, 16), UDim2.fromOffset(8, 52), Color3.fromRGB(180, 180, 200))
+		label(card, "Lv." .. it.level .. "  -  Power " .. Config.FormatNumber(require(Shared.TowerConfig).ItemPower(state.Inventory[it.uid])) .. (placed and #list > 1 and "  (on farm)" or ""), UDim2.new(1, -16, 0, 16), UDim2.fromOffset(8, 52), Color3.fromRGB(180, 180, 200))
 		label(card, "+" .. fmt(it.income) .. " " .. CUR .. "/s", UDim2.new(1, -16, 0, 22), UDim2.fromOffset(8, 72), Color3.fromRGB(255, 230, 90))
 
 		local maxed = it.level >= Config.MaxLevel
@@ -1201,6 +1295,16 @@ local function buildInventory()
 				end
 			end)
 		end)
+		-- Keep the same vertical rhythm when a short roster expands to fill one row.
+		for _, item in card:GetChildren() do
+			if item:IsA("GuiObject") and item.Name ~= "AccentLine" and item.Size.Y.Scale == 0 then
+				local pos, size = item.Position, item.Size
+				item.Position = UDim2.new(pos.X, UDim.new(pos.Y.Offset/296, 0))
+				if item.Name ~= "TraitBadge" then
+					item.Size = UDim2.new(size.X, UDim.new(size.Y.Offset/296, 0))
+				end
+			end
+		end
 	end
 end
 
@@ -1214,7 +1318,7 @@ local function inventoryKey()
 	local placed = {}
 	for slot, uid in pairs(state.Placed) do table.insert(placed, slot .. "=" .. uid) end
 	table.sort(placed)
-	return table.concat(parts, ",") .. "|" .. table.concat(placed, ",")
+	return table.concat(parts, ",") .. "|" .. table.concat(placed, ",") .. "|" .. Config.KiMult() -- Ki səviyyəsi dəyişəndə yazılar yenilənir
 end
 
 -- stok pəncərəsinin qalan vaxtı (server Ends, os.time ilə)
@@ -1246,14 +1350,14 @@ local function refreshShopAffordability()
 		end
 		local lockText = stockText
 		if locked then
-			lockText = "🔒 Earn " .. fmt(cube.unlockEarned) .. " total " .. CUR .. "  •  " .. stockText
+			lockText = "🔒 Earn " .. Config.FormatKiTotal(cube.unlockEarned) .. " total " .. CUR .. "  •  " .. stockText
 		end
 		lockLabels[cube.id].Text = lockText
 		lockLabels[cube.id].TextColor3 = locked and Color3.fromRGB(255, 120, 120)
 			or ((left ~= nil and left <= 0) and Color3.fromRGB(255, 120, 120) or Color3.fromRGB(150, 255, 170))
 		if locked or (left ~= nil and left <= 0) then
 			b.BackgroundColor3 = Color3.fromRGB(70, 60, 70)
-			if not locked then b.Text = "SOLD OUT" end
+			b.Text = locked and ("Buy - " .. Config.FormatKiAt(cube.price, cube.unlockEarned) .. " " .. CUR) or "SOLD OUT"
 		else
 			local price = cube.price
 						b.Text = "Buy - " .. fmt(price) .. " " .. CUR
@@ -1827,8 +1931,19 @@ end)
 
 buildInventory()
 buildCapsules()
-invWin:GetPropertyChangedSignal("Visible"):Connect(function()
-	if invWin.Visible and invWin:GetAttribute("Stale") then buildInventory() end
+-- Bind after both ScreenGuis have initialized, regardless of LocalScript startup order.
+task.spawn(function()
+	local inventory = player:WaitForChild("PlayerGui"):WaitForChild("InventoryUI")
+	local host = inventory:WaitForChild("Window"):WaitForChild("FightersPage")
+	invWin.Parent = host
+	local function showRoster()
+		invWin.Visible = host.Visible
+		if not host.Visible then return end
+		if invWin:GetAttribute("Stale") then buildInventory() end
+		task.defer(cascade, invBody)
+	end
+	host:GetPropertyChangedSignal("Visible"):Connect(showRoster)
+	showRoster()
 end)
 
 -- Upgrade buttons (hooked here, after request() and toast() exist)
@@ -1914,22 +2029,16 @@ local function dockSignal(activeName)
 	setMenu(false)
 end
 dockButton(1, "Shop", "🎁\nShop", Color3.fromRGB(255, 160, 40), function() dockSignal("CapsulesButton"); toggle(shopWin) end)
-dockButton(2, "Fighters", "🥋\nFighters", Color3.fromRGB(80, 170, 255), function() dockSignal("FightersButton"); toggle(invWin) end)
-dockButton(3, "Index", "📖\nIndex", Color3.fromRGB(70, 200, 170), function()
+dockButton(2, "Index", "📖\nIndex", Color3.fromRGB(70, 200, 170), function()
 	dockSignal("IndexButton")
-	for _, w in ipairs({ rankWin, shopWin, capWin, invWin, passWin, upgWin }) do w.Visible = false end
+	for _, w in ipairs({ rankWin, shopWin, capWin, passWin, upgWin }) do w.Visible = false end
 	side:SetAttribute("DockOpen", "Index")
 	side:SetAttribute("DockSeq", (side:GetAttribute("DockSeq") or 0) + 1)
 end)
-dockButton(4, "Upgrades", "⬆\nUpgrade", Color3.fromRGB(60, 160, 230), function() dockSignal("UpgradesButton"); toggle(upgWin) end)
-dockButton(5, "Best", "⭐\nBest", Color3.fromRGB(255, 200, 60), function()
-	local res = request("PlaceBest")
-	if res and res.ok then toast("Best fighters equipped!", "success") end
-end)
-dock.Size = UDim2.fromOffset(5 * DOCK_SIZE + 4 * 8, DOCK_SIZE)
--- one place per button: what the dock has is hidden in the side menu (the ☰ Menu keeps the rest).
--- Hidden, not destroyed: IndexUI and other scripts still hook these buttons by name.
-for _, b in ipairs({ shopBtn, invBtn, indexBtn, upgBtn, equipBestBtn }) do b.Visible = false end
+dockButton(3, "Upgrades", "⬆\nUpgrade", Color3.fromRGB(60, 160, 230), function() dockSignal("UpgradesButton"); toggle(upgWin) end)
+dock.Size = UDim2.fromOffset(3 * DOCK_SIZE + 2 * 8, DOCK_SIZE)
+-- IndexUI still uses its side button as an entry point.
+for _, b in ipairs({ shopBtn, indexBtn, upgBtn }) do b.Visible = false end
 task.defer(fitSide)
 
 local function setBadge(key, n)
@@ -1940,16 +2049,7 @@ local function setBadge(key, n)
 	b.Text = n > 9 and "9+" or tostring(n)
 end
 
-local function count(t)
-	local n = 0
-	for _ in pairs(t or {}) do n += 1 end
-	return n
-end
 local function refreshDock()
-	-- Fighters: idle fighters that could go on a free pad
-	local free = (state.UnlockedSlots or 0) - count(state.Placed) - count(state.Eggs)
-	local idle = count(state.Inventory) - count(state.Placed)
-	setBadge("Fighters", math.max(0, math.min(free, idle)))
 	-- Upgrades: how many you can afford right now
 	local afford = 0
 	for _, u in ipairs(Config.Upgrades) do

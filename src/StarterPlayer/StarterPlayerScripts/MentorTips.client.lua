@@ -16,7 +16,7 @@ local playerGui = player:WaitForChild("PlayerGui")
 local gui = Instance.new("ScreenGui")
 gui.Name = "MentorTips"
 gui.ResetOnSpawn = false
-gui.DisplayOrder = 12
+gui.DisplayOrder = -1 -- HUD-un boş yerində görünür; açıq pəncərə və lövhələr həmişə kartın üstündə qalır
 gui.Parent = playerGui
 
 local card = Instance.new("Frame")
@@ -90,6 +90,10 @@ local function hide()
 	end)
 end
 close.Activated:Connect(hide)
+-- one card at a time: the guide starts talking = the mentor steps back
+player:GetAttributeChangedSignal("GuideBusy"):Connect(function()
+	if player:GetAttribute("GuideBusy") and card.Visible then hide() end
+end)
 
 local function show(tip)
 	local m = M.Mentors[tip.by] or M.Mentors.Roshi
@@ -112,6 +116,7 @@ end
 ---------------------------------------------------------------- vaxt
 -- cutscene / dialoq / Scriptable kamera gedərkən göstərmə
 local function busy(): boolean
+	if player:GetAttribute("GuideBusy") then return true end -- GuideCoach / StarterTutorial is talking
 	if player:GetAttribute("CutsceneWalk") == 0 or player:GetAttribute("LegendaryState") == "Intro" then return true end
 	local story = playerGui:FindFirstChild("StoryDialog")
 	if story and story:IsA("ScreenGui") and story.Enabled then return true end

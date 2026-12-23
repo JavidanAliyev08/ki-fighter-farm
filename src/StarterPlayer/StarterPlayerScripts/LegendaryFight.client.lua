@@ -15,6 +15,9 @@ local C = require(Shared:WaitForChild("LegendaryBossConfig"))
 local CombatFx = require(Shared:WaitForChild("CombatFx"))
 local CameraShake = require(Shared:WaitForChild("CameraShake"))
 local Vfx = require(Shared:WaitForChild("Vfx"))
+local BossFx = require(Shared:WaitForChild("BossImpactFx"))
+local Ease = BossFx.Ease
+local evalKeys = BossFx.evalKeys
 local FX = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("LegendaryFX")
 -- Broly Rage cutscene (Phase 1 ölümü): cutscene gedəndə boss görünüşü gizlənir, Phase 2-də kosmik səma
 -- (modul tapılmasa döyüş görüntüsü bloklanmır)
@@ -137,170 +140,567 @@ local function over(base, root, bones)
 	return p
 end
 
+local function lerpRigPose(a, b, k: number)
+	local out = {
+		root = {
+			pos = a.root.pos:Lerp(b.root.pos, k),
+			rot = a.root.rot:Lerp(b.root.rot, k),
+		},
+	}
+	for _, n in ipairs(BONES) do
+		out[n] = a[n]:Lerp(b[n], k)
+	end
+	return out
+end
+
+local function addTremor(p, t: number, amp: number)
+	if amp <= 0 then return p end
+	p.Chest += V(math.sin(t * 58) * amp, math.cos(t * 47) * amp * 0.6, 0)
+	p.Head += V(math.cos(t * 64) * amp * 0.8, math.sin(t * 52) * amp * 0.5, 0)
+	p.ShoulderL += V(math.sin(t * 61) * amp * 0.7, 0, math.cos(t * 53) * amp * 0.7)
+	p.ShoulderR += V(math.cos(t * 61) * amp * 0.7, 0, math.sin(t * 53) * amp * 0.7)
+	return p
+end
+
+local P_IDLE = copyPose(BERSERK)
 local SCREAM = { Chest = V(18, 0, 0), Head = V(35, 0, 0), ShoulderL = V(-10, 0, -55), ElbowL = V(25, 0, 0), ShoulderR = V(-10, 0, 55), ElbowR = V(25, 0, 0), HipL = V(5, 0, -14), HipR = V(5, 0, 14) }
 local KNEEL = { root = { pos = V(0, 3.3, 0.4), rot = V(12, 0, 0) }, Chest = V(-30, 0, 0), Head = V(-12, 0, 0), HipL = V(88, 0, 0), KneeL = V(-88, 0, 0), HipR = V(-8, 0, 0), KneeR = V(-96, 0, 0), ShoulderR = V(42, 0, 10), ElbowR = V(32, 0, 0), ShoulderL = V(18, 0, -14), ElbowL = V(22, 0, 0) }
 local LYING = { root = { pos = V(0, 0.95, 0.6), rot = V(88, 0, 0) }, Chest = V(3, 0, 0), Head = V(-6, 25, 0), ShoulderL = V(5, 0, -35), ElbowL = V(25, 0, 0), ShoulderR = V(-5, 0, 30), ElbowR = V(10, 0, 0), HipR = V(25, 0, 5), KneeR = V(-40, 0, 0) }
 
--- skill animasiyası: (u = başlanğıcdan saniyə, w = windup) -> poza, ağız
+-- Skill pozaları (dərəcə). Dönmə: Chest / rot Y+ = sola (sağ çiyin önə, sağ əl zərbəsi), Y- = sağa.
+-- Ayaqlar yerdə qalan pozalarda omba və diz bucaqları dabanın yerinə görə hesablanıb: root-u dəyişəndə onları da dəyiş.
+local ERASER_COIL = over(BERSERK, { pos = V(0, 4.75, 0.6), rot = V(4, -28, 0) }, {
+	Chest = V(4, -34, 0), Head = V(0, 55, 0),
+	ShoulderR = V(20, 0, 78), ElbowR = V(85, 0, 0), ShoulderL = V(82, 0, -30), ElbowL = V(12, 0, 0),
+	HipL = V(28, 0, -15), KneeL = V(-21, 0, 0), HipR = V(17, 0, 14), KneeR = V(-43, 0, 0),
+})
+local ERASER_FIRE = over(BERSERK, { pos = V(0, 4.6, -0.9), rot = V(-10, 16, 0) }, {
+	Chest = V(-14, 28, 0), Head = V(18, -38, 0),
+	ShoulderR = V(100, 0, 42), ElbowR = V(4, 0, 0), ShoulderL = V(-38, 0, -28), ElbowL = V(75, 0, 0),
+	HipL = V(60, 0, -1), KneeL = V(-55, 0, 0), HipR = V(-25, 0, -3), KneeR = V(-4, 0, 0),
+})
+local ERASER_HOLD = over(BERSERK, { pos = V(0, 4.75, -0.55), rot = V(-6, 12, 0) }, {
+	Chest = V(-6, 22, 0), Head = V(10, -30, 0),
+	ShoulderR = V(100, 0, 32), ElbowR = V(14, 0, 0), ShoulderL = V(-28, 0, -28), ElbowL = V(70, 0, 0),
+	HipL = V(50, 0, -1), KneeL = V(-43, 0, 0), HipR = V(-24, 0, 0), KneeR = V(-4, 0, 0),
+})
+local OMEGA_COIL = over(BERSERK, { pos = V(0, 4.5, 0.7), rot = V(2, -18, 0) }, {
+	Chest = V(-6, -30, 0), Head = V(4, 44, 0),
+	ShoulderR = V(20, 0, -8), ElbowR = V(85, 0, 0), ShoulderL = V(48, 0, 30), ElbowL = V(70, 0, 0),
+	HipL = V(45, 0, -13), KneeL = V(-35, 0, 0), HipR = V(26, 0, 14), KneeR = V(-57, 0, 0),
+})
+local OMEGA_FIRE = over(BERSERK, { pos = V(0, 4.55, -0.95), rot = V(-12, 0, 0) }, {
+	Chest = V(-14, 0, 0), Head = V(20, 0, 0),
+	ShoulderR = V(108, 0, -14), ElbowR = V(6, 0, 0), ShoulderL = V(108, 0, 14), ElbowL = V(6, 0, 0),
+	HipL = V(62, 0, -6), KneeL = V(-60, 0, 0), HipR = V(-21, 0, 6), KneeR = V(-4, 0, 0),
+})
+local OMEGA_HOLD = over(BERSERK, { pos = V(0, 4.7, -0.55), rot = V(-6, 0, 0) }, {
+	Chest = V(-6, 0, 0), Head = V(10, 0, 0),
+	ShoulderR = V(98, 0, -12), ElbowR = V(14, 0, 0), ShoulderL = V(98, 0, 12), ElbowL = V(14, 0, 0),
+	HipL = V(52, 0, -5), KneeL = V(-48, 0, 0), HipR = V(-22, 0, 6), KneeR = V(-4, 0, 0),
+})
+local LARIAT_COIL = over(BERSERK, { pos = V(0, 4.3, 0.7), rot = V(-18, -22, 0) }, {
+	Chest = V(-14, -34, 0), Head = V(26, 52, 0),
+	ShoulderR = V(-20, 0, 70), ElbowR = V(35, 0, 0), ShoulderL = V(55, 0, -10), ElbowL = V(80, 0, 0),
+	HipL = V(74, 0, -17), KneeL = V(-47, 0, 0), HipR = V(55, 0, 18), KneeR = V(-67, 0, 0),
+})
+local LARIAT_DASH = over(BERSERK, { pos = V(0, 5, -0.6), rot = V(-32, -14, 0) }, {
+	Chest = V(-8, -22, 0), Head = V(30, 32, 0),
+	ShoulderR = V(20, 0, 92), ElbowR = V(6, 0, 0), ShoulderL = V(-35, 0, -20), ElbowL = V(85, 0, 0),
+	HipL = V(78, 0, -6), KneeL = V(-70, 0, 0), HipR = V(-22, 0, 6), KneeR = V(-30, 0, 0),
+})
+local LARIAT_HIT = over(BERSERK, { pos = V(0, 5, -0.8), rot = V(-30, 14, 0) }, {
+	Chest = V(-8, 38, 0), Head = V(30, -48, 0),
+	ShoulderR = V(62, 0, 74), ElbowR = V(6, 0, 0), ShoulderL = V(-45, 0, -24), ElbowL = V(80, 0, 0),
+	HipL = V(66, 0, -6), KneeL = V(-60, 0, 0), HipR = V(-26, 0, 6), KneeR = V(-26, 0, 0),
+})
+local LARIAT_BRAKE = over(BERSERK, { pos = V(0, 4.35, 0.1), rot = V(4, 22, 0) }, {
+	Chest = V(-14, 34, 0), Head = V(10, -50, 0),
+	ShoulderR = V(70, 0, 20), ElbowR = V(30, 0, 0), ShoulderL = V(-20, 0, -40), ElbowL = V(50, 0, 0),
+	HipL = V(17, 0, -18), KneeL = V(-56, 0, 0), HipR = V(53, 0, 15), KneeR = V(-59, 0, 0),
+})
+local METEOR_SQUAT = over(BERSERK, { pos = V(0, 4.1, 0.2), rot = V(-12, 0, 0) }, {
+	Chest = V(-18, 0, 0), Head = V(24, 0, 0),
+	ShoulderR = V(25, 0, 38), ElbowR = V(45, 0, 0), ShoulderL = V(25, 0, -38), ElbowL = V(45, 0, 0),
+	HipL = V(70, 0, -25), KneeL = V(-74, 0, 0), HipR = V(67, 0, 25), KneeR = V(-75, 0, 0),
+})
+local METEOR_HOLD = over(BERSERK, { pos = V(0, 5, 0.15), rot = V(3, 0, 0) }, {
+	Chest = V(6, 0, 0), Head = V(14, 0, 0),
+	ShoulderR = V(166, 0, 26), ElbowR = V(20, 0, 0), ShoulderL = V(166, 0, -26), ElbowL = V(20, 0, 0),
+	HipL = V(16, 0, -14), KneeL = V(-24, 0, 0), HipR = V(14, 0, 14), KneeR = V(-24, 0, 0),
+})
+local METEOR_THROW = over(BERSERK, { pos = V(0, 4.35, -1), rot = V(-20, 0, 0) }, {
+	Chest = V(-26, 0, 0), Head = V(38, 0, 0),
+	ShoulderR = V(98, 0, 4), ElbowR = V(6, 0, 0), ShoulderL = V(98, 0, -4), ElbowL = V(6, 0, 0),
+	HipL = V(76, 0, -7), KneeL = V(-69, 0, 0), HipR = V(-13, 0, 6), KneeR = V(-4, 0, 0),
+})
+local CRUSH_SQUAT = over(BERSERK, { pos = V(0, 3.7, 0.3), rot = V(-16, 0, 0) }, {
+	Chest = V(-24, 0, 0), Head = V(34, 0, 0),
+	ShoulderR = V(-40, 0, 28), ElbowR = V(35, 0, 0), ShoulderL = V(-40, 0, -28), ElbowL = V(35, 0, 0),
+	HipL = V(89, 0, -38), KneeL = V(-88, 0, 0), HipR = V(87, 0, 38), KneeR = V(-89, 0, 0),
+})
+local CRUSH_APEX = over(BERSERK, { pos = V(0, 16.4, 0), rot = V(4, 0, 0) }, {
+	Chest = V(12, 0, 0), Head = V(-14, 0, 0),
+	ShoulderR = V(168, 0, -6), ElbowR = V(35, 0, 0), ShoulderL = V(168, 0, 6), ElbowL = V(35, 0, 0),
+	HipL = V(70, 0, -8), KneeL = V(-105, 0, 0), HipR = V(30, 0, 8), KneeR = V(-95, 0, 0),
+})
+local CRUSH_DIVE = over(BERSERK, { pos = V(0, 8.2, -0.3), rot = V(-34, 0, 0) }, {
+	Chest = V(-12, 0, 0), Head = V(30, 0, 0),
+	ShoulderR = V(150, 0, -4), ElbowR = V(10, 0, 0), ShoulderL = V(150, 0, 4), ElbowL = V(10, 0, 0),
+	HipL = V(40, 0, -8), KneeL = V(-60, 0, 0), HipR = V(-8, 0, 8), KneeR = V(-40, 0, 0),
+})
+local CRUSH_SLAM = over(BERSERK, { pos = V(0, 3.5, -0.2), rot = V(-30, 0, 0) }, {
+	Chest = V(-32, 0, 0), Head = V(44, 0, 0),
+	ShoulderR = V(66, 0, -8), ElbowR = V(4, 0, 0), ShoulderL = V(66, 0, 8), ElbowL = V(4, 0, 0),
+	HipL = V(115, 0, -32), KneeL = V(-93, 0, 0), HipR = V(54, 0, 22), KneeR = V(-78, 0, 0),
+})
+local ROAR_STAND = over(BERSERK, { pos = V(0, 4.75, 0), rot = V(2, 0, 0) }, {
+	Chest = V(10, 0, 0), Head = V(18, 0, 0),
+	ShoulderR = V(-8, 0, 58), ElbowR = V(62, 0, 0), ShoulderL = V(-8, 0, -58), ElbowL = V(62, 0, 0),
+	HipL = V(29, 0, -16), KneeL = V(-44, 0, 0), HipR = V(27, 0, 16), KneeR = V(-44, 0, 0),
+})
+local ROAR_CURL = over(BERSERK, { pos = V(0, 4.15, 0.1), rot = V(-14, 0, 0) }, {
+	Chest = V(-26, 0, 0), Head = V(8, 0, 0),
+	ShoulderR = V(48, 0, -34), ElbowR = V(95, 0, 0), ShoulderL = V(48, 0, 34), ElbowL = V(95, 0, 0),
+	HipL = V(69, 0, -24), KneeL = V(-73, 0, 0), HipR = V(66, 0, 24), KneeR = V(-73, 0, 0),
+})
+local ROAR_BURST = over(BERSERK, { pos = V(0, 4.75, -0.1), rot = V(4, 0, 0) }, {
+	Chest = V(12, 0, 0), Head = V(20, 0, 0),
+	ShoulderR = V(-22, 0, 72), ElbowR = V(40, 0, 0), ShoulderL = V(-22, 0, -72), ElbowL = V(40, 0, 0),
+	HipL = V(26, 0, -16), KneeL = V(-44, 0, 0), HipR = V(23, 0, 16), KneeR = V(-44, 0, 0),
+})
+local NOVA_PULSE = over(BERSERK, { pos = V(0, 4.45, 0), rot = V(-6, 0, 0) }, {
+	Chest = V(-8, 0, 0), Head = V(14, 0, 0),
+	ShoulderR = V(10, 0, 48), ElbowR = V(75, 0, 0), ShoulderL = V(10, 0, -48), ElbowL = V(75, 0, 0),
+	HipL = V(49, 0, -19), KneeL = V(-60, 0, 0), HipR = V(46, 0, 19), KneeR = V(-60, 0, 0),
+})
+local DOME_CURL = over(BERSERK, { pos = V(0, 7.6, 0), rot = V(-10, 0, 0) }, {
+	Chest = V(-28, 0, 0), Head = V(-4, 0, 0),
+	ShoulderR = V(52, 0, -36), ElbowR = V(100, 0, 0), ShoulderL = V(52, 0, 36), ElbowL = V(100, 0, 0),
+	HipL = V(72, 0, -6), KneeL = V(-100, 0, 0), HipR = V(48, 0, 6), KneeR = V(-95, 0, 0),
+})
+local DOME_BURST = over(BERSERK, { pos = V(0, 8, 0), rot = V(5, 0, 0) }, {
+	Chest = V(14, 0, 0), Head = V(20, 0, 0),
+	ShoulderR = V(-14, 0, 92), ElbowR = V(14, 0, 0), ShoulderL = V(-14, 0, -92), ElbowL = V(14, 0, 0),
+	HipL = V(28, 0, -6), KneeL = V(-62, 0, 0), HipR = V(-12, 0, 6), KneeR = V(-38, 0, 0),
+})
+local DOME_PULSE = over(BERSERK, { pos = V(0, 7.8, 0), rot = V(-2, 0, 0) }, {
+	Chest = V(-6, 0, 0), Head = V(12, 0, 0),
+	ShoulderR = V(20, 0, 62), ElbowR = V(55, 0, 0), ShoulderL = V(20, 0, -62), ElbowL = V(55, 0, 0),
+	HipL = V(45, 0, -6), KneeL = V(-80, 0, 0), HipR = V(5, 0, 6), KneeR = V(-55, 0, 0),
+})
+local SHOT_R = over(BERSERK, { pos = V(0, 4.6, -0.5), rot = V(-8, 8, 0) }, {
+	Chest = V(-10, 24, 0), Head = V(16, -28, 0),
+	ShoulderR = V(98, 0, 28), ElbowR = V(4, 0, 0), ShoulderL = V(62, 0, -6), ElbowL = V(62, 0, 0),
+	HipL = V(58, 0, -2), KneeL = V(-51, 0, 0), HipR = V(-21, 0, 2), KneeR = V(-4, 0, 0),
+})
+local SHOT_L = over(BERSERK, { pos = V(0, 4.6, -0.5), rot = V(-8, -8, 0) }, {
+	Chest = V(-10, -24, 0), Head = V(16, 28, 0),
+	ShoulderR = V(62, 0, 6), ElbowR = V(62, 0, 0), ShoulderL = V(98, 0, -28), ElbowL = V(4, 0, 0),
+	HipL = V(57, 0, -8), KneeL = V(-54, 0, 0), HipR = V(-11, 0, 10), KneeR = V(-12, 0, 0),
+})
+local RAIN_UP = over(BERSERK, { pos = V(0, 6.6, 0), rot = V(3, 0, 0) }, {
+	Chest = V(9, 0, 0), Head = V(16, 0, 0),
+	ShoulderR = V(150, 0, 38), ElbowR = V(10, 0, 0), ShoulderL = V(150, 0, -38), ElbowL = V(10, 0, 0),
+	HipL = V(28, 0, -6), KneeL = V(-62, 0, 0), HipR = V(-12, 0, 6), KneeR = V(-38, 0, 0),
+})
+local RAIN_PULL = over(BERSERK, { pos = V(0, 6.3, 0), rot = V(-3, 0, 0) }, {
+	Chest = V(-4, 0, 0), Head = V(18, 0, 0),
+	ShoulderR = V(100, 0, 58), ElbowR = V(58, 0, 0), ShoulderL = V(100, 0, -58), ElbowL = V(58, 0, 0),
+	HipL = V(42, 0, -6), KneeL = V(-76, 0, 0), HipR = V(0, 0, 6), KneeR = V(-50, 0, 0),
+})
+local BLINK_RAISE = over(BERSERK, { pos = V(0, 5.9, 0.2), rot = V(4, 0, 0) }, {
+	Chest = V(10, 0, 0), Head = V(-10, 0, 0),
+	ShoulderR = V(166, 0, -8), ElbowR = V(35, 0, 0), ShoulderL = V(166, 0, 8), ElbowL = V(35, 0, 0),
+	HipL = V(28, 0, -6), KneeL = V(-62, 0, 0), HipR = V(-12, 0, 6), KneeR = V(-38, 0, 0),
+})
+local BLINK_SLAM = over(BERSERK, { pos = V(0, 3.6, -0.6), rot = V(-28, 0, 0) }, {
+	Chest = V(-28, 0, 0), Head = V(40, 0, 0),
+	ShoulderR = V(74, 0, -8), ElbowR = V(4, 0, 0), ShoulderL = V(74, 0, 8), ElbowL = V(4, 0, 0),
+	HipL = V(110, 0, -12), KneeL = V(-93, 0, 0), HipR = V(37, 0, 10), KneeR = V(-67, 0, 0),
+})
+local BLINK_R_COIL = over(BERSERK, { pos = V(0, 5.6, 0.3), rot = V(0, -20, 0) }, {
+	Chest = V(6, -36, 0), Head = V(-6, 54, 0),
+	ShoulderR = V(110, 0, 60), ElbowR = V(85, 0, 0), ShoulderL = V(60, 0, -10), ElbowL = V(25, 0, 0),
+	HipL = V(28, 0, -6), KneeL = V(-62, 0, 0), HipR = V(-12, 0, 6), KneeR = V(-38, 0, 0),
+})
+local BLINK_R = over(BERSERK, { pos = V(0, 3.9, -0.9), rot = V(-24, 18, 0) }, {
+	Chest = V(-24, 32, 0), Head = V(36, -40, 0),
+	ShoulderR = V(84, 0, 30), ElbowR = V(4, 0, 0), ShoulderL = V(-40, 0, -30), ElbowL = V(70, 0, 0),
+	HipL = V(97, 0, -1), KneeL = V(-84, 0, 0), HipR = V(9, 0, -5), KneeR = V(-37, 0, 0),
+})
+local BLINK_L_COIL = over(BERSERK, { pos = V(0, 5.6, 0.3), rot = V(0, 20, 0) }, {
+	Chest = V(6, 36, 0), Head = V(-6, -54, 0),
+	ShoulderR = V(60, 0, 10), ElbowR = V(25, 0, 0), ShoulderL = V(110, 0, -60), ElbowL = V(85, 0, 0),
+	HipL = V(-12, 0, -6), KneeL = V(-38, 0, 0), HipR = V(28, 0, 6), KneeR = V(-62, 0, 0),
+})
+local BLINK_L = over(BERSERK, { pos = V(0, 3.9, -0.9), rot = V(-24, -18, 0) }, {
+	Chest = V(-24, -32, 0), Head = V(36, 40, 0),
+	ShoulderR = V(-40, 0, 30), ElbowR = V(70, 0, 0), ShoulderL = V(84, 0, -30), ElbowL = V(4, 0, 0),
+	HipL = V(9, 0, 5), KneeL = V(-37, 0, 0), HipR = V(97, 0, 1), KneeR = V(-84, 0, 0),
+})
+local SWEEP_COIL = over(BERSERK, { pos = V(0, 4.4, 0.2), rot = V(-4, 45, 0) }, {
+	Chest = V(-8, 38, 0), Head = V(4, -70, 0),
+	ShoulderR = V(60, 0, -20), ElbowR = V(70, 0, 0), ShoulderL = V(-30, 0, -30), ElbowL = V(60, 0, 0),
+	HipL = V(62, 0, -6), KneeL = V(-57, 0, 0), HipR = V(27, 0, 11), KneeR = V(-60, 0, 0),
+})
+local SWEEP_FIRE = over(BERSERK, { pos = V(0, 4.75, 0), rot = V(-4, 0, 0) }, {
+	Chest = V(-6, 12, 0), Head = V(8, -8, 0),
+	ShoulderR = V(94, 0, 14), ElbowR = V(4, 0, 0), ShoulderL = V(-10, 0, -72), ElbowL = V(20, 0, 0),
+	HipL = V(35, 0, -16), KneeL = V(-44, 0, 0), HipR = V(33, 0, 16), KneeR = V(-44, 0, 0),
+})
+local STORM_R = over(BERSERK, { pos = V(0, 4.7, 0), rot = V(-4, 10, 0) }, {
+	Chest = V(-6, 26, 0), Head = V(16, -28, 0),
+	ShoulderR = V(92, 0, 30), ElbowR = V(6, 0, 0), ShoulderL = V(162, 0, -22), ElbowL = V(25, 0, 0),
+	HipL = V(41, 0, -16), KneeL = V(-47, 0, 0), HipR = V(30, 0, 16), KneeR = V(-47, 0, 0),
+})
+local STORM_L = over(BERSERK, { pos = V(0, 4.7, 0), rot = V(-4, -10, 0) }, {
+	Chest = V(-6, -26, 0), Head = V(16, 28, 0),
+	ShoulderR = V(162, 0, 22), ElbowR = V(25, 0, 0), ShoulderL = V(92, 0, -30), ElbowL = V(6, 0, 0),
+	HipL = V(33, 0, -16), KneeL = V(-47, 0, 0), HipR = V(39, 0, 16), KneeR = V(-47, 0, 0),
+})
+local GIGA_HOLD = over(BERSERK, { pos = V(0, 6.5, 0.2), rot = V(2, -14, 0) }, {
+	Chest = V(8, -20, -4), Head = V(8, 30, 0),
+	ShoulderR = V(172, 0, 6), ElbowR = V(8, 0, 0), ShoulderL = V(-18, 0, -36), ElbowL = V(75, 0, 0),
+	HipL = V(28, 0, -6), KneeL = V(-62, 0, 0), HipR = V(-12, 0, 6), KneeR = V(-38, 0, 0),
+})
+local GIGA_THROW = over(BERSERK, { pos = V(0, 4.35, -1), rot = V(-16, 16, 0) }, {
+	Chest = V(-24, 34, 0), Head = V(34, -42, 0),
+	ShoulderR = V(104, 0, 34), ElbowR = V(4, 0, 0), ShoulderL = V(-45, 0, -28), ElbowL = V(60, 0, 0),
+	HipL = V(74, 0, -2), KneeL = V(-68, 0, 0), HipR = V(-20, 0, -4), KneeR = V(-4, 0, 0),
+})
+local CROSS_CHARGE = over(BERSERK, { pos = V(0, 7.4, 0), rot = V(-4, 0, 0) }, {
+	Chest = V(-14, 0, 0), Head = V(-14, 0, 0),
+	ShoulderR = V(62, 0, -42), ElbowR = V(105, 0, 0), ShoulderL = V(62, 0, 42), ElbowL = V(105, 0, 0),
+	HipL = V(30, 0, -3), KneeL = V(-60, 0, 0), HipR = V(12, 0, 3), KneeR = V(-50, 0, 0),
+})
+local CROSS_RELEASE = over(BERSERK, { pos = V(0, 8.2, 0), rot = V(2, 0, 0) }, {
+	Chest = V(8, 0, 0), Head = V(10, 0, 0),
+	ShoulderR = V(4, 0, 91), ElbowR = V(2, 0, 0), ShoulderL = V(4, 0, -91), ElbowL = V(2, 0, 0),
+	HipL = V(4, 0, -3), KneeL = V(-10, 0, 0), HipR = V(-4, 0, 3), KneeR = V(-16, 0, 0),
+})
+local PILLAR_R = over(BERSERK, { pos = V(0, 3.7, -0.4), rot = V(-22, 12, 0) }, {
+	Chest = V(-26, 30, 0), Head = V(36, -34, 0),
+	ShoulderR = V(72, 0, 18), ElbowR = V(4, 0, 0), ShoulderL = V(150, 0, -30), ElbowL = V(55, 0, 0),
+	HipL = V(92, 0, -39), KneeL = V(-89, 0, 0), HipR = V(73, 0, 31), KneeR = V(-88, 0, 0),
+})
+local PILLAR_L = over(BERSERK, { pos = V(0, 3.7, -0.4), rot = V(-22, -12, 0) }, {
+	Chest = V(-26, -30, 0), Head = V(36, 34, 0),
+	ShoulderR = V(150, 0, 30), ElbowR = V(55, 0, 0), ShoulderL = V(72, 0, -18), ElbowL = V(4, 0, 0),
+	HipL = V(77, 0, -34), KneeL = V(-88, 0, 0), HipR = V(89, 0, 40), KneeR = V(-88, 0, 0),
+})
+
+-- skill animasiyası: (u = başlanğıcdan saniyə, w = windup) -> poza, ağız, snapSpeed?
 local ACTION = {}
+-- Zərbənin quruluşu: çəkil (coil) -> bir az da dərinə çök (gərginlik) -> təmas düz w anında -> ardını ver -> qayıt.
+local HOLD = 0.12 -- təkanın müddəti
+local function deeper(coil, hit, k: number) return lerpRigPose(coil, hit, -k) end -- hədəfin əks tərəfinə
+local function strike(u: number, w: number, total: number, coil, hit, hold, holdT: number, coilAt: number?)
+	return evalKeys({
+		{ time = 0, pose = P_IDLE, mouth = 0.1 },
+		{ time = w * (coilAt or 0.5), pose = coil, ease = "outCubic", mouth = 0.45 },
+		{ time = w - HOLD, pose = deeper(coil, hit, 0.08), ease = "smooth", mouth = 0.6 },
+		{ time = w - 0.01, pose = hit, ease = "inQuad", mouth = 1.0 },
+		{ time = w + holdT, pose = hold, ease = "outCubic", mouth = 0.9 },
+		{ time = total, pose = P_IDLE, ease = "smooth", mouth = 0.1 },
+	}, u, lerpRigPose)
+end
+local function snapSpeed(u: number, w: number): number
+	return (u >= w - HOLD - 0.02 and u <= w + 0.15) and 44 or 18
+end
+-- iki poza arasında növbə: hər tərəf beat saniyə, ortada qısa keçid (0 = a, 1 = b)
+local function swap(u: number, beat: number): number
+	return 0.5 - 0.5 * math.clamp(math.cos(u * math.pi / beat) * 1.8, -1, 1)
+end
+
 ACTION.EraserCannon = function(u, w)
-	if u < w - 0.3 then
-		return over(BERSERK, nil, { Chest = V(8, -15, 0), ShoulderR = V(150, 0, 25), ElbowR = V(40, 0, 0), Head = V(0, -10, 0) }), 0.2
-	elseif u < w + 0.5 then
-		return over(BERSERK, nil, { Chest = V(-15, 10, 0), ShoulderR = V(85, 0, 8), ElbowR = V(0, 0, 0) }), 0.8
-	end
+	local total = w + 0.65
+	if u >= total then return nil end
+	local p, m = strike(u, w, total, ERASER_COIL, ERASER_FIRE, ERASER_HOLD, 0.34)
+	return p, m, snapSpeed(u, w)
 end
+
 ACTION.OmegaBlaster = function(u, w)
-	if u < w + 0.8 then
-		local k = clamp01(u / 0.4)
-		return over(BERSERK, nil, { Chest = V(-6, 0, 0), ShoulderL = V(80 * k, 0, 8), ElbowL = V(5, 0, 0), ShoulderR = V(80 * k, 0, -8), ElbowR = V(5, 0, 0) }), u > w and 1 or 0.4
-	end
+	local total = w + 1.0
+	if u >= total then return nil end
+	local p, m = strike(u, w, total, OMEGA_COIL, OMEGA_FIRE, OMEGA_HOLD, 0.72)
+	if u > w * 0.5 and u < w + 0.7 then addTremor(p, u, 0.9) end
+	return p, m, snapSpeed(u, w)
 end
+
 ACTION.LariatRush = function(u, w)
-	if u < w + 0.6 then
-		local dash = u > w
-		return over(BERSERK, { pos = V(0, dash and 4.9 or 5.0, 0) }, {
-			Chest = V(dash and -35 or -25, 0, 0), Head = V(10, 0, 0),
-			ShoulderL = V(0, 0, -85), ElbowL = V(10, 0, 0), ShoulderR = V(0, 0, 85), ElbowR = V(10, 0, 0),
-			HipL = V(dash and 40 or 20, 0, -10), KneeL = V(-40, 0, 0), HipR = V(dash and -20 or 20, 0, 10), KneeR = V(-30, 0, 0),
-		}), dash and 1 or 0.3
-	end
+	local total = w + 0.75
+	if u >= total then return nil end
+	local p, m = evalKeys({
+		{ time = 0, pose = P_IDLE, mouth = 0.15 },
+		{ time = w * 0.5, pose = LARIAT_COIL, ease = "outCubic", mouth = 0.5 },
+		{ time = w - HOLD, pose = deeper(LARIAT_COIL, LARIAT_DASH, 0.08), ease = "smooth", mouth = 0.6 },
+		{ time = w, pose = LARIAT_DASH, ease = "inQuad", mouth = 1.0 },
+		{ time = w + 0.16, pose = LARIAT_DASH, ease = "linear", mouth = 1.0 },
+		{ time = w + 0.36, pose = LARIAT_HIT, ease = "inOutCubic", mouth = 1.0 },
+		{ time = w + 0.54, pose = LARIAT_BRAKE, ease = "outCubic", mouth = 0.5 },
+		{ time = total, pose = P_IDLE, ease = "smooth", mouth = 0.1 },
+	}, u, lerpRigPose)
+	return p, m, (u >= w - HOLD) and 34 or 18
 end
+
 ACTION.GiganticMeteor = function(u, w)
-	if u < w - 0.5 then
-		return over(BERSERK, nil, { Head = V(25, 0, 0), Chest = V(10, 0, 0), ShoulderL = V(170, 0, -20), ElbowL = V(20, 0, 0), ShoulderR = V(170, 0, 20), ElbowR = V(20, 0, 0) }), 0.5
-	elseif u < w + 0.6 then
-		return over(BERSERK, nil, { Chest = V(-20, 0, 0), ShoulderL = V(70, 0, -10), ElbowL = V(0, 0, 0), ShoulderR = V(70, 0, 10), ElbowR = V(0, 0, 0) }), 1
-	end
+	local total = w + 0.85
+	if u >= total then return nil end
+	local p, m = evalKeys({
+		{ time = 0, pose = P_IDLE, mouth = 0.15 },
+		{ time = w * 0.2, pose = METEOR_SQUAT, ease = "outCubic", mouth = 0.4 },
+		{ time = w * 0.5, pose = METEOR_HOLD, ease = "smooth", mouth = 0.8 },
+		{ time = w - HOLD, pose = deeper(METEOR_HOLD, METEOR_THROW, 0.08), ease = "smooth", mouth = 0.9 },
+		{ time = w - 0.01, pose = METEOR_THROW, ease = "inQuad", mouth = 1.0 },
+		{ time = w + 0.48, pose = deeper(METEOR_THROW, METEOR_HOLD, 0.04), ease = "outCubic", mouth = 0.85 },
+		{ time = total, pose = P_IDLE, ease = "smooth", mouth = 0.1 },
+	}, u, lerpRigPose)
+	if u > w * 0.45 and u < w - HOLD then addTremor(p, u, 0.9) end
+	return p, m, snapSpeed(u, w)
 end
+
 ACTION.PlanetCrusher = function(u, w)
-	if u < w * 0.55 then
-		local k = ease(u / (w * 0.55))
-		return over(BERSERK, { pos = V(0, 5.3 + 10 * k, 0) }, { Chest = V(15, 0, 0), ShoulderL = V(160, 0, -10), ShoulderR = V(160, 0, 10), ElbowL = V(30, 0, 0), ElbowR = V(30, 0, 0), KneeL = V(-60, 0, 0), KneeR = V(-60, 0, 0), HipL = V(40, 0, 0), HipR = V(40, 0, 0) }), 0.6
-	elseif u < w then
-		local k = ease((u - w * 0.55) / (w * 0.45))
-		return over(BERSERK, { pos = V(0, 15.3 - 11 * k, 0) }, { Chest = V(-30, 0, 0), ShoulderL = V(60, 0, -10), ShoulderR = V(60, 0, 10) }), 1
-	elseif u < w + C.Skills.PlanetCrusher.ringDelay + 0.6 then
-		return over(BERSERK, { pos = V(0, 4.3, 0) }, { Chest = V(-38, 0, 0), Head = V(-10, 0, 0), ShoulderL = V(-25, 0, -25), ElbowL = V(10, 0, 0), ShoulderR = V(-25, 0, 25), ElbowR = V(10, 0, 0), HipL = V(30, 0, -15), KneeL = V(-45, 0, 0), HipR = V(30, 0, 15), KneeR = V(-45, 0, 0) }), 1
-	end
+	local ring = w + C.Skills.PlanetCrusher.ringDelay
+	local total = ring + 0.75
+	if u >= total then return nil end
+	local p, m = evalKeys({
+		{ time = 0, pose = P_IDLE, mouth = 0.15 },
+		{ time = w * 0.22, pose = CRUSH_SQUAT, ease = "outCubic", mouth = 0.45 },
+		{ time = w * 0.6, pose = CRUSH_APEX, ease = "outCubic", mouth = 0.85 },
+		{ time = w * 0.72, pose = CRUSH_APEX, ease = "linear", mouth = 0.9 },
+		{ time = w * 0.9, pose = CRUSH_DIVE, ease = "inQuad", mouth = 1.0 },
+		{ time = w - 0.01, pose = CRUSH_SLAM, ease = "linear", mouth = 1.0 },
+		{ time = ring - 0.14, pose = CRUSH_SLAM, ease = "linear", mouth = 0.7 },
+		{ time = ring + 0.02, pose = ROAR_STAND, ease = "outCubic", mouth = 1.0 },
+		{ time = ring + 0.4, pose = ROAR_STAND, ease = "linear", mouth = 1.0 },
+		{ time = total, pose = P_IDLE, ease = "smooth", mouth = 0.1 },
+	}, u, lerpRigPose)
+	return p, m, (u >= w * 0.72 and u <= w + 0.15) and 48 or 24
 end
+
+-- növbəli atış: hər qol 2 mərmi dayanır, atan çiyin önə gedir
 ACTION.BlasterBarrage = function(u, w)
 	local sk = C.Skills.BlasterBarrage
-	if u < w + sk.count * sk.stagger then
-		local i = math.floor(u / 0.22)
-		local right = i % 2 == 0
-		return over(BERSERK, nil, {
-			Chest = V(-8, right and -12 or 12, 0),
-			ShoulderR = right and V(85, 0, 5) or V(10, 0, 20), ElbowR = right and V(0, 0, 0) or V(60, 0, 0),
-			ShoulderL = right and V(10, 0, -20) or V(85, 0, -5), ElbowL = right and V(60, 0, 0) or V(0, 0, 0),
-		}), 0.5
+	local fireEnd = w + sk.count * sk.stagger
+	local total = fireEnd + 0.35
+	if u >= total then return nil end
+	if u < w then
+		local p, m = evalKeys({
+			{ time = 0, pose = P_IDLE, mouth = 0.2 },
+			{ time = w * 0.55, pose = OMEGA_COIL, ease = "outCubic", mouth = 0.5 },
+			{ time = w - HOLD, pose = deeper(OMEGA_COIL, SHOT_R, 0.08), ease = "smooth", mouth = 0.6 },
+			{ time = w, pose = SHOT_R, ease = "inQuad", mouth = 1.0 },
+		}, u, lerpRigPose)
+		return p, m, snapSpeed(u, w)
+	elseif u < fireEnd then
+		return lerpRigPose(SHOT_R, SHOT_L, swap(u - w, sk.stagger * 2)), 0.9, 30
 	end
+	local k = Ease.smooth((u - fireEnd) / 0.35)
+	return lerpRigPose(SHOT_R, P_IDLE, k), 0.4 * (1 - k), 18
 end
+
+-- havada asılı qalır, iki əli birgə göyə itələyir (hər 0.5 s bir dalğa)
 ACTION.EraserRain = function(u, w)
 	local sk = C.Skills.EraserRain
-	if u < w + sk.count * sk.stagger + 0.6 then
-		return over(BERSERK, nil, { Head = V(30, 0, 0), Chest = V(12, 0, 0), ShoulderL = V(130, 0, -60), ElbowL = V(10, 0, 0), ShoulderR = V(130, 0, 60), ElbowR = V(10, 0, 0) }), 1
+	local fireEnd = w + sk.count * sk.stagger + 0.25
+	local total = fireEnd + 0.45
+	if u >= total then return nil end
+	if u < w then
+		local p, m = evalKeys({
+			{ time = 0, pose = P_IDLE, mouth = 0.2 },
+			{ time = w * 0.45, pose = ROAR_CURL, ease = "outCubic", mouth = 0.5 },
+			{ time = w - HOLD, pose = RAIN_PULL, ease = "smooth", mouth = 0.7 },
+			{ time = w, pose = RAIN_UP, ease = "inQuad", mouth = 1.0 },
+		}, u, lerpRigPose)
+		return p, m, snapSpeed(u, w)
+	elseif u < fireEnd then
+		local beat = 0.5
+		local p = evalKeys({
+			{ time = 0, pose = RAIN_UP },
+			{ time = beat * 0.35, pose = RAIN_UP, ease = "linear" },
+			{ time = beat * 0.75, pose = RAIN_PULL, ease = "smooth" },
+			{ time = beat, pose = RAIN_UP, ease = "inQuad" },
+		}, (u - w) % beat, lerpRigPose)
+		return p, 1.0, 26
 	end
+	local k = Ease.smooth((u - fireEnd) / 0.45)
+	return lerpRigPose(RAIN_UP, P_IDLE, k), 1.0 - 0.9 * k, 18
 end
+
 ACTION.GiganticRoar = function(u, w)
-	if u < w + 1.4 then
-		return over(BERSERK, { pos = V(0, 5.2, 0) }, SCREAM), 1
-	end
+	local total = w + 1.45
+	if u >= total then return nil end
+	local p, m = strike(u, w, total, ROAR_CURL, ROAR_BURST, ROAR_STAND, 1.05)
+	if u > w and u < w + 1.05 then addTremor(p, u, 1.4) end
+	return p, m, snapSpeed(u, w)
 end
--- Blink Assault: teleportdan sonra növbə ilə iki əllə yerə çırpma
+
+-- hər teleportda başqa zərbə: iki yumruq yuxarıdan, sağ, sol
+local BLINK_HITS = { { BLINK_RAISE, BLINK_SLAM }, { BLINK_R_COIL, BLINK_R }, { BLINK_L_COIL, BLINK_L } }
 ACTION.BlinkAssault = function(u, w)
 	local sk = C.Skills.BlinkAssault
+	local st = sk.stagger
+	local last = w + (sk.count - 1) * st
+	local total = w + sk.count * st + 0.35
+	if u >= total then return nil end
 	if u < w then
-		return over(BERSERK, { pos = V(0, 4.8, 0) }, { Chest = V(-20, 0, 0), ShoulderL = V(-40, 0, -30), ElbowL = V(70, 0, 0), ShoulderR = V(-40, 0, 30), ElbowR = V(70, 0, 0), HipL = V(30, 0, -12), KneeL = V(-45, 0, 0), HipR = V(30, 0, 12), KneeR = V(-45, 0, 0) }), 0.4
-	elseif u < w + sk.count * sk.stagger + 0.3 then
-		local k = ((u - w) % sk.stagger) / sk.stagger
-		if k < 0.4 then
-			return over(BERSERK, { pos = V(0, 4.2, 0) }, { Chest = V(-40, 0, 0), Head = V(-10, 0, 0), ShoulderL = V(55, 0, -8), ElbowL = V(0, 0, 0), ShoulderR = V(55, 0, 8), ElbowR = V(0, 0, 0), HipL = V(45, 0, -15), KneeL = V(-60, 0, 0), HipR = V(45, 0, 15), KneeR = V(-60, 0, 0) }), 1
-		end
-		return over(BERSERK, { pos = V(0, 5.6, 0) }, { Chest = V(15, 0, 0), Head = V(15, 0, 0), ShoulderL = V(175, 0, -12), ElbowL = V(20, 0, 0), ShoulderR = V(175, 0, 12), ElbowR = V(20, 0, 0) }), 0.6
+		local p, m = evalKeys({
+			{ time = 0, pose = P_IDLE, mouth = 0.2 },
+			{ time = w * 0.35, pose = CRUSH_SQUAT, ease = "outCubic", mouth = 0.4 },
+			{ time = w - HOLD, pose = BLINK_RAISE, ease = "smooth", mouth = 0.8 },
+			{ time = w, pose = BLINK_SLAM, ease = "inQuad", mouth = 1.0 },
+		}, u, lerpRigPose)
+		return p, m, snapSpeed(u, w)
+	elseif u >= last then
+		local hit = BLINK_HITS[(sk.count - 1) % #BLINK_HITS + 1][2]
+		local p, m = evalKeys({
+			{ time = last, pose = hit, mouth = 1.0 },
+			{ time = last + 0.25, pose = hit, ease = "linear", mouth = 0.6 },
+			{ time = total, pose = P_IDLE, ease = "smooth", mouth = 0.1 },
+		}, u, lerpRigPose)
+		return p, m, 30
 	end
+	local i = math.floor((u - w) / st)
+	local hit, nxt = BLINK_HITS[i % #BLINK_HITS + 1], BLINK_HITS[(i + 1) % #BLINK_HITS + 1]
+	local p, m = evalKeys({
+		{ time = 0, pose = hit[2], mouth = 1.0 },
+		{ time = st * 0.3, pose = hit[2], ease = "linear", mouth = 0.9 },
+		{ time = st * 0.7, pose = nxt[1], ease = "smooth", mouth = 0.6 },
+		{ time = st, pose = nxt[2], ease = "inQuad", mouth = 1.0 },
+	}, (u - w) % st, lerpRigPose)
+	return p, m, 44
 end
--- Green Nova: əllər qarşıda çarpaz (yüklənir), sonra açılıb qışqırır
+
+-- hər halqa üçün bir partlayış: açıl -> yarımçıq yığıl -> yenə açıl
+local function rings(u: number, w: number, sk, curl, burst, pulse)
+	local n = #sk.rings
+	local last = w + (n - 1) * sk.ringDelay
+	local holdEnd = w + n * sk.ringDelay + 0.25
+	local total = holdEnd + 0.45
+	if u >= total then return nil end
+	if u >= w and u < last then
+		local d = sk.ringDelay
+		local p = evalKeys({
+			{ time = 0, pose = burst },
+			{ time = d * 0.35, pose = burst, ease = "linear" },
+			{ time = d - 0.09, pose = pulse, ease = "smooth" },
+			{ time = d, pose = burst, ease = "inQuad" },
+		}, (u - w) % d, lerpRigPose)
+		return p, 1.0, 34
+	end
+	local p, m = evalKeys({
+		{ time = 0, pose = P_IDLE, mouth = 0.15 },
+		{ time = w * 0.5, pose = curl, ease = "outCubic", mouth = 0.3 },
+		{ time = w - HOLD, pose = deeper(curl, burst, 0.08), ease = "smooth", mouth = 0.4 },
+		{ time = w - 0.01, pose = burst, ease = "inQuad", mouth = 1.0 },
+		{ time = holdEnd, pose = burst, ease = "linear", mouth = 1.0 },
+		{ time = total, pose = P_IDLE, ease = "smooth", mouth = 0.1 },
+	}, u, lerpRigPose)
+	if (u > w * 0.45 and u < w - HOLD) or (u > last and u < holdEnd) then addTremor(p, u, 1.2) end
+	return p, m, snapSpeed(u, w)
+end
+
 ACTION.GreenNova = function(u, w)
-	local sk = C.Skills.GreenNova
-	if u < w then
-		local shake = math.sin(u * 60) * 3
-		return over(BERSERK, { pos = V(0, 4.9, 0) }, { Chest = V(25 + shake, 0, 0), Head = V(-15, 0, 0), ShoulderL = V(70, 0, 40), ElbowL = V(80, 0, 0), ShoulderR = V(70, 0, -40), ElbowR = V(80, 0, 0), HipL = V(25, 0, -15), KneeL = V(-40, 0, 0), HipR = V(25, 0, 15), KneeR = V(-40, 0, 0) }), 0.2
-	elseif u < w + #sk.rings * sk.ringDelay + 0.5 then
-		return over(BERSERK, { pos = V(0, 5.6, 0) }, { Chest = V(-20, 0, 0), Head = V(-30, 0, 0), ShoulderL = V(10, 0, -110), ElbowL = V(5, 0, 0), ShoulderR = V(10, 0, 110), ElbowR = V(5, 0, 0), HipL = V(0, 0, -20), HipR = V(0, 0, 20) }), 1
-	end
+	return rings(u, w, C.Skills.GreenNova, ROAR_CURL, ROAR_BURST, NOVA_PULSE)
 end
--- Omega Sweep: əllər bel yanında yüklənir, sonra fırlanaraq hər tərəfə şüa
+
+-- şüalar hədəfdən sağa doğru açılır (hər 0.06 s biri): qol hər şüanın üstünə baxır
 ACTION.OmegaSweep = function(u, w)
+	local sk = C.Skills.OmegaSweep
+	local sweepT = sk.beams * 0.06
+	local total = w + 1.05
+	if u >= total then return nil end
 	if u < w then
-		return over(BERSERK, nil, { Chest = V(0, 40, 0), ShoulderR = V(-30, 0, 20), ElbowR = V(90, 0, 0), ShoulderL = V(-30, 0, -20), ElbowL = V(90, 0, 0), HipL = V(20, 0, -15), KneeL = V(-30, 0, 0), HipR = V(20, 0, 15), KneeR = V(-30, 0, 0) }), 0.3
-	elseif u < w + 0.9 then
-		local k = clamp01((u - w) / 0.6)
-		return over(BERSERK, { rot = V(0, -360 * ease(k), 0) }, { Chest = V(-10, -30, 0), ShoulderL = V(85, 0, -15), ElbowL = V(0, 0, 0), ShoulderR = V(85, 0, 15), ElbowR = V(0, 0, 0) }), 1
+		local p, m = evalKeys({
+			{ time = 0, pose = P_IDLE, mouth = 0.2 },
+			{ time = w * 0.5, pose = SWEEP_COIL, ease = "outCubic", mouth = 0.4 },
+			{ time = w - HOLD, pose = deeper(SWEEP_COIL, SWEEP_FIRE, 0.08), ease = "smooth", mouth = 0.6 },
+			{ time = w, pose = SWEEP_FIRE, ease = "inQuad", mouth = 1.0 },
+		}, u, lerpRigPose)
+		return p, m, snapSpeed(u, w)
 	end
+	local k = Ease.smooth(clamp01((u - w - sweepT - 0.12) / (total - w - sweepT - 0.12)))
+	local p = lerpRigPose(SWEEP_FIRE, P_IDLE, k)
+	p.root.rot += V(0, -360 * clamp01((u - w) / sweepT), 0)
+	return p, 1.0 - 0.9 * k, u < w + sweepT and 44 or 20
 end
--- Meteor Storm: əllər göyə, sonra növbə ilə aşağı itələyir
+
 ACTION.MeteorStorm = function(u, w)
 	local sk = C.Skills.MeteorStorm
+	local endT = w + sk.count * sk.stagger
+	local total = endT + 0.4
+	if u >= total then return nil end
 	if u < w then
-		return over(BERSERK, nil, { Head = V(35, 0, 0), Chest = V(15, 0, 0), ShoulderL = V(175, 0, -25), ElbowL = V(10, 0, 0), ShoulderR = V(175, 0, 25), ElbowR = V(10, 0, 0) }), 1
-	elseif u < w + sk.count * sk.stagger + 0.4 then
-		local right = math.floor(u / 0.18) % 2 == 0
-		return over(BERSERK, nil, {
-			Head = V(20, 0, 0), Chest = V(-5, right and -15 or 15, 0),
-			ShoulderR = right and V(120, 0, 15) or V(170, 0, 25), ElbowR = V(0, 0, 0),
-			ShoulderL = right and V(170, 0, -25) or V(120, 0, -15), ElbowL = V(0, 0, 0),
-		}), 1
+		local p, m = evalKeys({
+			{ time = 0, pose = P_IDLE, mouth = 0.2 },
+			{ time = w * 0.3, pose = METEOR_SQUAT, ease = "outCubic", mouth = 0.5 },
+			{ time = w * 0.75, pose = METEOR_HOLD, ease = "smooth", mouth = 1.0 },
+			{ time = w - HOLD, pose = deeper(METEOR_HOLD, STORM_R, 0.08), ease = "smooth", mouth = 1.0 },
+			{ time = w, pose = STORM_R, ease = "inQuad", mouth = 1.0 },
+		}, u, lerpRigPose)
+		return p, m, snapSpeed(u, w)
+	elseif u < endT then
+		return lerpRigPose(STORM_R, STORM_L, swap(u - w, sk.stagger * 4)), 1.0, 26
 	end
+	local k = Ease.smooth((u - endT) / 0.4)
+	return lerpRigPose(STORM_L, P_IDLE, k), 1.0 - 0.9 * k, 18
 end
 
 -- PHASE 2 skill animasiyaları
--- Giga Eraser: iki əllə başı üstündə nəhəng kürə, sonra irəli atır
 ACTION.GigaEraser = function(u, w)
-	if u < w - 0.4 then
-		return over(BERSERK, { pos = V(0, 5.5, 0) }, { Head = V(28, 0, 0), Chest = V(14, 0, 0), ShoulderL = V(175, 0, -28), ElbowL = V(25, 0, 0), ShoulderR = V(175, 0, 28), ElbowR = V(25, 0, 0) }), 0.6
-	elseif u < w + 0.8 then
-		return over(BERSERK, nil, { Chest = V(-25, 0, 0), Head = V(-5, 0, 0), ShoulderL = V(75, 0, -12), ElbowL = V(0, 0, 0), ShoulderR = V(75, 0, 12), ElbowR = V(0, 0, 0) }), 1
-	end
+	local total = w + 1.05
+	if u >= total then return nil end
+	local p, m = evalKeys({
+		{ time = 0, pose = P_IDLE, mouth = 0.2 },
+		{ time = w * 0.2, pose = METEOR_SQUAT, ease = "outCubic", mouth = 0.5 },
+		{ time = w * 0.5, pose = GIGA_HOLD, ease = "smooth", mouth = 0.85 },
+		{ time = w - HOLD, pose = deeper(GIGA_HOLD, GIGA_THROW, 0.1), ease = "smooth", mouth = 0.95 },
+		{ time = w - 0.01, pose = GIGA_THROW, ease = "inQuad", mouth = 1.0 },
+		{ time = w + 0.65, pose = deeper(GIGA_THROW, GIGA_HOLD, 0.04), ease = "outCubic", mouth = 1.0 },
+		{ time = total, pose = P_IDLE, ease = "smooth", mouth = 0.1 },
+	}, u, lerpRigPose)
+	if u > w * 0.5 and u < w - HOLD then addTremor(p, u, 1.0) end
+	return p, m, snapSpeed(u, w)
 end
--- Cosmic Cross: qollar yana açılır (xaç), bədən geri əyilib qışqırır
+
 ACTION.CosmicCross = function(u, w)
-	local sk = C.Skills.CosmicCross
-	if u < w then
-		local k = ease(u / w)
-		return over(BERSERK, { pos = V(0, 5.3 + 2 * k, 0) }, { Chest = V(-15 + 30 * k, 0, 0), Head = V(10 * k, 0, 0), ShoulderL = V(20, 0, -40 - 50 * k), ElbowL = V(60 * (1 - k), 0, 0), ShoulderR = V(20, 0, 40 + 50 * k), ElbowR = V(60 * (1 - k), 0, 0) }), 0.4
-	elseif u < w + sk.ringDelay + 0.7 then
-		return over(BERSERK, { pos = V(0, 7.3, 0) }, { Chest = V(22, 0, 0), Head = V(40, 0, 0), ShoulderL = V(0, 0, -92), ElbowL = V(0, 0, 0), ShoulderR = V(0, 0, 92), ElbowR = V(0, 0, 0), HipL = V(5, 0, -10), HipR = V(5, 0, 10) }), 1
-	end
+	local holdEnd = w + C.Skills.CosmicCross.ringDelay + 0.35
+	local total = holdEnd + 0.45
+	if u >= total then return nil end
+	local p, m = strike(u, w, total, CROSS_CHARGE, CROSS_RELEASE, CROSS_RELEASE, holdEnd - w)
+	if u > w * 0.5 and u < holdEnd then addTremor(p, u, 0.8) end
+	return p, m, snapSpeed(u, w)
 end
--- Ki Dome Burst: çömbəlib güc toplayır, sonra günbəz partlayır
+
 ACTION.KiDomeBurst = function(u, w)
-	local sk = C.Skills.KiDomeBurst
-	if u < w then
-		local shake = math.sin(u * 70) * 3
-		return over(BERSERK, { pos = V(0, 4.6, 0) }, { Chest = V(-30 + shake, 0, 0), Head = V(-20, 0, 0), ShoulderL = V(40, 0, -30), ElbowL = V(100, 0, 0), ShoulderR = V(40, 0, 30), ElbowR = V(100, 0, 0), HipL = V(35, 0, -18), KneeL = V(-55, 0, 0), HipR = V(35, 0, 18), KneeR = V(-55, 0, 0) }), 0.2
-	elseif u < w + #sk.rings * sk.ringDelay + 0.5 then
-		return over(BERSERK, { pos = V(0, 5.8, 0) }, { Chest = V(20, 0, 0), Head = V(40, 0, 0), ShoulderL = V(-15, 0, -100), ElbowL = V(10, 0, 0), ShoulderR = V(-15, 0, 100), ElbowR = V(10, 0, 0), HipL = V(0, 0, -20), HipR = V(0, 0, 20) }), 1
-	end
+	return rings(u, w, C.Skills.KiDomeBurst, DOME_CURL, DOME_BURST, DOME_PULSE)
 end
--- Pillar Barrage: yumruqlarla yerə növbə ilə vurur, hər zərbədə sütun çıxır
+
+-- yumruqlar növbə ilə yerə: hər zərbə 2 sütun
 ACTION.PillarBarrage = function(u, w)
 	local sk = C.Skills.PillarBarrage
+	local endT = w + sk.count * sk.stagger
+	local total = endT + 0.4
+	if u >= total then return nil end
 	if u < w then
-		return over(BERSERK, { pos = V(0, 5.6, 0) }, { Head = V(25, 0, 0), Chest = V(12, 0, 0), ShoulderL = V(170, 0, -15), ElbowL = V(30, 0, 0), ShoulderR = V(170, 0, 15), ElbowR = V(30, 0, 0) }), 0.6
-	elseif u < w + sk.count * sk.stagger + 0.4 then
-		local right = math.floor((u - w) / sk.stagger) % 2 == 0
-		return over(BERSERK, { pos = V(0, 4.3, 0) }, {
-			Chest = V(-40, right and -12 or 12, 0), Head = V(-10, 0, 0),
-			ShoulderR = right and V(55, 0, 8) or V(150, 0, 20), ElbowR = right and V(0, 0, 0) or V(30, 0, 0),
-			ShoulderL = right and V(150, 0, -20) or V(55, 0, -8), ElbowL = right and V(30, 0, 0) or V(0, 0, 0),
-			HipL = V(40, 0, -15), KneeL = V(-55, 0, 0), HipR = V(40, 0, 15), KneeR = V(-55, 0, 0),
-		}), 1
+		local p, m = evalKeys({
+			{ time = 0, pose = P_IDLE, mouth = 0.2 },
+			{ time = w * 0.3, pose = CRUSH_SQUAT, ease = "outCubic", mouth = 0.4 },
+			{ time = w * 0.8, pose = BLINK_R_COIL, ease = "smooth", mouth = 0.8 },
+			{ time = w - HOLD, pose = deeper(BLINK_R_COIL, PILLAR_R, 0.08), ease = "smooth", mouth = 0.8 },
+			{ time = w, pose = PILLAR_R, ease = "inQuad", mouth = 1.0 },
+		}, u, lerpRigPose)
+		return p, m, snapSpeed(u, w)
+	elseif u < endT then
+		return lerpRigPose(PILLAR_R, PILLAR_L, swap(u - w, sk.stagger * 2)), 1.0, 36
 	end
+	local k = Ease.smooth((u - endT) / 0.4)
+	return lerpRigPose(PILLAR_R, P_IDLE, k), 0.7 * (1 - k), 18
 end
 
 local function targetPose(t: number)
-	local p, mouth = nil, 0.08
+	local p, mouth, speed = nil, 0.08, 16
 	if boss.phase == "Transform" then
 		-- cutscene-i skip edənlər üçün: diz üstə nərə çəkir, aura çaxır (Phase 2 başlayana qədər)
 		local u = os.clock() - boss.phaseT
@@ -324,7 +724,7 @@ local function targetPose(t: number)
 		local u = os.clock() - boss.phaseT
 		p = over(BERSERK, { pos = V(0, 5.3 + math.max(0, u - 1) ^ 2 * 12, 0) }, { Head = V(25, 0, 0), Chest = V(10, 0, 0), ShoulderL = V(-20, 0, -30), ShoulderR = V(-20, 0, 30) })
 		mouth = 0.5
-	elseif boss.dash or (boss.dashEnd and os.clock() - boss.dashEnd < 0.18) then
+	elseif boss.dash or (boss.dashEnd and not boss.action and os.clock() - boss.dashEnd < 0.18) then
 		-- dash pozası: irəli əyilib, qollar arxada, ayaqlar uçuşda; bitəndə qısa "frenləmə"
 		if boss.dash then
 			p = over(BERSERK, { pos = V(0, 5.6, 0), rot = V(-28, 0, 0) }, {
@@ -339,6 +739,7 @@ local function targetPose(t: number)
 			})
 		end
 		mouth = 0.7
+		speed = 32
 		if boss.action then
 			local fn = ACTION[boss.action.name]
 			if fn and not fn(now() - boss.action.start, boss.action.windup) then boss.action = nil end
@@ -346,19 +747,25 @@ local function targetPose(t: number)
 	elseif boss.action then
 		local a = boss.action
 		local fn = ACTION[a.name]
-		if fn then p, mouth = fn(now() - a.start, a.windup) end
+		if fn then
+			local sp
+			p, mouth, sp = fn(now() - a.start, a.windup)
+			speed = sp or 22
+		end
 		if not p then boss.action = nil end
 	end
 	p = p or copyPose(BERSERK)
 	-- nəfəs + rage titrəməsi
-	local br = math.sin(t * 1.8) * 2.2
+	local br = math.sin(t * 2.1) * 2.4
 	p.Chest += V(br, 0, 0)
+	p.ShoulderL += V(0, 0, -br * 0.5)
+	p.ShoulderR += V(0, 0, br * 0.5)
 	if boss.raging then
 		for i, n in ipairs({ "Chest", "Head", "ShoulderL", "ShoulderR" }) do
 			p[n] += V(math.noise(t * 14, i) * 4, math.noise(t * 13, i + 5) * 2, 0)
 		end
 	end
-	return p, mouth or 0.08
+	return p, mouth or 0.08, speed
 end
 
 local onBlink -- (fromCF, toCF, scale) — aşağıda təyin olunur
@@ -416,16 +823,21 @@ local function stepBoss(anchor: BasePart, dt: number)
 		boss.phaseT = t
 	end
 
-	-- pozaya yumşaq keçid
-	local target, mouth = targetPose(t)
-	local k = 1 - math.exp(-14 * dt)
-	local cur = boss.cur
-	cur.root.pos = cur.root.pos:Lerp(target.root.pos, k)
-	cur.root.rot = cur.root.rot:Lerp(target.root.rot, k)
-	for _, n in ipairs(BONES) do
-		cur[n] = cur[n]:Lerp(target[n], k)
+	-- pozaya yumşaq və kəskin keçid (hit-stop zamanı poza anlıq donur = anime zərbə ağırlığı)
+	local target, mouth, blendSpd = targetPose(t)
+	if not (boss.hitStopUntil and t < boss.hitStopUntil) then
+		local k = 1 - math.exp(-(blendSpd or 16) * dt)
+		local cur = boss.cur
+		-- tam dövrədən sonra geri fırlanmasın: bucaq hədəfə ən yaxın dövrəyə keçirilir
+		local turns = math.round((target.root.rot.Y - cur.root.rot.Y) / 360)
+		if turns ~= 0 then cur.root.rot += V(0, turns * 360, 0) end
+		cur.root.pos = cur.root.pos:Lerp(target.root.pos, k)
+		cur.root.rot = cur.root.rot:Lerp(target.root.rot, k)
+		for _, n in ipairs(BONES) do
+			cur[n] = cur[n]:Lerp(target[n], k)
+		end
 	end
-	rig:SetPose(cur)
+	rig:SetPose(boss.cur)
 	local stage2 = anchor:GetAttribute("Stage") == 2
 	local aura = boss.phase == "Defeated" and math.max(0, 1 - (t - boss.phaseT) / 3)
 		or boss.phase == "Transform" and (1.2 + 0.4 * math.sin(t * 9))
@@ -494,127 +906,92 @@ local function debris(pos: Vector3, r: number, color: Color3)
 	end)
 end
 
--- yerdə sürətlə genişlənən şok dalğası halqası
-local function shockwave(pos: Vector3, r: number, color: Color3, dur: number?)
-	-- içi boş halqalar (Shared/Vfx): yeri örtmür, xəbərdarlıq zonaları görünən qalır
-	local d = (dur or 0.4) * 1.25
-	local ground = V(pos.X, pos.Y - 0.3, pos.Z)
-	Vfx.groundRing(ground, color, r, d, math.clamp(r * 0.1, 0.8, 5))
-	Vfx.groundRing(ground + V(0, 0.4, 0), Color3.new(1, 1, 1), r * 0.8, d * 0.8, math.clamp(r * 0.035, 0.3, 1.6))
-	Vfx.burst("dust", ground, Color3.fromRGB(150, 140, 132), math.clamp(math.floor(r * 0.5), 8, 24), math.clamp(r * 0.1, 1, 4))
+-- yerdə sürətlə genişlənən şok dalğası halqası (çoxqatlı anime shockwave)
+local function shockwave(pos: Vector3, r: number, color: Color3, dur: number?, heavy: boolean?)
+	BossFx.shockwaveStack(pos, r, color, Color3.new(1, 1, 1), dur, heavy)
 end
 
-local function explosion(pos: Vector3, r: number, color: Color3, noLight: boolean?)
-	local ball = part(color, V(1, 1, 1), CFrame.new(pos), { Shape = Enum.PartType.Ball, Transparency = 0.1 })
-	local core = part(Color3.new(1, 1, 1), V(1, 1, 1), CFrame.new(pos), { Shape = Enum.PartType.Ball, Transparency = 0.05 })
-	Vfx.ring(CFrame.new(pos + V(0, 0.3, 0)), color, r * 1.3, 0.5, math.clamp(r * 0.12, 0.4, 2.5))
-	Vfx.burst("ember", pos, color, math.clamp(math.floor(r), 6, 18), math.clamp(r * 0.08, 0.8, 2.2))
-	debris(pos, r, color)
-	if r >= 10 then shockwave(pos, r * 1.6, color) end
-	local light = Instance.new("PointLight")
-	light.Color = color
-	light.Range = r * 2
-	light.Brightness = noLight and 0 or 6
-	light.Enabled = not noLight
-	light.Parent = core
-	local t0 = os.clock()
-	table.insert(live, function()
-		local k = (os.clock() - t0) / 0.6
-		if k >= 1 then
-			ball:Destroy(); core:Destroy()
-			return false
-		end
-		local e = 1 - (1 - k) ^ 3
-		local d = r * 2 * (0.3 + 0.8 * e)
-		ball.Size = V(d, d, d)
-		ball.Transparency = 0.1 + 0.9 * k
-		local cd = d * 0.55 * (1 - k)
-		core.Size = V(cd, cd, cd)
-		core.Transparency = 0.05 + 0.95 * k
-		light.Brightness = 6 * (1 - k)
-		return true
-	end)
-	shakeNear(pos, r * 4, math.min(2.5, r / 10), 0.5)
+local function explosion(pos: Vector3, r: number, color: Color3, noLight: boolean?, impact: string?)
+	BossFx.enhancedExplosion(pos, r, color, Color3.new(1, 1, 1), nil, { noLight = noLight, impact = impact }, live)
 end
 
--- yerdə zona: kontur + dolan hissə (zərbəyə qədər)
-local function circleTelegraph(c: Vector3, r: number, t0: number, t1: number, color: Color3)
-	local edge = part(color, V(0.2, r * 2, r * 2), CFrame.new(c + V(0, 0.22, 0)) * AXIS_Y, { Shape = Enum.PartType.Cylinder, Transparency = 0.65 })
-	local fill = part(color, V(0.25, 0.1, 0.1), CFrame.new(c + V(0, 0.25, 0)) * AXIS_Y, { Shape = Enum.PartType.Cylinder, Transparency = 0.35 })
+-- zona = qırmızı kontur xətti + çox şəffaf qırmızı disk (bütün bosslar eyni)
+local TELE_RED = RGB(255, 35, 35)
+local function rimLine(p: BasePart, r: number)
+	local a = Instance.new("CylinderHandleAdornment")
+	a.Adornee = p
+	a.Radius = r
+	a.InnerRadius = math.max(0, r - math.clamp(r * 0.04, 0.25, 0.7))
+	a.Height = 0.14
+	a.CFrame = CFrame.Angles(0, math.pi / 2, 0)
+	a.Color3 = TELE_RED
+	a.Transparency = 0.1
+	a.Parent = p
+end
+
+local function boxLines(base: CFrame, w: number, len: number): { BasePart }
+	local t = math.clamp(w * 0.06, 0.25, 0.6)
+	return {
+		part(TELE_RED, V(t, 0.27, len), base * CFrame.new(-w / 2, 0, -len / 2), { Transparency = 0.1 }),
+		part(TELE_RED, V(t, 0.27, len), base * CFrame.new(w / 2, 0, -len / 2), { Transparency = 0.1 }),
+		part(TELE_RED, V(w, 0.27, t), base * CFrame.new(0, 0, -len), { Transparency = 0.1 }),
+		part(TELE_RED, V(w, 0.27, t), base, { Transparency = 0.1 }),
+	}
+end
+
+-- yerdə zona: qırmızı kontur + dolan şəffaf hissə
+local function circleTelegraph(c: Vector3, r: number, t0: number, t1: number, _color: Color3)
+	local edge = part(TELE_RED, V(0.2, r * 2, r * 2), CFrame.new(c + V(0, 0.22, 0)) * AXIS_Y, { Shape = Enum.PartType.Cylinder, Transparency = 0.88 })
+	local fill = part(TELE_RED, V(0.25, 0.1, 0.1), CFrame.new(c + V(0, 0.25, 0)) * AXIS_Y, { Shape = Enum.PartType.Cylinder, Transparency = 0.8 })
+	rimLine(edge, r)
 	table.insert(live, function(n)
 		local k = (n - t0) / (t1 - t0)
-		if k >= 1 then
-			edge:Destroy(); fill:Destroy()
-			return false
-		end
+		if k >= 1 then edge:Destroy(); fill:Destroy(); return false end
 		local d = math.max(0.1, r * 2 * clamp01(k))
 		fill.Size = V(0.25, d, d)
-		edge.Transparency = 0.45 + 0.25 * math.sin(os.clock() * 14)
+		edge.Transparency = 0.86 + 0.06 * math.sin(os.clock() * 14)
 		return true
 	end)
 end
 
-local function ringTelegraph(c: Vector3, r0: number, r1: number, t0: number, t1: number, color: Color3)
-	local outer = part(color, V(0.2, r1 * 2, r1 * 2), CFrame.new(c + V(0, 0.22, 0)) * AXIS_Y, { Shape = Enum.PartType.Cylinder, Transparency = 0.7 })
-	local inner = part(Color3.fromRGB(40, 40, 40), V(0.24, r0 * 2, r0 * 2), CFrame.new(c + V(0, 0.24, 0)) * AXIS_Y, { Shape = Enum.PartType.Cylinder, Transparency = 0.4, Material = Enum.Material.SmoothPlastic })
-	local wave = part(color, V(0.3, r0 * 2, r0 * 2), CFrame.new(c + V(0, 0.2, 0)) * AXIS_Y, { Shape = Enum.PartType.Cylinder, Transparency = 0.4 })
+local function ringTelegraph(c: Vector3, r0: number, r1: number, t0: number, t1: number, _color: Color3)
+	local outer = part(TELE_RED, V(0.2, r1 * 2, r1 * 2), CFrame.new(c + V(0, 0.22, 0)) * AXIS_Y, { Shape = Enum.PartType.Cylinder, Transparency = 0.88 })
+	local inner = part(RGB(30, 20, 30), V(0.24, r0 * 2, r0 * 2), CFrame.new(c + V(0, 0.24, 0)) * AXIS_Y, { Shape = Enum.PartType.Cylinder, Transparency = 0.75, Material = Enum.Material.SmoothPlastic })
+	local wave = part(TELE_RED, V(0.3, r0 * 2, r0 * 2), CFrame.new(c + V(0, 0.2, 0)) * AXIS_Y, { Shape = Enum.PartType.Cylinder, Transparency = 0.8 })
+	rimLine(outer, r1)
+	rimLine(inner, r0)
 	table.insert(live, function(n)
 		local k = (n - t0) / (t1 - t0)
-		if k >= 1 then
-			outer:Destroy(); inner:Destroy(); wave:Destroy()
-			return false
-		end
+		if k >= 1 then outer:Destroy(); inner:Destroy(); wave:Destroy(); return false end
 		local d = (r0 + (r1 - r0) * clamp01(k)) * 2
 		wave.Size = V(0.3, d, d)
-		outer.Transparency = 0.5 + 0.25 * math.sin(os.clock() * 14)
+		outer.Transparency = 0.86 + 0.06 * math.sin(os.clock() * 14)
 		return true
 	end)
 end
 
-local function lineTelegraph(o: Vector3, d: Vector3, len: number, w: number, t0: number, t1: number, color: Color3)
+local function lineTelegraph(o: Vector3, d: Vector3, len: number, w: number, t0: number, t1: number, _color: Color3)
 	local base = CFrame.lookAt(o + V(0, 0.25, 0), o + V(0, 0.25, 0) + d)
-	local edge = part(color, V(w, 0.2, len), base * CFrame.new(0, 0, -len / 2), { Transparency = 0.65 })
-	local fill = part(color, V(w * 0.9, 0.25, 0.1), base, { Transparency = 0.35 })
+	local edge = part(TELE_RED, V(w, 0.2, len), base * CFrame.new(0, 0, -len / 2), { Transparency = 0.88 })
+	local fill = part(TELE_RED, V(w * 0.9, 0.25, 0.1), base, { Transparency = 0.8 })
+	local lines = boxLines(base, w, len)
 	table.insert(live, function(n)
 		local k = (n - t0) / (t1 - t0)
 		if k >= 1 then
 			edge:Destroy(); fill:Destroy()
+			for _, p in ipairs(lines) do p:Destroy() end
 			return false
 		end
 		local l = math.max(0.1, len * clamp01(k))
 		fill.Size = V(w * 0.9, 0.25, l)
 		fill.CFrame = base * CFrame.new(0, 0, -l / 2)
-		edge.Transparency = 0.45 + 0.25 * math.sin(os.clock() * 14)
+		edge.Transparency = 0.86 + 0.06 * math.sin(os.clock() * 14)
 		return true
 	end)
 end
 
--- bossun əlindən hədəfə uçan Ki kürəsi
 local function projectile(fromFn: () -> Vector3, to: Vector3, t0: number, t1: number, size: number, color: Color3, grow: number?)
-	local ball = part(color, V(size, size, size), CFrame.new(fromFn()), { Shape = Enum.PartType.Ball, Transparency = 0.05 })
-	local glow = Instance.new("PointLight")
-	glow.Color = color
-	glow.Range = size * 4
-	glow.Brightness = 3
-	glow.Parent = ball
-	local growEnd = grow or t0
-	table.insert(live, function(n)
-		if n >= t1 then
-			ball:Destroy()
-			return false
-		end
-		if n < growEnd then
-			local k = clamp01((n - (growEnd - 1.6)) / 1.6)
-			local d = size * (0.2 + 0.8 * k)
-			ball.Size = V(d, d, d)
-			ball.CFrame = CFrame.new(fromFn())
-		else
-			local k = clamp01((n - growEnd) / (t1 - growEnd))
-			ball.Size = V(size, size, size)
-			ball.CFrame = CFrame.new(fromFn():Lerp(to, k * k))
-		end
-		return true
-	end)
+	BossFx.enhancedProjectile(fromFn, to, t0, t1, size, color, Color3.new(1, 1, 1), nil, grow, live)
 end
 
 local function handPoint(side: string): Vector3
@@ -632,99 +1009,19 @@ local function chestPoint(): Vector3
 	return boss.rig:ChestPoint()
 end
 
--- windup zamanı yüklənən Ki kürəsi + içəri çəkilən hissəciklər
+-- windup zamanı yüklənən Ki kürəsi + spiral enerji axınları + implosion halqalar + şimşək
 local function charge(fromFn: () -> Vector3, t0: number, t1: number, size: number, color: Color3)
-	local ball = part(color, V(0.3, 0.3, 0.3), CFrame.new(fromFn()), { Shape = Enum.PartType.Ball, Transparency = 0.15 })
-	local core = part(Color3.new(1, 1, 1), V(0.2, 0.2, 0.2), CFrame.new(fromFn()), { Shape = Enum.PartType.Ball, Transparency = 0.05 })
-	local light = Instance.new("PointLight")
-	light.Color = color
-	light.Range = size * 3
-	light.Brightness = 4
-	light.Parent = core
-	local motes = {}
-	for i = 1, 10 do
-		local m = part(i % 3 == 0 and Color3.new(1, 1, 1) or color, V(0.35, 0.35, 1.4), CFrame.new(fromFn()))
-		table.insert(motes, { p = m, dir = V(math.random() - 0.5, math.random() - 0.5, math.random() - 0.5).Unit, ph = math.random() })
-	end
-	table.insert(live, function(n)
-		if n >= t1 or not boss then
-			ball:Destroy(); core:Destroy()
-			for _, m in ipairs(motes) do m.p:Destroy() end
-			return false
-		end
-		local k = clamp01((n - t0) / math.max(0.05, t1 - t0))
-		local c = fromFn()
-		local d = size * (0.15 + 0.85 * ease(k)) * (1 + math.sin(os.clock() * 40) * 0.06)
-		ball.Size = V(d, d, d)
-		ball.CFrame = CFrame.new(c)
-		core.Size = V(d * 0.55, d * 0.55, d * 0.55)
-		core.CFrame = ball.CFrame
-		light.Brightness = 2 + 6 * k
-		for _, m in ipairs(motes) do
-			local f = (os.clock() * 2.2 + m.ph) % 1
-			local p = c + m.dir * (size * 2.5 * (1 - f) + d * 0.4)
-			m.p.CFrame = CFrame.lookAt(p, c)
-			m.p.Transparency = 0.2 + 0.8 * f
-		end
-		return true
-	end)
+	BossFx.enhancedCharge(fromFn, t0, t1, size, color, Color3.new(1, 1, 1), nil, live, function() return boss ~= nil end)
 end
 
--- Ki şüası: əsas silindr + ağ nüvə + boyunca axan halqalar
+-- Ki şüası: çoxqatlı nüvə + spiral enerji + şimşəklər + çıxış şok dalğaları
 local function beam(from: Vector3, to: Vector3, w: number, color: Color3, dur: number?)
-	dur = dur or 0.7
-	local len = (to - from).Magnitude
-	local look = CFrame.lookAt(from, to)
-	local cf = look * CFrame.new(0, 0, -len / 2) * CFrame.Angles(0, math.pi / 2, 0)
-	local b = part(color, V(len, w, w), cf, { Shape = Enum.PartType.Cylinder, Transparency = 0.15 })
-	local core = part(Color3.new(1, 1, 1), V(len, w * 0.4, w * 0.4), cf, { Shape = Enum.PartType.Cylinder, Transparency = 0.05 })
-	local rings = {}
-	for i = 1, 5 do
-		rings[i] = part(color, V(0.5, w * 1.6, w * 1.6), look, { Shape = Enum.PartType.Cylinder, Transparency = 0.4 })
-	end
-	local t0 = os.clock()
-	table.insert(live, function()
-		local u = os.clock() - t0
-		local k = u / dur
-		if k >= 1 then
-			b:Destroy(); core:Destroy()
-			for _, r in ipairs(rings) do r:Destroy() end
-			return false
-		end
-		local pulse = 1 + math.sin(u * 50) * 0.08
-		local ww = w * pulse * (1 - k * 0.6)
-		b.Size = V(len, ww, ww)
-		core.Size = V(len, ww * 0.4, ww * 0.4)
-		b.Transparency = 0.15 + 0.85 * k
-		core.Transparency = 0.05 + 0.95 * k
-		for i, r in ipairs(rings) do
-			local f = (u * 2.5 + i / #rings) % 1
-			r.CFrame = look * CFrame.new(0, 0, -len * f) * CFrame.Angles(0, math.pi / 2, 0) * CFrame.Angles(u * 10, 0, 0)
-			r.Transparency = 0.4 + 0.6 * math.max(k, 1 - math.sin(f * math.pi))
-		end
-		return true
-	end)
+	BossFx.enhancedBeam(function() return from end, to, w, color, Color3.new(1, 1, 1), nil, dur or 0.8, live)
 end
 
 -- Phase 2: yerdən göyə çıxan yaşıl Ki sütunu (Pillar Barrage)
 local function kiPillar(c: Vector3, r: number)
-	local H = 140
-	local col = part(GREEN, V(1, r * 1.4, r * 1.4), CFrame.new(c) * AXIS_Y, { Shape = Enum.PartType.Cylinder, Transparency = 0.3 })
-	local core = part(Color3.new(1, 1, 1), V(1, r * 0.5, r * 0.5), CFrame.new(c) * AXIS_Y, { Shape = Enum.PartType.Cylinder, Transparency = 0.1 })
-	local t0 = os.clock()
-	table.insert(live, function()
-		local k = (os.clock() - t0) / 0.9
-		if k >= 1 then col:Destroy(); core:Destroy(); return false end
-		local h = H * (1 - (1 - math.min(1, k * 3)) ^ 3)
-		local w = r * 1.4 * (1 - k * 0.7)
-		col.Size = V(h, w, w)
-		col.CFrame = CFrame.new(c + V(0, h / 2, 0)) * AXIS_Y
-		col.Transparency = 0.3 + 0.7 * k
-		core.Size = V(h, w * 0.35, w * 0.35)
-		core.CFrame = col.CFrame
-		core.Transparency = 0.1 + 0.9 * k
-		return true
-	end)
+	BossFx.energyPillar(c, r, 150, GREEN, Color3.new(1, 1, 1), 0.95, live)
 end
 
 -- Phase 2: bossun ətrafında böyüyən Ki günbəzi (Ki Dome Burst), dalğalarla birgə genişlənir
@@ -817,7 +1114,11 @@ local function onSkill(data)
 	local color = data.rage and RAGE or WARN
 	boss.action = { name = data.name, start = data.start, windup = data.windup }
 	showWarn(data.label or data.name, data.rage)
-	for _, s in ipairs(data.shapes or {}) do
+	-- zərbə anında VFX + anime impact frame + rig hit-stop
+	local HEAVY_HIT = { OmegaBlaster = true, PlanetCrusher = true, GreenNova = true, GiganticRoar = true, OmegaSweep = true }
+	local ULT_HIT = { GiganticMeteor = true, GigaEraser = true, CosmicCross = true, KiDomeBurst = true }
+	local hitFired = false
+	for idx, s in ipairs(data.shapes or {}) do
 		if s.kind == "circle" then
 			circleTelegraph(s.c, s.r, data.start, s.t, color)
 		elseif s.kind == "ring" then
@@ -827,14 +1128,31 @@ local function onSkill(data)
 		end
 		-- zərbə anında VFX
 		local shape = s
+		local isFirst = idx == 1
 		task.delay(math.max(0, s.t - now()), function()
+			if not hitFired and boss then
+				hitFired = true
+				if ULT_HIT[data.name] then
+					boss.hitStopUntil = os.clock() + 0.085
+				elseif HEAVY_HIT[data.name] then
+					boss.hitStopUntil = os.clock() + 0.055
+				end
+			end
 			if shape.kind == "circle" then
-				explosion(shape.c + V(0, 1, 0), shape.r, GREEN)
+				local imp = (isFirst and ULT_HIT[data.name]) and "ultimate"
+					or (isFirst and HEAVY_HIT[data.name]) and "heavy"
+					or (isFirst and data.name == "EraserCannon") and "light"
+					or nil
+				explosion(shape.c + V(0, 1, 0), shape.r, GREEN, false, imp)
 				if data.name == "PillarBarrage" then
 					kiPillar(shape.c, shape.r)
 				elseif data.name == "GigaEraser" then
-					shockwave(shape.c + V(0, 1, 0), shape.r * 1.5, GREEN, 0.6)
-					shakeNear(shape.c, shape.r * 4, 3, 1.2)
+					shockwave(shape.c + V(0, 1, 0), shape.r * 1.8, GREEN, 0.7, true)
+					BossFx.energyPillar(shape.c, shape.r * 0.55, 190, GREEN, Color3.new(1, 1, 1), 1.15, live)
+					shakeNear(shape.c, shape.r * 4.5, 3, 1.3)
+				elseif data.name == "GiganticMeteor" then
+					shockwave(shape.c + V(0, 1, 0), shape.r * 1.7, GREEN, 0.65, true)
+					BossFx.energyPillar(shape.c, shape.r * 0.45, 160, GREEN, Color3.new(1, 1, 1), 1.0, live)
 				end
 				if data.knockback and player:GetAttribute("GodMode") ~= true then
 					local r = myRoot()
@@ -851,23 +1169,28 @@ local function onSkill(data)
 					local a = i / n * math.pi * 2
 					explosion(shape.c + V(math.cos(a) * rr, 1, math.sin(a) * rr), (shape.r1 - shape.r0) / 2, GREEN, i % 3 ~= 0)
 				end
-				shockwave(shape.c + V(0, 1, 0), shape.r1, GREEN, 0.35)
-				shakeNear(shape.c, shape.r1 * 2, 1.8, 0.5)
+				shockwave(shape.c + V(0, 1, 0), shape.r1, GREEN, 0.42, true)
+				if isFirst and ULT_HIT[data.name] then
+					BossFx.impactNear(shape.c, shape.r1 * 2.5, "ultimate", GREEN)
+				elseif isFirst and HEAVY_HIT[data.name] then
+					BossFx.impactNear(shape.c, shape.r1 * 2.5, "heavy", GREEN)
+				end
+				shakeNear(shape.c, shape.r1 * 2.2, 2.1, 0.55)
 			else
 				local finish = shape.o + shape.d * shape.len
 				if data.name == "OmegaBlaster" or data.name == "OmegaSweep" or data.name == "CosmicCross" then
 					-- şüa
 					local from = (boss and boss.rig:ChestPoint()) or (shape.o + V(0, 8, 0))
-					beam(from, finish + V(0, 2, 0), shape.w, GREEN, data.name == "OmegaSweep" and 0.55 or 0.8)
-					explosion(finish + V(0, 1, 0), shape.w, GREEN)
+					beam(from, finish + V(0, 2, 0), shape.w, GREEN, data.name == "OmegaSweep" and 0.6 or 0.9)
+					explosion(finish + V(0, 1, 0), shape.w, GREEN, false, isFirst and (ULT_HIT[data.name] and "ultimate" or "heavy") or nil)
 					for i = 1, 3 do
 						debris(shape.o + shape.d * (shape.len * i / 4) + V(0, 1, 0), shape.w * 0.5, GREEN)
 					end
-					shakeNear(finish, 60, 1.5, 0.6)
+					shakeNear(finish, 80, 1.8, 0.65)
 				else
-					-- Lariat: yaşıl iz + toz
+					-- Lariat: yaşıl iz + toz + şok dalğası
 					for i = 1, 5 do
-						explosion(shape.o + shape.d * (shape.len * i / 5) + V(0, 1, 0), shape.w * 0.45, GREEN)
+						explosion(shape.o + shape.d * (shape.len * i / 5) + V(0, 1, 0), shape.w * 0.45, GREEN, i % 2 == 0, i == 5 and "light" or nil)
 					end
 				end
 			end
@@ -937,21 +1260,27 @@ FX.OnClientEvent:Connect(function(kind: string, data)
 		local ok, err = pcall(onSkill, data)
 		if not ok then warn("[LegendaryFight] " .. tostring(err)) end
 	elseif kind == "Rage" then
-		shake(2, 1)
+		shake(2.2, 1.1)
+		if boss then
+			BossFx.impactNear(boss.cf.Position, 200, "heavy", RAGE)
+			BossFx.burstLightning(boss.rig:ChestPoint(), 28, 8, RAGE, GREEN, 0.14)
+		end
 	elseif kind == "Phase2" then
-		-- dirilmə: böyük yaşıl partlayış + şok dalğası
-		shake(2.5, 1.2)
+		-- dirilmə: böyük yaşıl partlayış + şok dalğası + ultimate impact frame
+		shake(2.8, 1.3)
 		if boss then
 			local c = boss.rig:ChestPoint()
-			explosion(c, 18, GREEN)
-			shockwave(boss.cf.Position + V(0, 1, 0), 90, GREEN, 0.8)
+			explosion(c, 22, GREEN, false, "ultimate")
+			shockwave(boss.cf.Position + V(0, 1, 0), 95, GREEN, 0.85, true)
+			BossFx.energyPillar(boss.cf.Position, 16, 170, GREEN, Color3.new(1, 1, 1), 1.1, live)
 		end
 	elseif kind == "Defeat" then
 		shake(3, 1.5)
 		if boss then
+			BossFx.impactNear(boss.cf.Position, 220, "ultimate", GREEN)
 			for i = 0, 7 do
 				task.delay(i * 0.25, function()
-					if boss then explosion(boss.rig:ChestPoint() + V(math.random(-6, 6), math.random(-3, 5), math.random(-6, 6)), 6, GREEN) end
+					if boss then explosion(boss.rig:ChestPoint() + V(math.random(-6, 6), math.random(-3, 5), math.random(-6, 6)), 7, GREEN) end
 				end)
 			end
 		end

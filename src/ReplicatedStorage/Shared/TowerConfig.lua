@@ -8,6 +8,7 @@ local RankConfig = require(Shared:WaitForChild("RankConfig"))
 local ZenkaiConfig = require(Shared:WaitForChild("ZenkaiConfig"))
 local WeaponConfig = require(Shared:WaitForChild("WeaponConfig"))
 local TraitConfig = require(Shared:WaitForChild("TraitConfig"))
+local MajinConfig = require(Shared:WaitForChild("MajinConfig"))
 
 local TowerConfig = {}
 
@@ -185,7 +186,7 @@ function TowerConfig.ItemPower(item, boss: boolean?): number
 	local ok, vm = pcall(Config.VariantMult, item.variant)
 	local mult = (ok and type(vm) == "number") and vm or 1
 	return math.floor(f.power * (1 + 0.25 * ((item.level or 1) - 1)) * mult * RankConfig.Mult(item.rank) * ZenkaiConfig.FighterPowerMult(item.zk)
-		* WeaponConfig.PowerMult(item.weapon) * TraitConfig.PowerMult(item.trait, boss) * (tonumber(item.evoP) or 1)) -- evoP: King Kai Evolution / Fusion
+		* WeaponConfig.PowerMult(item.weapon) * TraitConfig.PowerMult(item.trait, boss) * (tonumber(item.evoP) or 1) * Config.ScaleMult(item.scale) * MajinConfig.PowerMult(item.majin)) -- evoP + Scale + Majin
 end
 
 -- Dövr (cycle): 200-ü bitirəndən sonra mərtəbələr 1-dən təkrar başlayır, düşmənlər hər dövrdə CycleMult dəfə güclü olur

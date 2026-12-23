@@ -17,6 +17,7 @@ local Request = Remotes:WaitForChild("Request")
 local DataUpdate = Remotes:WaitForChild("DataUpdate")
 
 local fmt = Config.FormatNumber
+local fmtKi = Config.FormatKi or fmt -- Ki (pul) üçün; fmt = Power, say, XP
 local CUR = Config.CurrencyName
 local FONT = Enum.Font.FredokaOne
 local PANEL = Color3.fromRGB(40, 37, 58)
@@ -267,7 +268,7 @@ local function refreshBoost()
 	boostTitle.Text = "🔥 Zenkai Boost " .. n
 	boostInfo.Text = ("Ki bonus: +%d%%  •  Next boost gives +%d points"):format(math.floor((Config.GetRebirthMultiplier(n) - 1) * 100 + 0.5), Zenkai.BoostPoints(n))
 	pointsLbl.Text = ("✨ Zenkai Points: %d   (earned %d)"):format(z.Points or 0, z.Earned or 0)
-	boostCost.Text = fmt(math.floor(state.Coins or 0)) .. " / " .. fmt(cost) .. " " .. CUR
+	boostCost.Text = fmtKi(math.floor(state.Coins or 0)) .. " / " .. fmtKi(cost) .. " " .. CUR
 	local k = math.clamp((state.Coins or 0) / cost, 0, 1)
 	boostFill.Size = UDim2.fromScale(k, 1)
 	local can = (state.Coins or 0) >= cost
@@ -296,7 +297,7 @@ local function refreshTree()
 			c.buy.BackgroundColor3 = RGB(120, 110, 150)
 		else
 			local kiCost = Zenkai.SkillKiCost(key, lv) or 0
-			c.buy.Text = ("Upgrade - %d pt + %s %s • Rank %d"):format(cost, fmt(kiCost), CUR, Zenkai.RankNeeded(tree))
+			c.buy.Text = ("Upgrade - %d pt + %s %s • Rank %d"):format(cost, fmtKi(kiCost), CUR, Zenkai.RankNeeded(tree))
 			local can = (z.Points or 0) >= cost and (state.Coins or 0) >= kiCost and (state.RankPoints or 0) >= Zenkai.RankNeeded(tree)
 			c.buy.BackgroundColor3 = can and RGB(90, 180, 90) or RGB(90, 85, 110)
 		end

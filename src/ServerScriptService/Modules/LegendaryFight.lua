@@ -217,8 +217,9 @@ end
 local function reposition(rage: boolean)
 	local n = rage and C.Reposition.rageBlinks or C.Reposition.blinks
 	n = rng:NextInteger(1, n)
+	local id = S.castId
 	for _ = 1, n do
-		if not S or S.phase ~= "Fight" then return end
+		if not S or S.phase ~= "Fight" or S.castId ~= id then return end -- yeni skill başladı: teleport dayanır
 		local p = pickTarget(fighters())
 		local root = p and rootOf(p)
 		if not root then return end
@@ -452,9 +453,22 @@ Skills.PillarBarrage = function(sk, _target: Vector3, t0: number)
 	return shapes
 end
 
-local function cast(name: string, target: Vector3?)
+-- skill-in son zərbəsi t0-dan neçə saniyə sonradır (növbəti skill / teleport ondan əvvəl başlamasın)
+local function lastHit(sk, shapes, t0: number): number
+	local last = sk.windup + (sk.every and (sk.count - 1) * sk.every or 0)
+	for _, s in ipairs(shapes) do last = math.max(last, s.t - t0) end
+	return last
+end
+
+local function cast(name: string, target: Vector3?): number?
 	local sk = C.Skills[name]
-	if not sk or not S or S.transforming then return end
+	if not sk or not S or S.transforming then return nil end
+	S.castId = (S.castId or 0) + 1
+	-- yaxın döyüş zərbələri yerdədir: havadakı boss əvvəl enir
+	if S.hover and (name == "LariatRush" or name == "PlanetCrusher" or name == "BlinkAssault") then
+		S.hover = nil
+		S.anchor:SetAttribute("Air", false)
+	end
 	local t0 = now()
 	local list = fighters()
 	if not target then
@@ -491,6 +505,9 @@ local function cast(name: string, target: Vector3?)
 		name = name, label = sk.label, start = t0, windup = sk.windup, rage = rage,
 		from = S.cf.Position, target = target, shapes = shapes, knockback = sk.knockback,
 	})
+	local last = lastHit(sk, shapes, t0)
+	S.hitsUntil = t0 + last
+	return last
 end
 
 local function chooseSkill(): string?
@@ -525,7 +542,10 @@ local function enterRage()
 	cast("GiganticRoar")
 	-- Roar-dan dərhal sonra Green Nova kombo
 	task.delay(0.9, function()
-		if S and S.phase == "Fight" then cast("GreenNova") end
+		if S and S.phase == "Fight" then
+			local last = cast("GreenNova")
+			if last then S.nextSkill = math.max(S.nextSkill, now() + last + 0.1) end
+		end
 	end)
 	S.nextSkill = now() + 2.6
 end
@@ -570,7 +590,7 @@ local function giveRewards()
 		end
 	end
 	-- mükafatlar birbaşa verilmir: hər oyunçunun yanına rarity-li sandıqlar düşür, açanda alınır
-	local fmt = require(ReplicatedStorage.Shared.GameConfig).FormatNumber
+	local fmt = require(ReplicatedStorage.Shared.GameConfig).FormatKi
 	local shards = require(ReplicatedStorage.Shared.TraitConfig).Shards.legendary
 	local CC = C.Chests
 	local from = (S.cf.Position + Vector3.new(0, 10, 0))
@@ -581,7 +601,7 @@ local function giveRewards()
 			local ki = math.max(C.Reward.minKi, math.floor(income * C.Reward.incomeSeconds * share))
 			local rewards = {}
 			if ki > 0 then
-				table.insert(rewards, { rarity = Chests.TierFor(CC.kiTiers, share), label = "+" .. fmt(ki) .. " Ki", grant = function() api("AddKi", player, ki) end })
+				table.insert(rewards, { rarity = Chests.TierFor(CC.kiTiers, share), label = "+" .. fmt(ki, player) .. " Ki", ki = ki, grant = function() api("AddKi", player, ki) end })
 			end
 			-- Dragon Ball mükafatı yoxdur (boss-lar yalnız Ki, Trait Shard, Zenkai, Weapon verir)
 			table.insert(rewards, { rarity = CC.shards, label = "+" .. shards .. " Trait Shards", grant = function() api("AddTraitShards", player, shards) end })
@@ -908,7 +928,7 @@ local function loop()
 		elseif #list > 0 then -- boş arenada Rage dolmur
 			S.rage = math.min(100, S.rage + C.Rage.perSecond * C.Tick)
 			S.anchor:SetAttribute("Rage", S.rage)
-			if S.rage >= 100 then enterRage() end
+			if S.rage >= 100 and t >= (S.hitsUntil or 0) then enterRage() end -- cari skill bitsin
 		end
 
 		if not S.bonusApplied and #fighters() >= C.PlayerHpBonus.players then
@@ -933,15 +953,17 @@ local function loop()
 		if #list > 0 and t >= S.nextSkill then
 			local name = chooseSkill()
 			if name then
-				cast(name)
+				local last = cast(name) or 0
 				local sk = C.Skills[name]
 				local rage = t < S.rageUntil
 				local after = sk.windup + (sk.busy or 0)
 				S.nextSkill = t + after + C.SkillGap * (rage and C.Rage.cooldownMult or 1) * (S.stage == 2 and C.Phase2.gapMult or 1) * rng:NextNumber(0.8, 1.2)
+				S.nextSkill = math.max(S.nextSkill, t + last + 0.3)
 				-- skill bitəndən sonra sürətli yer dəyişmə (Blink Assault özü teleport edir)
 				if name ~= "BlinkAssault" and rng:NextNumber() < (rage and C.Reposition.rageChance or C.Reposition.chance) then
-					task.delay(after + 0.5, function()
-						if S and S.phase == "Fight" and now() < S.nextSkill then reposition(rage) end
+					local id = S.castId -- bu arada başqa skill (rage) başlasa, teleport ləğv olunur
+					task.delay(math.max(after + 0.5, last + 0.1), function()
+						if S and S.phase == "Fight" and S.castId == id and now() < S.nextSkill then reposition(rage) end
 					end)
 				end
 			end

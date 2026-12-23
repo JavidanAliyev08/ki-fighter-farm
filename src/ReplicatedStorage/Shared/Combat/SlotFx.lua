@@ -8,6 +8,7 @@ local Vfx = require(Shared:WaitForChild("Vfx")) :: any
 local CombatFx = require(Shared:WaitForChild("CombatFx")) :: any
 local CameraShake = require(Shared:WaitForChild("CameraShake")) :: any
 local VisualSettings = require(Shared:WaitForChild("VisualSettings"))
+local GameAudio = require(Shared:WaitForChild("GameAudio"))
 
 local V = Vector3.new
 local BLUE, GLASS = Color3.fromRGB(110, 215, 255), Color3.fromRGB(150, 175, 235)
@@ -68,6 +69,7 @@ end
 function SlotFx.Unlock(pad: BasePart, slot: any)
 	if not allowed(pad) then return end
 	local c = top(pad)
+	GameAudio.sfx("glass") GameAudio.sfx("ding")
 	-- the glass cover bursts into shards
 	local n = Vfx.low() and 8 or 16
 	for i = 1, n do
@@ -110,6 +112,7 @@ end
 -- the first foe has come: this slot is farming now
 function SlotFx.Start(pad: BasePart)
 	if not allowed(pad) then return end
+	GameAudio.sfx("whoosh", { pos = top(pad), world = true })
 	lap(pad, RED, 0.7)
 	Vfx.groundRing(top(pad), RED, 7, 0.45)
 	CombatFx.damageNumber(top(pad) + V(0, 6, 0), "FIGHT!", RED, false)
@@ -125,6 +128,7 @@ end
 
 function SlotFx.Level(pad: BasePart, level: number, color: Color3)
 	if not allowed(pad) then return end
+	GameAudio.sfx("ding", { pos = top(pad), pitch = 1.2, vol = 0.8, world = true })
 	CombatFx.damageNumber(top(pad) + V(0, 7.5, 0), "LEVEL " .. tostring(level), color, false, 0.8)
 end
 
@@ -132,6 +136,7 @@ function SlotFx.Rank(pad: BasePart, rank: string, color: Color3)
 	if not allowed(pad) then return end
 	local c = top(pad)
 	lap(pad, color, 0.8)
+	GameAudio.sfx("powerUp", { vol = 0.8 }) GameAudio.sfx("sparkle", { vol = 0.7 })
 	Vfx.blast(c, color, 8)
 	for i = 0, 3 do -- rings climb up the fighter
 		task.delay(i * 0.07, function() Vfx.ring(CFrame.new(c + V(0, 1 + i * 2, 0)), color, 4 - i * 0.5, 0.4, 0.5) end)

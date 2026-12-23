@@ -126,7 +126,7 @@ local function open()
 	countConn = RunService.RenderStepped:Connect(function()
 		local k = math.clamp((os.clock() - t0) / 1.2, 0, 1)
 		k = 1 - (1 - k) ^ 3
-		kiLbl.Text = "+" .. Config.FormatNumber(math.floor(ki * k)) .. " " .. Config.CurrencyName
+		kiLbl.Text = "+" .. Config.FormatKi(math.floor(ki * k)) .. " " .. Config.CurrencyName
 		if k >= 1 and countConn then countConn:Disconnect() countConn = nil end
 	end)
 end

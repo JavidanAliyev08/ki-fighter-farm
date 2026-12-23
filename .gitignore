@@ -2,3 +2,5 @@
 .claude/
 preview/
 graphify-out/
+.claude-flow/
+.swarm/

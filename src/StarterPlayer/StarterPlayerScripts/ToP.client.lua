@@ -1,6 +1,7 @@
 -- LocalScript: StarterPlayer/StarterPlayerScripts/ToP
 -- Tournament of Power client (ToPServer.server.lua): döyüşdə (Player.ToP == "Fight") HUD + klik / PUNCH = zərbə.
 -- "Knock" = serverdən gələn itələmə sürəti (öz personajına tətbiq), "Fx" = zərbə parıltısı, "End" = nəticə kartı.
+local GameConfig = require(game:GetService("ReplicatedStorage"):WaitForChild("Shared"):WaitForChild("GameConfig"))
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
@@ -9,6 +10,7 @@ local TweenService = game:GetService("TweenService")
 local Debris = game:GetService("Debris")
 
 local C = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("ToPConfig"))
+local GameAudio = require(ReplicatedStorage.Shared:WaitForChild("GameAudio"))
 local remote = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("ToP") :: RemoteEvent
 local player = Players.LocalPlayer
 local FONT = Enum.Font.FredokaOne
@@ -131,16 +133,19 @@ remote.OnClientEvent:Connect(function(kind, d)
 		local hum = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
 		if root and hum then
 			hum:ChangeState(Enum.HumanoidStateType.Freefall)
+			GameAudio.sfx("heavyPunch")
 			root.AssemblyLinearVelocity = d
 		end
 	elseif kind == "Fx" and typeof(d) == "Vector3" then
 		local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
-		if root and (root.Position - d).Magnitude < 250 then fx(d) end
+		if root and (root.Position - d).Magnitude < 250 then fx(d) GameAudio.sfx("punch", { pos = d }) end
 	elseif kind == "End" and type(d) == "table" then
-		result.Text = d.won and ("🏆 SURVIVOR!\n+" .. tostring(d.ki) .. " Ki  •  +" .. tostring(d.shards) .. " Trait Shards  •  " .. tostring(d.kos) .. " KOs")
-			or ("Tournament over\n+" .. tostring(d.ki) .. " Ki  •  " .. tostring(d.kos) .. " KOs")
+		result.Text = d.won and ("🏆 SURVIVOR!\n+" .. GameConfig.FormatKi(tonumber(d.ki) or 0) .. " Ki  •  +" .. tostring(d.shards) .. " Trait Shards  •  " .. tostring(d.kos) .. " KOs")
+			or ("Tournament over\n+" .. GameConfig.FormatKi(tonumber(d.ki) or 0) .. " Ki  •  " .. tostring(d.kos) .. " KOs")
 		result.TextColor3 = d.won and Color3.fromRGB(255, 220, 90) or Color3.new(1, 1, 1)
 		result.Visible = true
+		GameAudio.sfx("gong")
+		if d.won then GameAudio.sfx("crowd") GameAudio.sfx("victory") end
 		task.delay(5, function() result.Visible = false end)
 	end
 end)

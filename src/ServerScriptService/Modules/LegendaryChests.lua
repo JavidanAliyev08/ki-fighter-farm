@@ -212,7 +212,7 @@ local function fly(m: Model, from: Vector3, to: CFrame, dur: number)
 	end)
 end
 
-local function open(m: Model, player: Player, label: string, grant: () -> (), auto: boolean)
+local function open(m: Model, player: Player, labelOf: () -> string, grant: () -> (), auto: boolean)
 	if m:GetAttribute("Opened") then return end
 	m:SetAttribute("Opened", true)
 	local body = m.PrimaryPart
@@ -221,7 +221,7 @@ local function open(m: Model, player: Player, label: string, grant: () -> (), au
 	local ok, err = pcall(grant)
 	if not ok then warn("[LegendaryChests] " .. tostring(err)) end
 	if player.Parent then
-		Notify.Send(player, (auto and "Chest auto-collected: " or "") .. label, "success")
+		Notify.Send(player, (auto and "Chest auto-collected: " or "") .. labelOf(), "success")
 	end
 	-- qapaq açılır, içindən parıltı və hissəcik partlayışı
 	local lid, hinge, core = m:FindFirstChild("Lid"), m:FindFirstChild("Hinge"), m:FindFirstChild("Core")
@@ -262,7 +262,18 @@ function Chests.Spawn(player: Player, from: Vector3, rewards)
 		local a = (i - 1) / math.max(1, n) * math.pi * 2 + math.random() * 0.4
 		local spot = groundAt(base + V(math.cos(a) * 7, 0, math.sin(a) * 7))
 		local face = CFrame.lookAt(spot, Vector3.new(base.X, spot.Y, base.Z))
-		local m = build(r.rarity, r.label, player.UserId, player.DisplayName)
+		-- r.ki varsa yazı oyunçunun hazırkı Ki səviyyəsi ilə qurulur (səviyyə qalxanda sandığın yazısı da yenilənir)
+		local function labelOf(): string
+			return r.ki and ("+" .. Config.FormatKi(r.ki, player) .. " Ki") or r.label
+		end
+		local m = build(r.rarity, labelOf(), player.UserId, player.DisplayName)
+		if r.ki then
+			local conn = player:GetAttributeChangedSignal("KiTierMult"):Connect(function()
+				local lbl = m:FindFirstChild("Reward", true)
+				if lbl and lbl:IsA("TextLabel") then lbl.Text = labelOf() end
+			end)
+			m.Destroying:Once(function() conn:Disconnect() end)
+		end
 		m:PivotTo(CFrame.new(from))
 		m.Parent = getFolder()
 		task.delay((i - 1) * 0.18, function()
@@ -274,12 +285,12 @@ function Chests.Spawn(player: Player, from: Vector3, rewards)
 				Notify.Send(who, "This chest belongs to " .. player.DisplayName, "error")
 				return
 			end
-			open(m, player, r.label, r.grant, false)
+			open(m, player, labelOf, r.grant, false)
 		end)
 		task.delay(C.Chests.lifetime, function()
 			if m.Parent and not m:GetAttribute("Opened") then
 				if player.Parent then
-					open(m, player, r.label, r.grant, true)
+					open(m, player, labelOf, r.grant, true)
 				else
 					m:Destroy()
 				end

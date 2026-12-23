@@ -8,6 +8,7 @@
 local TweenService = game:GetService("TweenService")
 local Debris = game:GetService("Debris")
 local Vfx = require(script.Parent:WaitForChild("Vfx"))
+local GameAudio = require(script.Parent:WaitForChild("GameAudio"))
 
 local MotionFx = {}
 
@@ -68,6 +69,7 @@ end
 function MotionFx.dash(char: Model, root: BasePart, dir: Vector3): () -> ()
 	local alive = true
 	local endTrail = makeTrail(root)
+	GameAudio.sfx("dash", { pos = root.Position, world = true })
 	for i, at in GHOSTS do
 		if i == 1 or not Vfx.low() then
 			task.delay(at, function()
@@ -89,6 +91,7 @@ function MotionFx.dash(char: Model, root: BasePart, dir: Vector3): () -> ()
 end
 
 function MotionFx.airJump(pos: Vector3)
+	GameAudio.sfx("whoosh", { pos = pos, vol = 0.6, pitch = 1.2, world = true })
 	Vfx.groundRing(pos, JUMP_COLOR, 5.5, 0.4, 0.6)
 	Vfx.groundRing(pos, WHITE, 3.2, 0.28, 0.3)
 	Vfx.burst("spark", pos, JUMP_COLOR, 16, 0.7)
@@ -101,6 +104,7 @@ local function dustColor(c: Color3?): Color3
 end
 
 function MotionFx.land(pos: Vector3, k: number, floorColor: Color3?)
+	if k > 0.25 then GameAudio.sfx("land", { pos = pos, vol = 0.5 + k, world = true }) end
 	if Vfx.low() and k < 0.4 then return end
 	Vfx.burst("dust", pos, dustColor(floorColor), math.floor(6 + 14 * k), 0.8 + 0.5 * k)
 	if k > 0.5 then Vfx.groundRing(pos, WHITE, 3 + 7 * k, 0.35, 0.35 * k) end

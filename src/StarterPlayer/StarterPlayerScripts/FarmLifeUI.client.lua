@@ -19,6 +19,7 @@ local ButtonStyle = require(Shared:WaitForChild("ButtonStyle"))
 local UIFx = require(Shared:WaitForChild("UIFx"))
 local HudColumn = require(Shared:WaitForChild("HudColumn"))
 local SkyEventConfig = require(Shared:WaitForChild("SkyEventConfig"))
+local Kit = require(Shared:WaitForChild("PanelKit"))
 local RequestFn = Remotes:WaitForChild("Request")
 local DataEvent = Remotes:WaitForChild("DataUpdate")
 
@@ -26,6 +27,7 @@ local RGB = Color3.fromRGB
 local ACCENT = RGB(90, 200, 140)
 local DARK = PanelStyle.DARK
 local fmt = Config.FormatNumber
+local fmtKi = Config.FormatKi or fmt -- Ki (pul) üçün; fmt = Power, say, XP
 
 local life -- son DataUpdate.Life
 local income = 0
@@ -55,20 +57,6 @@ local function label(parent, text, size, pos, color, align)
 	l.Parent = parent
 	return l
 end
-local function button(parent, text, size, pos, color)
-	local b = Instance.new("TextButton")
-	b.Size = size
-	b.Position = pos or UDim2.new()
-	b.BackgroundColor3 = color
-	b.Font = Enum.Font.FredokaOne
-	b.TextScaled = true
-	b.TextColor3 = Color3.new(1, 1, 1)
-	b.Text = text
-	b.AutoButtonColor = true
-	b.Parent = parent
-	pcall(ButtonStyle.apply, b, color)
-	return b
-end
 local function frame(parent, size, pos, color, radius)
 	local f = Instance.new("Frame")
 	f.Size = size
@@ -89,13 +77,16 @@ local panelGui = Instance.new("ScreenGui")
 panelGui.Name = "FarmLifePanel"
 panelGui.ResetOnSpawn = false
 panelGui.DisplayOrder = 7
+panelGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 panelGui.Parent = gui.Parent
 
 local toastL = label(panelGui, "", UDim2.fromOffset(520, 30), UDim2.fromScale(0.5, 0.78), RGB(120, 255, 140))
 toastL.AnchorPoint = Vector2.new(0.5, 0.5)
 toastL.Visible = false
 toastL.ZIndex = 50
+local sayNote, celebrate -- pəncərə qurulanda təyin olunur
 local function toast(text, good)
+	if sayNote and sayNote(text, good) then return end -- pəncərə açıqdırsa yazı onun altındadır
 	toastL.Text = text
 	toastL.TextColor3 = good and RGB(120, 255, 140) or RGB(255, 130, 120)
 	toastL.Visible = true
@@ -111,6 +102,7 @@ local function granted(res)
 	if res and res.ok and res.lines then
 		toast("Got: " .. table.concat(res.lines, "   "), true)
 		UIFx.sound("success")
+		celebrate()
 	end
 end
 
@@ -139,6 +131,7 @@ hudPill.BackgroundTransparency = 0.35
 hudPill.ZIndex = 5
 local hudSub = label(hudPill, "Quests", UDim2.new(1, -6, 1, -2), UDim2.fromOffset(3, 1), RGB(255, 252, 230))
 hudSub.ZIndex = 6
+hudSub.Name = "HudText" -- FarmArcade (liveTile) bu yazını öz düyməsinə köçürür
 do
 	local st = hudSub:FindFirstChildOfClass("UIStroke")
 	if st then st.Thickness = 2.2; st.Color = RGB(12, 14, 24) end
@@ -147,6 +140,7 @@ end
 -- Menu-dakı qırmızı badge ilə eyni stil (ağ konturlu dairə)
 local badge = frame(hudBtn, UDim2.fromOffset(26, 26), UDim2.new(1, -18, 0, -8), RGB(238, 48, 62), 13)
 badge.ZIndex = 8
+badge.Name = "Badge"
 PanelStyle.stroke(badge, Color3.new(1, 1, 1), 2.2)
 local badgeL = label(badge, "0", UDim2.fromScale(1, 1), nil, Color3.new(1, 1, 1))
 badgeL.ZIndex = 9
@@ -182,89 +176,98 @@ PanelStyle.stroke(bondPill, RGB(255, 170, 220), 2)
 local bondL = label(bondPill, "", UDim2.new(1, -10, 1, -6), UDim2.fromOffset(5, 3), RGB(255, 190, 230))
 bondPill.Visible = false
 
--- pəncərə ---------------------------------------------------------------------------------------
-local win = Instance.new("Frame")
-win.Name = "TrainingLog"
-win.AnchorPoint = Vector2.new(0.5, 0.5)
-win.Position = UDim2.fromScale(0.5, 0.5)
-win.Size = UDim2.fromOffset(620, 460)
-win.Visible = false
-win.Parent = panelGui
-local winScale = Instance.new("UIScale"); winScale.Parent = win
-local function fit()
-	local cam = workspace.CurrentCamera
-	local vs = cam and cam.ViewportSize or Vector2.new(1280, 720)
-	winScale.Scale = math.min(1, (vs.X - 30) / 620, (vs.Y - 60) / 460)
-end
-fit()
-if workspace.CurrentCamera then workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(fit) end
-
-local close = button(win, "X", UDim2.fromOffset(40, 40), UDim2.new(1, -54, 0, 13), RGB(220, 70, 70))
-close.ZIndex = 10
+-- pəncərə (PanelKit; son görünüşü FarmArcade verir) ------------------------------------------------
+local win, close = Kit.addWindow(panelGui, "TrainingLog", 860, 600, ACCENT, "Training Log", "📜")
+local note = Kit.text(win, "", UDim2.new(0, 16, 1, -29), UDim2.new(1, -32, 0, 22), 17, Kit.MUTED)
 
 local TABS = {
-	{ id = "Gifts", text = "🎁 Gifts" }, { id = "Roshi", text = "🐢 Roshi" }, { id = "Sagas", text = "🏅 Sagas" },
-	{ id = "Potions", text = "🧪 Potions" }, { id = "Mutations", text = "🧬 Mutate" }, { id = "Porunga", text = "🐉 Porunga" },
-	{ id = "Codes", text = "🔑 Codes" },
+	{ id = "Gifts", text = "Gifts", icon = 21, hint = "Gifts open while you play. New ones every day at 00:00 UTC." },
+	{ id = "Roshi", text = "Roshi", icon = "turtle", hint = "Finish all 3 missions for a bonus reward." },
+	{ id = "Sagas", text = "Sagas", icon = 14, hint = "Each saga pays its reward once." },
+	{ id = "Potions", text = "Potions", icon = "potion:KiDrink", hint = "Each drink adds 15 min, up to 2 hours." },
+	{ id = "Mutations", text = "Mutate", icon = "energy", hint = "One Weather, one Lunar and one Divine mutation multiply together." },
+	{ id = "Links", text = "Links", icon = "link", hint = "Place matching fighters on pads next to each other. Links stack up to +75% Ki." },
+	{ id = "Porunga", text = "Porunga", icon = "namek", hint = "Namek Balls: Frieza Force wins, Tower bosses, gifts, weekly missions, sagas and codes." },
+	{ id = "Codes", text = "Codes", icon = "key", hint = "Codes come with updates and in our group. Each one works once." },
 }
 local tab = "Gifts"
 local tabBtns = {}
 local tabDots = {}
-local body = Instance.new("ScrollingFrame")
+local BODY_POS = UDim2.fromOffset(10, 132)
+local body = Kit.list(win, BODY_POS, UDim2.new(1, -20, 1, -166), 8)
 body.Name = "Body"
-body.Position = UDim2.fromOffset(12, 108)
-body.Size = UDim2.new(1, -24, 1, -120)
-body.BackgroundTransparency = 1
-body.BorderSizePixel = 0
-body.ScrollBarThickness = 6
-body.AutomaticCanvasSize = Enum.AutomaticSize.Y
-body.CanvasSize = UDim2.new()
-body.Parent = win
-local bl = Instance.new("UIListLayout")
-bl.Padding = UDim.new(0, 8)
-bl.SortOrder = Enum.SortOrder.LayoutOrder
-bl.Parent = body
 
-local timers = {} -- { label, fn() -> string } hər saniyə yenilənir
+local noteToken = 0
+local function showHint()
+	for _, t in ipairs(TABS) do
+		if t.id == tab then note.Text = t.hint end
+	end
+	note.TextColor3 = Kit.MUTED
+end
+showHint()
+function sayNote(text, good)
+	if not win.Visible then return false end
+	noteToken += 1
+	local my = noteToken
+	note.Text = Kit.plain(text)
+	note.TextColor3 = good and Kit.GREEN or Kit.RED
+	task.delay(4, function() if noteToken == my then showHint() end end)
+	return true
+end
+function celebrate()
+	if win.Visible then UIFx.burst(win, Kit.GOLD, 24, UDim2.fromScale(0.5, 0.5), 40) end
+end
+
+local timers = {} -- hər saniyə çağırılan funksiyalar
 local render -- forward
 local lastSig = ""
 
+local function paintTabs()
+	for tid, b in pairs(tabBtns) do
+		b.BackgroundColor3 = tid == tab and Kit.BTN_GREEN or RGB(62, 68, 96) -- ButtonStyle rəngi özü yeniləyir
+	end
+end
 local function setTab(id)
 	tab = id
 	lastSig = ""
-	for tid, b in pairs(tabBtns) do
-		b.BackgroundColor3 = tid == id and RGB(90, 200, 140) or RGB(60, 52, 88) -- ButtonStyle rəngi özü yeniləyir
-	end
+	noteToken += 1
+	showHint()
+	paintTabs()
 	render(true)
+	body.CanvasPosition = Vector2.zero
+	body.Position = BODY_POS + UDim2.fromOffset(0, 16)
+	TweenService:Create(body, TweenInfo.new(0.24, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Position = BODY_POS }):Play()
 end
 
 do
-	local w = (620 - 24 - 6 * 4) / #TABS
+	local bar = Instance.new("Frame")
+	bar.Name = "Tabs"
+	bar.BackgroundTransparency = 1
+	bar.Position = UDim2.fromOffset(12, 67)
+	bar.Size = UDim2.new(1, -24, 0, 58)
+	bar.ZIndex = 5
+	bar.Parent = win
 	for i, t in ipairs(TABS) do
-		local b = button(win, t.text, UDim2.fromOffset(w, 34), UDim2.fromOffset(12 + (i - 1) * (w + 4), 66), RGB(60, 52, 88))
-		b.ZIndex = 5
+		local b = Kit.button(bar, t.text, UDim2.new((i - 1) / #TABS, 3, 0, 0), UDim2.new(1 / #TABS, -6, 1, 0), RGB(62, 68, 96))
 		b.Name = "Tab" .. t.id
+		local face = b:FindFirstChild("Face")
+		face.Label.Position = UDim2.fromScale(0, 0.54)
+		face.Label.Size = UDim2.fromScale(1, 0.44)
+		Kit.glyph(face, UDim2.new(0.5, -15, 0, 2), UDim2.fromOffset(30, 30), t.icon)
 		tabBtns[t.id] = b
-		local dot = frame(b, UDim2.fromOffset(12, 12), UDim2.new(1, -8, 0, -4), RGB(230, 50, 60), 6)
-		dot.ZIndex = 7
+		local dot = frame(b, UDim2.fromOffset(15, 15), UDim2.new(1, -11, 0, -4), RGB(238, 48, 62), 8)
+		dot.ZIndex = 12
+		PanelStyle.stroke(dot, Kit.INK, 2)
 		dot.Visible = false
 		tabDots[t.id] = dot
 		b.MouseButton1Click:Connect(function() setTab(t.id) end)
 	end
+	paintTabs()
 end
 
-local styled = false
 local function open(on)
-	if on and not styled then
-		styled = true
-		PanelStyle.window(win, ACCENT, "Training Log", "📜")
-		close.ZIndex = 10
-	end
 	win.Visible = on
-	if on then
-		fit()
-		render(true)
-	end
+	if on then setTab(tab) end
 end
 hudBtn.MouseButton1Click:Connect(function() UIFx.sound("click"); open(not win.Visible) end)
 close.MouseButton1Click:Connect(function() open(false) end)
@@ -273,37 +276,89 @@ close.MouseButton1Click:Connect(function() open(false) end)
 local order = 0
 local function nextOrder() order += 1 return order end
 local function clearBody()
-	for _, c in ipairs(body:GetChildren()) do
-		if c:IsA("GuiObject") then c:Destroy() end
-	end
+	Kit.clear(body)
 	table.clear(timers)
 	order = 0
 end
-local function header(text, color)
-	local h = label(body, text, UDim2.new(1, -8, 0, 26), nil, color or RGB(255, 230, 120), Enum.TextXAlignment.Left)
-	h.LayoutOrder = nextOrder()
-	return h
-end
-local function row(height, color)
-	local r = frame(body, UDim2.new(1, -8, 0, height), nil, color or RGB(36, 30, 56), 12)
+local function row(height, color, selected)
+	local r = Kit.card(body, UDim2.new(), UDim2.new(1, 0, 0, height), color, selected)
 	r.LayoutOrder = nextOrder()
 	return r
 end
-local function bar(parent, frac, pos, size, color)
-	local bg = frame(parent, size, pos, RGB(20, 16, 30), 6)
-	local fill = frame(bg, UDim2.fromScale(math.clamp(frac, 0, 1), 1), nil, color, 6)
-	return bg, fill
+local function plainRow(height)
+	local r = Kit.pane(body, UDim2.new(), UDim2.new(1, 0, 0, height))
+	r.LayoutOrder = nextOrder()
+	return r
+end
+-- bölmə başlığı: ikon + ad, sağda canlı yazı üçün label qaytarır
+local function section(title, icon, color)
+	local h = Instance.new("Frame")
+	h.BackgroundTransparency = 1
+	h.Size = UDim2.new(1, 0, 0, 30)
+	h.LayoutOrder = nextOrder()
+	h.Parent = body
+	Kit.glyph(h, UDim2.fromOffset(2, 0), UDim2.fromOffset(30, 30), icon)
+	Kit.text(h, title, UDim2.fromOffset(40, 2), UDim2.new(0.5, -40, 0, 26), 22, color, Kit.LEFT)
+	return Kit.text(h, "", UDim2.new(0.5, 0, 0, 5), UDim2.new(0.5, -6, 0, 20), 16, Kit.MUTED, Kit.RIGHT)
+end
+local function gridOf(height, cell)
+	local grid = Instance.new("Frame")
+	grid.BackgroundTransparency = 1
+	grid.Size = UDim2.new(1, 0, 0, height)
+	grid.LayoutOrder = nextOrder()
+	grid.Parent = body
+	local gl = Instance.new("UIGridLayout")
+	gl.CellSize = UDim2.new(1 / 3, -6, 0, cell)
+	gl.CellPadding = UDim2.fromOffset(9, 8)
+	gl.SortOrder = Enum.SortOrder.LayoutOrder
+	gl.Parent = grid
+	return grid
 end
 local function rewardText(r)
 	if r.kind == "ki" then
-		return "💰 " .. fmt(math.max(r.min or 0, income * 60 * (r.minutes or 0))) .. " Ki"
+		return fmtKi(math.max(r.min or 0, income * 60 * (r.minutes or 0))) .. " Ki"
 	end
-	return C.RewardText(r)
+	return Kit.plain(C.RewardText(r))
 end
 local function rewardsText(list)
 	local t = {}
 	for _, r in ipairs(list) do table.insert(t, rewardText(r)) end
 	return table.concat(t, "  +  ")
+end
+-- tapşırıq sətri: ikon, ad, mükafat, zolaq və sağda Claim / faiz / ✔
+local function taskRow(o)
+	local color = o.done and Kit.BTN_OFF or (o.ready and Kit.GOLD or o.color)
+	local r = row(o.sub and 82 or 66, color)
+	local y = o.sub and 13 or 9
+	local slot = Kit.slot(r, UDim2.fromOffset(11, y), o.sub and 56 or 48, o.color, o.icon, "")
+	local x = o.sub and 80 or 72
+	Kit.text(r, o.title, UDim2.fromOffset(x, 8), UDim2.new(1, -x - 140, 0, 25), 21, o.done and Kit.MUTED or Kit.WHITE, Kit.LEFT)
+	if o.sub then
+		Kit.text(r, o.sub, UDim2.fromOffset(x, 33), UDim2.new(1, -x - 140, 0, 18), 15, Kit.GOLD, Kit.LEFT)
+	end
+	local fill = Kit.meter(r, UDim2.fromOffset(x, o.sub and 55 or 38), UDim2.new(1, -x - 142, 0, 18), o.done and Kit.BTN_OFF or o.color, 0)
+	local count = Kit.text(r, "", UDim2.fromOffset(x, o.sub and 55 or 38), UDim2.new(1, -x - 142, 0, 18), 14)
+	count.ZIndex = 6
+	local pct
+	if o.done then
+		Kit.glyph(r, UDim2.new(1, -86, 0.5, -20), UDim2.fromOffset(40, 40), "check")
+	elseif o.ready then
+		Kit.wiggle(slot)
+		local b = Kit.button(r, "Claim", UDim2.new(1, -124, 0.5, -21), UDim2.fromOffset(110, 42), RGB(245, 150, 30))
+		b.Activated:Connect(o.claim)
+	else
+		pct = Kit.text(r, "", UDim2.new(1, -124, 0.5, -14), UDim2.fromOffset(110, 28), 22, Kit.MUTED)
+	end
+	-- irəliləyiş sətri yenidən qurmadan hər saniyə yenilənir
+	table.insert(timers, function()
+		local prog = o.done and o.goal or math.min(o.prog(), o.goal)
+		local k = math.clamp(prog / math.max(1, o.goal), 0, 1)
+		fill.Size = UDim2.fromScale(k, 1)
+		local f = o.total and Config.FormatKiTotal or (o.ki and fmtKi or fmt)
+		count.Text = f(prog) .. " / " .. f(o.goal)
+		if pct then pct.Text = math.floor(k * 100) .. "%" end
+	end)
+	return r
 end
 
 -- claimable say (badge) ------------------------------------------------------------------------
@@ -331,86 +386,105 @@ end
 local builders = {}
 
 function builders.Gifts()
-	header("🎁 Capsule Corp delivery - gifts for playing this session")
-	local grid = Instance.new("Frame")
-	grid.BackgroundTransparency = 1
-	grid.Size = UDim2.new(1, -8, 0, math.ceil(#C.Playtime / 3) * 118)
-	grid.LayoutOrder = nextOrder()
-	grid.Parent = body
-	local gl = Instance.new("UIGridLayout")
-	gl.CellSize = UDim2.new(1 / 3, -6, 0, 110)
-	gl.CellPadding = UDim2.fromOffset(8, 8)
-	gl.SortOrder = Enum.SortOrder.LayoutOrder
-	gl.Parent = grid
+	local last = C.Playtime[#C.Playtime].min
+	local top = row(72, Kit.BTN_GREEN)
+	Kit.slot(top, UDim2.fromOffset(11, 9), 54, RGB(75, 160, 255), 22, "")
+	local played = Kit.text(top, "", UDim2.fromOffset(78, 8), UDim2.new(0.6, -78, 0, 25), 21, Kit.WHITE, Kit.LEFT)
+	local nextL = Kit.text(top, "", UDim2.new(0.6, 0, 0, 10), UDim2.new(0.4, -16, 0, 21), 17, Kit.GOLD, Kit.RIGHT)
+	local fill = Kit.meter(top, UDim2.fromOffset(78, 41), UDim2.new(1, -94, 0, 17), Kit.BTN_GREEN, 0)
+	for _, g in ipairs(C.Playtime) do -- hər hədiyyənin yeri zolaqda
+		if g.min < last then
+			local tick = frame(fill.Parent, UDim2.new(0, 3, 1, -4), UDim2.new(g.min / last, -1, 0, 2), Kit.WHITE, 2)
+			tick.BackgroundTransparency = 0.45
+			tick.ZIndex = 5
+		end
+	end
+	table.insert(timers, function()
+		local play = playNow()
+		played.Text = "Played today: " .. math.floor(play / 60) .. " min"
+		fill.Size = UDim2.fromScale(math.clamp(play / (last * 60), 0, 1), 1)
+		local left
+		for _, g in ipairs(C.Playtime) do
+			if g.min * 60 > play then left = g.min * 60 - play break end
+		end
+		nextL.Text = left and ("Next gift in " .. clock(left)) or ("New gifts in " .. clock(life.DayEnds - now()))
+	end)
+
+	local grid = gridOf(math.ceil(#C.Playtime / 3) * 114 - 8, 106)
 	for i, g in ipairs(C.Playtime) do
 		local claimed = life.PlayClaimed[tostring(i)] == true
-		local card = frame(grid, UDim2.new(), nil, DARK, 12)
+		local ready = not claimed and playNow() >= g.min * 60
+		local icon, color = Kit.reward(g.reward)
+		local card = Kit.card(grid, UDim2.new(), UDim2.new(), claimed and Kit.BTN_OFF or (ready and Kit.GOLD or color), ready or claimed or g.big == true)
 		card.LayoutOrder = i
-		PanelStyle.stroke(card, claimed and RGB(80, 80, 95) or RGB(255, 200, 90), 2)
-		label(card, rewardText(g.reward), UDim2.new(1, -12, 0, 34), UDim2.fromOffset(6, 8), claimed and RGB(140, 140, 150) or Color3.new(1, 1, 1))
-		label(card, g.min .. " min", UDim2.new(1, -12, 0, 18), UDim2.fromOffset(6, 42), RGB(180, 180, 210))
+		local slot = Kit.slot(card, UDim2.fromOffset(10, 10), 52, claimed and Kit.BTN_OFF or color, icon, "")
+		Kit.text(card, rewardText(g.reward), UDim2.fromOffset(71, 9), UDim2.new(1, -80, 0, 32), 20, claimed and Kit.MUTED or Kit.WHITE, Kit.LEFT)
+		Kit.text(card, g.min .. " min of play", UDim2.fromOffset(71, 42), UDim2.new(1, -80, 0, 19), 15, Kit.MUTED, Kit.LEFT)
 		if claimed then
-			label(card, "✔ Opened", UDim2.new(1, -16, 0, 30), UDim2.new(0, 8, 1, -38), RGB(120, 255, 140))
+			Kit.glyph(card, UDim2.new(0.5, -50, 1, -36), UDim2.fromOffset(27, 27), "check")
+			Kit.text(card, "Opened", UDim2.new(0.5, -18, 1, -34), UDim2.fromOffset(90, 23), 18, Kit.GREEN, Kit.LEFT)
+		elseif ready then
+			Kit.wiggle(slot)
+			local b = Kit.button(card, "Open!", UDim2.new(0, 10, 1, -40), UDim2.new(1, -20, 0, 32), RGB(245, 150, 30))
+			b.Activated:Connect(function() granted(request("PlaytimeClaim", i)) end)
 		else
-			local b = button(card, "", UDim2.new(1, -16, 0, 32), UDim2.new(0, 8, 1, -40), RGB(70, 66, 90))
-			local function upd()
-				local left = g.min * 60 - playNow()
-				if left <= 0 then
-					b.Text = "OPEN 🎁"
-					b.BackgroundColor3 = RGB(255, 170, 40)
-				else
-					b.Text = "⏳ " .. clock(left)
-				end
-				return nil
-			end
-			upd()
-			table.insert(timers, upd)
-			b.MouseButton1Click:Connect(function()
-				if g.min * 60 - playNow() > 0 then toast("Keep playing - this gift opens in " .. clock(g.min * 60 - playNow())) return end
-				granted(request("PlaytimeClaim", i))
+			local pos, size = UDim2.new(0, 12, 1, -32), UDim2.new(1, -24, 0, 21)
+			local bar = Kit.meter(card, pos, size, color, 0)
+			local t = Kit.text(card, "", pos, size, 16)
+			t.ZIndex = 6
+			table.insert(timers, function()
+				t.Text = clock(g.min * 60 - playNow())
+				bar.Size = UDim2.fromScale(math.clamp(playNow() / (g.min * 60), 0, 1), 1)
 			end)
 		end
 	end
 end
 
+local MISSION_ICON = { Hatch = 16, Tower = 19, Earn = 12, Aura = 15, Trait = 5, Play = 22, Mutate = "energy", Potion = "potion:KiDrink" }
 local function missionRows(list, weekly)
 	for _, m in ipairs(list) do
 		local def = C.MissionById[m.id]
 		if def then
-			local r = row(64)
-			local goalText = def.goalKi and fmt(m.goal) or tostring(m.goal)
-			label(r, (def.text):format(goalText), UDim2.new(1, -150, 0, 24), UDim2.fromOffset(12, 6), Color3.new(1, 1, 1), Enum.TextXAlignment.Left)
-			bar(r, m.prog / math.max(1, m.goal), UDim2.fromOffset(12, 38), UDim2.new(1, -250, 0, 14), weekly and RGB(150, 110, 255) or RGB(90, 200, 140))
-			label(r, (def.goalKi and fmt(m.prog) or m.prog) .. " / " .. goalText, UDim2.fromOffset(120, 18), UDim2.new(1, -228, 0, 36), RGB(200, 200, 220), Enum.TextXAlignment.Right)
-			if m.done then
-				label(r, "✔", UDim2.fromOffset(40, 40), UDim2.new(1, -50, 0, 12), RGB(120, 255, 140))
-			else
-				local can = m.prog >= m.goal
-				local b = button(r, can and "CLAIM" or "...", UDim2.fromOffset(84, 40), UDim2.new(1, -94, 0, 12), can and RGB(255, 170, 40) or RGB(70, 66, 90))
-				b.MouseButton1Click:Connect(function()
-					if not can then toast("Keep training!") return end
-					granted(request("MissionClaim", weekly, m.id))
-				end)
-			end
+			local goalText = def.goalKi and fmtKi(m.goal) or tostring(m.goal)
+			taskRow({
+				icon = MISSION_ICON[m.id] or 13, color = weekly and RGB(165, 110, 255) or RGB(60, 200, 130),
+				title = (def.text):format(goalText), goal = m.goal, ki = def.goalKi,
+				prog = function()
+					for _, live in ipairs((weekly and life.Weekly or life.Daily) or {}) do
+						if live.id == m.id then return live.prog end
+					end
+					return m.prog
+				end,
+				done = m.done, ready = not m.done and m.prog >= m.goal,
+				claim = function() granted(request("MissionClaim", weekly, m.id)) end,
+			})
 		end
 	end
 end
+local function bonusRow(each, all, got)
+	local r = plainRow(46)
+	Kit.text(r, "Each mission:  <font color='#ffffff'>" .. rewardsText(each) .. "</font>", UDim2.fromOffset(12, 3), UDim2.new(1, -24, 0, 20), 15, Kit.MUTED, Kit.LEFT)
+	Kit.text(r, "All 3 done:  <font color='#ffdb48'>" .. rewardsText(all) .. "</font>" .. (got and "  <font color='#61ff8f'>Received</font>" or ""),
+		UDim2.fromOffset(12, 23), UDim2.new(1, -24, 0, 20), 15, Kit.MUTED, Kit.LEFT)
+end
 
 function builders.Roshi()
-	local h = header("")
-	table.insert(timers, function() h.Text = "🐢 Daily training  -  new in " .. clock(life.DayEnds - now()) end)
-	label(row(26, RGB(30, 26, 44)), "Each: " .. rewardsText(C.DailyReward) .. "   |   All 3: " .. rewardsText(C.DailyAllReward)
-		.. (life.DailyAll and "  ✔" or ""), UDim2.new(1, -16, 1, -6), UDim2.fromOffset(8, 3), RGB(200, 230, 200))
+	local d = section("Daily missions", "turtle", RGB(140, 255, 170))
+	table.insert(timers, function() d.Text = "New in " .. clock(life.DayEnds - now()) end)
+	bonusRow(C.DailyReward, C.DailyAllReward, life.DailyAll)
 	missionRows(life.Daily or {}, false)
-	local h2 = header("", RGB(200, 170, 255))
-	table.insert(timers, function() h2.Text = "📅 Weekly training  -  new in " .. clock(life.WeekEnds - now()) end)
-	label(row(26, RGB(30, 26, 44)), "Each: " .. rewardsText(C.WeeklyReward) .. "   |   All 3: " .. rewardsText(C.WeeklyAllReward)
-		.. (life.WeeklyAll and "  ✔" or ""), UDim2.new(1, -16, 1, -6), UDim2.fromOffset(8, 3), RGB(220, 210, 250))
+	local w = section("Weekly missions", 17, RGB(205, 175, 255))
+	table.insert(timers, function() w.Text = "New in " .. clock(life.WeekEnds - now()) end)
+	bonusRow(C.WeeklyReward, C.WeeklyAllReward, life.WeeklyAll)
 	missionRows(life.Weekly or {}, true)
 end
 
+local SAGA_ICON = { -- stat -> ikon, rəng
+	discovered = { 8, RGB(60, 205, 200) }, towerBest = { 19, RGB(240, 80, 90) }, boosts = { 15, RGB(255, 140, 50) },
+	total = { 2, RGB(90, 210, 100) }, mutateAll = { "energy", RGB(80, 175, 255) }, ["ownMut:GreatApe"] = { "moon", RGB(170, 120, 255) },
+	["ownVariant:Cosmic"] = { "planet", RGB(130, 120, 255) }, porunga = { "namek", RGB(70, 205, 100) }, fusions = { "fusion", RGB(60, 205, 200) },
+}
 function builders.Sagas()
-	header("🏅 Saga achievements - one-time rewards")
 	local list = table.clone(C.Achievements)
 	table.sort(list, function(a, b)
 		local sa, sb = life.Ach[a.id], life.Ach[b.id]
@@ -421,138 +495,137 @@ function builders.Sagas()
 	end)
 	for _, a in ipairs(list) do
 		local s = life.Ach[a.id] or { prog = 0, claimed = false }
-		local r = row(62, s.claimed and RGB(30, 40, 34) or nil)
-		label(r, a.icon, UDim2.fromOffset(44, 44), UDim2.fromOffset(8, 9))
-		label(r, a.name, UDim2.new(1, -200, 0, 24), UDim2.fromOffset(58, 5), s.claimed and RGB(150, 220, 160) or Color3.new(1, 1, 1), Enum.TextXAlignment.Left)
-		label(r, rewardsText(a.reward), UDim2.new(1, -200, 0, 16), UDim2.fromOffset(58, 30), RGB(220, 200, 140), Enum.TextXAlignment.Left)
-		bar(r, s.prog / a.goal, UDim2.fromOffset(58, 49), UDim2.new(1, -200, 0, 6), RGB(255, 200, 80))
-		if s.claimed then
-			label(r, "✔", UDim2.fromOffset(40, 40), UDim2.new(1, -50, 0, 11), RGB(120, 255, 140))
-		else
-			local can = s.prog >= a.goal
-			local b = button(r, can and "CLAIM" or (fmt(s.prog) .. "/" .. fmt(a.goal)), UDim2.fromOffset(120, 40), UDim2.new(1, -130, 0, 11),
-				can and RGB(255, 170, 40) or RGB(70, 66, 90))
-			b.MouseButton1Click:Connect(function()
-				if not can then return end
-				granted(request("AchievementClaim", a.id))
-			end)
-		end
+		local look = SAGA_ICON[a.stat] or { 14, Kit.GOLD }
+		taskRow({
+			icon = look[1], color = look[2], title = a.name, sub = rewardsText(a.reward),
+			goal = a.goal, total = a.stat == "total", prog = function() return life.Ach[a.id] and life.Ach[a.id].prog or 0 end,
+			done = s.claimed, ready = not s.claimed and s.prog >= a.goal,
+			claim = function() granted(request("AchievementClaim", a.id)) end,
+		})
 	end
 end
 
 function builders.Potions()
-	header("🧪 Potions - drink to boost for 15 min (stacks up to 2h)")
 	for _, p in ipairs(C.Potions) do
 		local have = life.Potions[p.id] or 0
-		local r = row(70)
-		PanelStyle.stroke(r, p.color, 1.5)
-		label(r, p.icon, UDim2.fromOffset(48, 48), UDim2.fromOffset(8, 11))
-		label(r, p.name .. "  <font color='#cccccc'>x" .. have .. "</font>", UDim2.new(1, -220, 0, 26), UDim2.fromOffset(64, 6), p.color, Enum.TextXAlignment.Left)
-		label(r, p.desc, UDim2.new(1, -220, 0, 18), UDim2.fromOffset(64, 36), RGB(210, 210, 230), Enum.TextXAlignment.Left)
-		local act = label(r, "", UDim2.fromOffset(140, 16), UDim2.new(1, -150, 0, 50), RGB(120, 255, 140))
+		local r = row(82, p.color, have > 0)
+		Kit.slot(r, UDim2.fromOffset(11, 11), 60, p.color, "potion:" .. p.id, "")
+		Kit.text(r, p.name .. "  <font color='#ffdb48'>x" .. have .. "</font>", UDim2.fromOffset(84, 9), UDim2.new(1, -230, 0, 27), 23, p.color:Lerp(Kit.WHITE, 0.35), Kit.LEFT)
+		Kit.text(r, p.desc, UDim2.fromOffset(84, 37), UDim2.new(1, -230, 0, 18), 15, Kit.MUTED, Kit.LEFT)
+		local act = Kit.text(r, "", UDim2.fromOffset(84, 56), UDim2.new(1, -230, 0, 18), 15, Kit.GREEN, Kit.LEFT)
 		table.insert(timers, function()
 			local left = (tonumber(life.Boosts[p.id]) or 0) - now()
-			act.Text = left > 0 and ("Active " .. clock(left)) or ""
+			act.Text = left > 0 and ("Active for " .. clock(left)) or ""
 		end)
-		local b = button(r, "DRINK", UDim2.fromOffset(110, 38), UDim2.new(1, -125, 0, 8), have > 0 and p.color or RGB(70, 66, 90))
-		b.TextColor3 = have > 0 and RGB(20, 20, 30) or Color3.new(1, 1, 1)
-		b.MouseButton1Click:Connect(function()
+		local b = Kit.button(r, "Drink", UDim2.new(1, -134, 0, 19), UDim2.fromOffset(120, 44), have > 0 and Kit.BTN_GREEN or Kit.BTN_OFF)
+		b.Activated:Connect(function()
 			if have <= 0 then toast("Get potions from gifts, Roshi, sagas, codes and Porunga") return end
 			local res = request("PotionUse", p.id)
-			if res and res.ok then toast(p.icon .. " " .. res.name .. " active!", true) UIFx.sound("success") end
+			if res and res.ok then toast(res.name .. " is active!", true) UIFx.sound("success") celebrate() end
 		end)
 	end
 	local bond = life.Bond or 0
-	local r = row(56, RGB(44, 30, 50))
-	label(r, "🤝 Z Fighters Bond: " .. bond .. " friend" .. (bond == 1 and "" or "s") .. " in this server  →  +" .. math.floor(bond * C.Bond.per * 100) .. "% Ki",
-		UDim2.new(1, -16, 0, 26), UDim2.fromOffset(8, 4), RGB(255, 190, 230))
-	label(r, "Play with Roblox friends: +" .. math.floor(C.Bond.per * 100) .. "% Ki each (max +" .. math.floor(C.Bond.per * C.Bond.max * 100) .. "%)",
-		UDim2.new(1, -16, 0, 18), UDim2.fromOffset(8, 32), RGB(210, 190, 220))
+	local r = row(70, RGB(255, 130, 200), bond > 0)
+	Kit.slot(r, UDim2.fromOffset(11, 10), 50, RGB(255, 130, 200), 7, "")
+	Kit.text(r, "Z Fighters Bond:  <font color='#ffdb48'>+" .. math.floor(bond * C.Bond.per * 100) .. "% Ki</font>", UDim2.fromOffset(74, 9), UDim2.new(1, -90, 0, 26), 21, Kit.WHITE, Kit.LEFT)
+	Kit.text(r, bond .. (bond == 1 and " friend" or " friends") .. " in this server. Each one gives +" .. math.floor(C.Bond.per * 100) .. "% Ki, up to +"
+		.. math.floor(C.Bond.per * C.Bond.max * 100) .. "%.", UDim2.fromOffset(74, 37), UDim2.new(1, -90, 0, 20), 15, Kit.MUTED, Kit.LEFT)
 end
 
+local MUT_ICON = { Charged = 12, Namekian = "luck", Starborn = "meteor", Overdrive = 15, GreatApe = "moon", GoldenApe = 14, GodKi = "energy", Eternal = "namek" }
 function builders.Mutations()
-	header("🧬 Mutations - fighters on your farm can mutate during sky events")
 	local ev = workspace:GetAttribute("SKY_Event")
 	local active = ev and ev ~= "" and now() < (workspace:GetAttribute("SKY_Until") or 0) and ev or nil
 	for _, m in ipairs(C.Mutations) do
-		local r = row(58)
-		PanelStyle.stroke(r, m.color, active and m.event == active and 3 or 1.5)
-		label(r, m.icon, UDim2.fromOffset(44, 44), UDim2.fromOffset(8, 7))
-		label(r, m.name .. "  <font color='#ffe680'>x" .. m.mult .. " Ki</font>", UDim2.new(1, -70, 0, 24), UDim2.fromOffset(58, 5), m.color, Enum.TextXAlignment.Left)
+		local live = active ~= nil and (m.event == active or m.rodOnly == true)
 		local how
 		if m.porunga then
-			how = "Only from Porunga's Eternal Power wish"
+			how = "Porunga's Eternal Power wish"
+		elseif m.rodOnly then
+			how = "Any Sky Event, with a Ki Lightning Rod or the Realm of Gods link"
 		else
 			local e = SkyEventConfig.ById[m.event]
-			how = "During " .. (e and (e.icon .. " " .. e.name) or m.event) .. (m.saiyan and " - Saiyans only" or "")
-				.. (active == m.event and "  <font color='#7dff8c'>● ACTIVE NOW</font>" or "")
+			how = "During " .. (e and e.name or m.event)
+				.. (m.event == "FullMoon" and " or near a Blutz Projector" or "")
+				.. (m.saiyan and ", Saiyans only" or (m.nonSaiyan and ", non-Saiyans only" or ""))
+				.. (m.needsWeather and ", needs a Weather mutation first" or "")
 		end
-		label(r, how, UDim2.new(1, -70, 0, 18), UDim2.fromOffset(58, 32), RGB(210, 210, 230), Enum.TextXAlignment.Left)
+		local r = row(68, m.color, live)
+		Kit.slot(r, UDim2.fromOffset(11, 9), 50, m.color, MUT_ICON[m.id] or 10, m.icon)
+		local cat = m.slot or "weather"
+		Kit.text(r, m.name .. "  <font color='#a8c4ff'>• " .. cat:sub(1, 1):upper() .. cat:sub(2) .. "</font>", UDim2.fromOffset(74, 8), UDim2.new(1, -210, 0, 26), 21, m.color:Lerp(Kit.WHITE, 0.35), Kit.LEFT)
+		Kit.text(r, how, UDim2.fromOffset(74, 37), UDim2.new(1, -210, 0, 20), 15, Kit.MUTED, Kit.LEFT)
+		Kit.text(r, "x" .. m.mult .. " Ki", UDim2.new(1, -124, 0, live and 8 or 20), UDim2.fromOffset(110, 28), 23, Kit.GOLD, Kit.RIGHT)
+		if live then Kit.text(r, "Active now", UDim2.new(1, -124, 0, 38), UDim2.fromOffset(110, 19), 15, Kit.GREEN, Kit.RIGHT) end
 	end
-	label(row(44, RGB(30, 26, 44)), "A better mutation replaces a weaker one. Mutated fighters are never sold by 🗑 Sell Junk.",
-		UDim2.new(1, -16, 1, -10), UDim2.fromOffset(8, 5), RGB(200, 200, 220))
+end
+
+local LINK_ICON = { Rivals = 15, GodRealm = "planet", MajinChaos = "majin", Reactor = 12, Mentor = "turtle", FriezaForce = "saucer", ZDefenders = 7 }
+function builders.Links()
+	local SynergyConfig = require(Shared:WaitForChild("SynergyConfig"))
+	local activeCounts = (life and life.Links) or {}
+	for _, link in ipairs(SynergyConfig.Links) do
+		local n = tonumber(activeCounts[link.id]) or 0
+		local r = row(70, n > 0 and Kit.GREEN or link.color, n > 0)
+		Kit.slot(r, UDim2.fromOffset(11, 10), 50, link.color, LINK_ICON[link.id] or "link", link.icon)
+		Kit.text(r, link.name, UDim2.fromOffset(74, 8), UDim2.new(1, -220, 0, 26), 21, link.color:Lerp(Kit.WHITE, 0.35), Kit.LEFT)
+		Kit.text(r, link.desc, UDim2.fromOffset(74, 36), UDim2.new(1, -90, 0, 22), 15, Kit.MUTED, Kit.LEFT)
+		if n > 0 then Kit.text(r, n .. (n > 1 and " links active" or " link active"), UDim2.new(1, -144, 0, 11), UDim2.fromOffset(130, 21), 16, Kit.GREEN, Kit.RIGHT) end
+	end
 end
 
 local picks = {}
+local WISH_ICON = { Eternal = "namek", VariantUp = 10, Potions = "potion:NamekWater", Riches = 2, Shards = 5, Senzu = "senzu" }
 function builders.Porunga()
 	local P = C.Porunga
-	header("🐉 Porunga - the Namekian Eternal Dragon grants 3 wishes")
-	local r = row(70, RGB(24, 40, 30))
+	local r = row(86, Kit.BTN_GREEN, life.Namek >= P.need)
 	for i = 1, P.need do
-		local on = i <= life.Namek
-		local ball = frame(r, UDim2.fromOffset(44, 44), UDim2.fromOffset(14 + (i - 1) * 52, 13), on and RGB(90, 230, 110) or RGB(40, 50, 44), 22)
-		PanelStyle.stroke(ball, on and RGB(255, 240, 150) or RGB(70, 80, 72), 2)
-		label(ball, on and "★" or "", UDim2.fromScale(1, 1), nil, RGB(200, 40, 40))
+		Kit.glyph(r, UDim2.new(0, 14 + (i - 1) * 62, 0, 15), UDim2.fromOffset(56, 56), i <= life.Namek and "namek" or "namek:off")
 	end
-	label(r, life.Namek .. "/" .. P.need, UDim2.fromOffset(80, 30), UDim2.new(1, -94, 0, 20), RGB(150, 255, 160))
-	label(row(26, RGB(30, 26, 44)), "Namek balls: Frieza Force wins, Tower bosses, gifts, weekly training, sagas, codes",
-		UDim2.new(1, -16, 1, -6), UDim2.fromOffset(8, 3), RGB(200, 220, 200))
-	local grid = Instance.new("Frame")
-	grid.BackgroundTransparency = 1
-	grid.Size = UDim2.new(1, -8, 0, 2 * 92)
-	grid.LayoutOrder = nextOrder()
-	grid.Parent = body
-	local gl = Instance.new("UIGridLayout")
-	gl.CellSize = UDim2.new(1 / 3, -6, 0, 86)
-	gl.CellPadding = UDim2.fromOffset(8, 6)
-	gl.Parent = grid
-	local cards = {}
-	local function paint()
-		for id, c in pairs(cards) do
-			local on = table.find(picks, id) ~= nil
-			c.BackgroundColor3 = on and RGB(40, 90, 55) or DARK
-			c.UIStroke.Color = on and RGB(120, 255, 150) or RGB(70, 70, 90)
+	Kit.text(r, math.min(life.Namek, P.need) .. " / " .. P.need, UDim2.new(1, -190, 0, 13), UDim2.fromOffset(174, 34), 30, Kit.GREEN, Kit.RIGHT)
+	Kit.text(r, "Namek Balls", UDim2.new(1, -190, 0, 49), UDim2.fromOffset(174, 20), 16, Kit.MUTED, Kit.RIGHT)
+	local title = section("Pick " .. P.wishes .. " wishes", 10, Kit.GOLD)
+	local grid = gridOf(2 * 104 - 8, 96)
+	for i, w in ipairs(P.Wishes) do
+		local holder = Instance.new("Frame")
+		holder.BackgroundTransparency = 1
+		holder.LayoutOrder = i
+		holder.Parent = grid
+		local function paint()
+			title.Text = #picks .. " / " .. P.wishes .. " picked"
+			local on = table.find(picks, w.id) ~= nil
+			Kit.clear(holder)
+			local c = Kit.card(holder, UDim2.new(), UDim2.fromScale(1, 1), on and Kit.GREEN or RGB(75, 160, 255), on)
+			Kit.slot(c, UDim2.fromOffset(10, 10), 46, RGB(60, 190, 120), WISH_ICON[w.id] or 10, w.icon)
+			Kit.text(c, w.name, UDim2.fromOffset(64, 9), UDim2.new(1, on and -104 or -72, 0, 24), 19, on and Kit.GREEN or Kit.WHITE, Kit.LEFT)
+			Kit.text(c, w.desc, UDim2.fromOffset(64, 35), UDim2.new(1, -74, 0, 54), 14, Kit.MUTED, Kit.LEFT).TextYAlignment = Enum.TextYAlignment.Top
+			if on then Kit.glyph(c, UDim2.new(1, -35, 0, 7), UDim2.fromOffset(28, 28), "check") end
+			Kit.hit(c, function()
+				local at = table.find(picks, w.id)
+				if at then table.remove(picks, at)
+				elseif #picks < P.wishes then table.insert(picks, w.id)
+				else toast("Pick only " .. P.wishes .. " wishes") return end
+				paint()
+			end)
 		end
+		paint()
 	end
-	for _, w in ipairs(P.Wishes) do
-		local c = Instance.new("TextButton")
-		c.Text = ""
-		c.AutoButtonColor = true
-		c.BackgroundColor3 = DARK
-		c.Parent = grid
-		PanelStyle.corner(c, 12)
-		PanelStyle.stroke(c, RGB(70, 70, 90), 2)
-		label(c, w.icon .. " " .. w.name, UDim2.new(1, -10, 0, 24), UDim2.fromOffset(5, 6), RGB(150, 255, 170))
-		label(c, w.desc, UDim2.new(1, -10, 0, 44), UDim2.fromOffset(5, 34), RGB(210, 210, 230))
-		cards[w.id] = c
-		c.MouseButton1Click:Connect(function()
-			local i = table.find(picks, w.id)
-			if i then table.remove(picks, i)
-			elseif #picks < P.wishes then table.insert(picks, w.id)
-			else toast("Pick only " .. P.wishes .. " wishes") end
-			paint()
-		end)
-	end
-	paint()
-	local br = row(54, RGB(20, 34, 26))
-	local b = button(br, "", UDim2.new(1, -16, 1, -12), UDim2.fromOffset(8, 6), RGB(60, 190, 90))
+	local holder = Instance.new("Frame")
+	holder.BackgroundTransparency = 1
+	holder.Size = UDim2.new(1, 0, 0, 56)
+	holder.LayoutOrder = nextOrder()
+	holder.Parent = body
+	local b = Kit.button(holder, "", UDim2.fromScale(0.15, 0.04), UDim2.fromScale(0.7, 0.88), Kit.BTN_OFF)
+	b.Text = "Summon Porunga"
 	table.insert(timers, function()
 		local wait = life.PorungaReady - now()
-		if life.Namek < P.need then b.Text = "Need " .. P.need .. " Namek Dragon Balls (" .. life.Namek .. "/" .. P.need .. ")"
-		elseif wait > 0 then b.Text = "Porunga is resting... " .. clock(wait)
-		else b.Text = "TAKKARAPUTO! Summon Porunga (" .. #picks .. "/" .. P.wishes .. " wishes)" end
+		local ready = false
+		if life.Namek < P.need then b.Text = "Need " .. (P.need - life.Namek) .. " more Namek Ball" .. (P.need - life.Namek == 1 and "" or "s")
+		elseif wait > 0 then b.Text = "Porunga rests for " .. clock(wait)
+		else b.Text = "Summon Porunga!" ready = true end
+		b.BackgroundColor3 = ready and Kit.BTN_GREEN or Kit.BTN_OFF
 	end)
-	b.MouseButton1Click:Connect(function()
+	b.Activated:Connect(function()
 		if #picks ~= P.wishes then toast("Pick " .. P.wishes .. " different wishes") return end
 		local res = request("PorungaWish", picks)
 		if res and res.ok then
@@ -564,29 +637,32 @@ function builders.Porunga()
 end
 
 function builders.Codes()
-	header("🔑 Redeem a code")
-	local r = row(64)
+	local r = row(150, Kit.GOLD)
+	Kit.slot(r, UDim2.fromOffset(14, 14), 58, RGB(255, 170, 50), "key", "")
+	Kit.text(r, "Got a code?", UDim2.fromOffset(86, 14), UDim2.new(1, -100, 0, 31), 26, Kit.WHITE, Kit.LEFT)
+	Kit.text(r, "Type it below to get free rewards.", UDim2.fromOffset(86, 47), UDim2.new(1, -100, 0, 21), 16, Kit.MUTED, Kit.LEFT)
 	local box = Instance.new("TextBox")
-	box.Size = UDim2.new(1, -170, 0, 44)
-	box.Position = UDim2.fromOffset(10, 10)
-	box.BackgroundColor3 = RGB(20, 16, 30)
-	box.TextColor3 = Color3.new(1, 1, 1)
-	box.PlaceholderText = "Enter code..."
-	box.PlaceholderColor3 = RGB(130, 130, 150)
+	box.Name = "CodeBox"
+	box.Position = UDim2.fromOffset(16, 88)
+	box.Size = UDim2.new(1, -190, 0, 46)
+	box.BackgroundColor3 = Kit.INK
+	box.TextColor3 = Kit.WHITE
+	box.PlaceholderText = "Enter code"
+	box.PlaceholderColor3 = RGB(130, 140, 180)
 	box.Font = Enum.Font.FredokaOne
-	box.TextScaled = true
+	box.TextSize = 24
 	box.Text = ""
 	box.ClearTextOnFocus = false
+	box.ZIndex = 5
 	box.Parent = r
-	PanelStyle.corner(box, 10)
-	local b = button(r, "REDEEM", UDim2.fromOffset(140, 44), UDim2.new(1, -150, 0, 10), RGB(255, 170, 40))
-	b.MouseButton1Click:Connect(function()
+	PanelStyle.corner(box, 11)
+	PanelStyle.stroke(box, RGB(95, 110, 180), 2)
+	local b = Kit.button(r, "Redeem", UDim2.new(1, -162, 0, 88), UDim2.fromOffset(146, 46), Kit.BTN_GREEN)
+	b.Activated:Connect(function()
 		if box.Text == "" then return end
 		local res = request("CodeRedeem", box.Text)
 		if res and res.ok then box.Text = "" granted(res) end
 	end)
-	label(row(30, RGB(30, 26, 44)), "Codes are shared on our group and in updates. Each code works once.",
-		UDim2.new(1, -16, 1, -8), UDim2.fromOffset(8, 4), RGB(200, 200, 220))
 end
 
 -- render: tab dəyişəndə və ya data imzası dəyişəndə yenidən qurulur (taymerlər ayrıca yenilənir)
@@ -598,14 +674,31 @@ function render(force: boolean?)
 	elseif tab == "Mutations" then
 		sig = tostring(workspace:GetAttribute("SKY_Event")) .. tostring(workspace:GetAttribute("SKY_Until"))
 	else
-		local ok, j = pcall(HttpService.JSONEncode, HttpService, {
-			life.Potions, life.PlayClaimed, life.Daily, life.Weekly, life.Ach, life.Namek, life.PorungaReady, life.Bond,
-			life.DailyAll, life.WeeklyAll, tab == "Gifts" and math.floor(income) or 0,
-			tab == "Gifts" and math.floor(playNow() / 60) or 0, -- dəqiqədə bir: düymə rəngi
-		})
+		-- yalnız bu tabın görünüşünü dəyişən şeylər (rəqəmlər taymerlə yenilənir, siyahı hər saniyə qurulmur)
+		local parts = {}
+		if tab == "Gifts" then
+			parts = { life.PlayClaimed, fmt(income * 60), math.floor(playNow() / 60) } -- dəqiqədə bir: hazır olan hədiyyə
+		elseif tab == "Roshi" then
+			parts = { tostring(life.DailyAll), tostring(life.WeeklyAll), fmt(income * 60) }
+			for _, set in ipairs({ life.Daily or {}, life.Weekly or {} }) do
+				for _, m in ipairs(set) do table.insert(parts, { m.id, m.goal, tostring(m.done), m.prog >= m.goal }) end
+			end
+		elseif tab == "Sagas" then
+			for _, a in ipairs(C.Achievements) do
+				local s = life.Ach[a.id]
+				table.insert(parts, s and (s.claimed and 2 or (s.prog >= a.goal and 1)) or 0)
+			end
+		elseif tab == "Potions" then
+			parts = { life.Potions, life.Bond or 0 }
+		elseif tab == "Links" then
+			parts = { life.Links or {} }
+		else
+			parts = { life.Namek }
+		end
+		local ok, j = pcall(HttpService.JSONEncode, HttpService, parts)
 		sig = ok and j or tostring(os.clock())
 	end
-	sig = tab .. sig
+	sig = tab .. sig .. "x" .. Config.KiMult()
 	if not force and sig == lastSig then return end
 	lastSig = sig
 	local scroll = body.CanvasPosition
@@ -646,7 +739,8 @@ task.spawn(function()
 					break
 				end
 			end
-			if n.Gifts > 0 then
+			hudBtn:SetAttribute("Ready", total > 0)
+			if total > 0 then
 				hudIcon.Text = "🎁"
 				hudSub.Text = "CLAIM!"
 				hudSub.TextColor3 = RGB(255, 232, 95)
@@ -655,9 +749,17 @@ task.spawn(function()
 				hudSub.Text = clock(nextLeft)
 				hudSub.TextColor3 = RGB(255, 252, 235)
 			else
-				hudIcon.Text = "📜"
-				hudSub.Text = "Quests"
-				hudSub.TextColor3 = RGB(255, 252, 235)
+				-- bugünkü hədiyyələrin hamısı açılıb: "Quests" ilə yeni hədiyyələrə qalan vaxt növbələşir
+				local reset = tonumber(life.DayEnds) and (tonumber(life.DayEnds) - now()) or nil
+				if reset and reset > 0 then
+					hudIcon.Text = "🎁"
+					hudSub.Text = clock(reset)
+					hudSub.TextColor3 = RGB(190, 220, 255)
+				else
+					hudIcon.Text = "📜"
+					hudSub.Text = "Done"
+					hudSub.TextColor3 = RGB(255, 252, 235)
+				end
 			end
 			-- pill-lər
 			local t = now()
@@ -702,6 +804,18 @@ if PorungaSummon then
 		local hrp = who and who.Character and who.Character:FindFirstChild("HumanoidRootPart")
 		local folder = Instance.new("Folder")
 		folder.Name = "PorungaFX"
+		local GameAudio = require(Shared:WaitForChild("GameAudio"))
+		if mine then
+			local score = GameAudio.scene("Porunga")
+			score:bind(folder)
+			score:music("shenron", { fade = 1.5 })
+			score:loop("wind", { vol = 1.2, fade = 1.5 })
+			score:sfx("thunder")
+			task.delay(1.2, function() score:sfx("dragonRoar", { pitch = 0.88 }) end)
+			task.delay(4, function() score:sfx("gong") score:sfx("sparkle") end)
+		elseif hrp then
+			GameAudio.sfx("lightning", { pos = hrp.Position, world = true })
+		end
 		folder.Parent = workspace
 		local dragon
 		if hrp then

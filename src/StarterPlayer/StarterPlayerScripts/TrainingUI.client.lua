@@ -524,7 +524,8 @@ closeBtn.Activated:Connect(function()
 end)
 
 game:GetService("ProximityPromptService").PromptTriggered:Connect(function(prompt)
-	if prompt.Name == "OpenTraining" and not win.Visible then
+	if prompt.Name == "OpenFighters" then win.Visible=false return end
+ if prompt.Name == "OpenTraining" and not win.Visible then
 		win.Visible = true
 		for j = 1, SLOTS do
 			if not state.training[tostring(j)] then selectedSlot = j break end

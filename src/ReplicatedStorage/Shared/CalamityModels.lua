@@ -294,7 +294,7 @@ end
 -- Mesh dəyişsə (başqa MeshId) şablon olduğu kimi qalır: yeni mesh üçün nöqtələri yenidən ölçmək lazımdır.
 local FACE_PARTS = {
 	EyeWhite = true, LashTop = true, LashBot = true, Brow = true, EyeRim = true, Iris = true, Pupil = true,
-	EyeShine = true, MouthMain = true, MouthSmirk = true,
+	EyeShine = true, MouthMain = true, MouthSmirk = true, MouthCover = true,
 }
 local FACES: { [string]: any } = {
 	Zamasu = {
@@ -302,16 +302,22 @@ local FACES: { [string]: any } = {
 		pos = V(0.10889, 6.37675, -0.26586), size = V(2.68943, 2.56044, 2.06617),
 		eyes = { { p = V(0.29, 5.86, -1.025), n = V(0.33, -0.14, -0.93) }, { p = V(-0.29, 5.86, -1.018), n = V(-0.33, -0.14, -0.93) } },
 		w = 0.42, h = 0.18, tilt = 0.18, iris = 0.135, white = RGB(250, 252, 255), lash = RGB(24, 28, 40), irisC = RGB(120, 132, 168),
-		-- sol gözün teksturadakı uzanmış izi
-		patch = { { p = V(-0.6, 5.9, -0.84), n = V(-0.68, -0.1, -0.72) } },
-		patchSize = V(0.34, 0.27, 0.1), skin = RGB(136, 168, 106),
+		-- teksturadakı gözlər simmetrik deyil (x +0.21 / -0.39): hər ikisi dəri ilə örtülür, yeni gözlər lift qədər önə çıxır
+		patch = {
+			{ p = V(0.2, 5.88, -1.04), n = V(0.2, -0.1, -0.97), s = V(0.5, 0.25, 0.16), roll = -0.08 },
+			{ p = V(-0.54, 5.95, -0.935), n = V(-0.5, -0.08, -0.86), s = V(0.8, 0.27, 0.16), roll = 0.2 },
+			{ p = V(-0.76, 6, -0.74), n = V(-0.8, -0.05, -0.6), s = V(0.32, 0.17, 0.16), roll = 0.5 },
+		},
+		patchOut = 0.03, lift = 0.035, skin = RGB(136, 168, 106),
 	},
 	-- 2-ci import (19.12): 180° tərs gəlib, ayaq mesh-lərində yad çubuqlar var (ayaqlar Rosé modelindən götürülür)
 	GokuBlack2 = {
 		mesh = "rbxassetid://109230354625507", flip = true, legsFrom = "GokuBlackRose", socket = 0.74,
 		pos = V(0.01221, 6.83185, 0.02869), size = V(2.81916, 3.06782, 2.93825),
-		eyes = { { p = V(0.33, 6.08, -0.935), n = V(0.47, -0.08, -0.88) }, { p = V(-0.35, 6.08, -0.925), n = V(-0.47, -0.08, -0.88) } },
-		iris = 0.13, irisC = RGB(48, 44, 58),
+		face = {
+			scale = 1.12, center = V(0, 6.24, 0), hairOffset = V(0, 0.32, 0.28), hairScale = V(0.88, 1, 0.92),
+			skin = RGB(216, 178, 144), brow = RGB(22, 20, 26), iris = RGB(58, 52, 78), hair = RGB(30, 28, 44),
+		},
 	},
 	GokuBlack = {
 		-- göz ağı və qaşlar teksturada düzgün çəkilib: yalnız bəbəklər
@@ -324,15 +330,65 @@ local FACES: { [string]: any } = {
 	GokuBlackRose = {
 		mesh = "rbxassetid://84406456805371",
 		pos = V(0.0623, 6.84063, 0.03881), size = V(2.8891, 3.15799, 2.73477),
-		eyes = { { p = V(0.29, 6.04, -0.885), n = V(0.384, -0.08, -0.92) }, { p = V(-0.29, 6.04, -0.888), n = V(-0.384, -0.08, -0.92) } },
-		w = 0.36, h = 0.18, tilt = 0.2, iris = 0.135, white = RGB(252, 252, 255), lash = RGB(20, 16, 24), irisC = RGB(150, 138, 178),
+		face = {
+			scale = 1.12, center = V(0, 6.24, 0), hairOffset = V(0, 0.32, 0.2), hairScale = V(0.86, 1, 0.92),
+			skin = RGB(204, 172, 156), brow = RGB(214, 92, 156), iris = RGB(138, 130, 172), hair = RGB(226, 140, 200), hairTop = true,
+		},
 		handSkin = RGB(196, 177, 159), handZ = { R = -0.07, L = 0.05 },
-		brow = RGB(236, 96, 172), mouth = { p = V(0.02, 5.62, -0.872), n = V(0.02, -0.15, -0.99) },
-		-- teksturadakı köhnə gözlər üzün yanındadır: dəri rəngli örtük
-		patch = { { p = V(0.55, 6.27, -0.74), n = V(0.72, -0.04, -0.69) }, { p = V(-0.55, 6.27, -0.725), n = V(-0.72, -0.04, -0.69) } },
-		patchSize = V(0.54, 0.42, 0.08), skin = RGB(200, 179, 168),
 	},
 }
+
+-- Mesh başın teksturadakı üzü korlanıb (cızıqlar, ikinci göz / ağız, yanaqda sırğa). f.face olanda üz intro cutscene-dəki
+-- Vegeta üslubunda (SacrificeModels asterFace: yumru baş, maili kəskin gözlər) yenidən qurulur, mesh baş isə
+-- yalnız saç kimi qalır: hairOffset / hairScale onu elə çəkir ki, öz üzü yumru başın içində gizlənsin.
+local BODY_BULK = V(1.16, 1, 1.12)
+local SHADE = 0.68
+local function roundFace(m: Model, head: BasePart, face: any)
+	head.Size *= face.hairScale
+	head.CFrame += face.hairOffset
+	local INK = RGB(18, 16, 28)
+	local MOUTH = RGB(84, 28, 34)
+	local GOLD = RGB(230, 190, 70)
+	local k, skin = face.scale, face.skin
+	local shade = skin:Lerp(INK, 0.18)
+	local function P(name: string, size: Vector3, cf: CFrame, color: Color3, props: { [string]: any }?, class: string?): BasePart
+		local p = newPart(m, name, size * k, cf.Rotation + face.center + cf.Position * k, color, with({ CastShadow = false }, props), class)
+		p:SetAttribute("Bone", "Head")
+		return p
+	end
+	local function S(name: string, size: Vector3, cf: CFrame, color: Color3, props: { [string]: any }?)
+		local sm = Instance.new("SpecialMesh")
+		sm.MeshType = Enum.MeshType.Sphere
+		sm.Parent = P(name, size, cf, color, props)
+	end
+	local at = CFrame.new
+	S("Head", V(1.66, 2, 1.54), at(0, 0.13, 0.02), skin) -- tək ellipsoid: bir neçəsi üst-üstə yanaqda zolaq salırdı
+	S("HeadChin", V(0.78, 0.5, 0.68), at(0, -0.6, -0.23), skin)
+	-- mesh saç başın yalnız ön-üstünü örtür: arxa/yan (və Rosé-də alın üstü) keçəl qalmasın
+	S("HairBack", V(1.62, 2, 1.5), at(0, 0.05, 0.3), face.hair)
+	if face.hairTop then S("HairTop", V(1.56, 0.9, 1.5), at(0, 0.7, 0.05), face.hair) end
+	P("Nose", V(0.1, 0.23, 0.15), at(0, -0.1, -0.74) * A(0.16, 0, 0), shade, nil, "WedgePart")
+	P("Mouth", V(0.26, 0.042, 0.06), at(0.03, -0.43, -0.625) * A(0.3, 0, 0.1), MOUTH)
+	P("MouthSmirk", V(0.11, 0.04, 0.06), at(-0.135, -0.42, -0.615) * A(0.3, 0.2, -0.5), MOUTH)
+	for _, sx in ipairs({ -1, 1 }) do
+		local yaw = A(0, -0.26 * sx, 0)
+		local eh, slant = 0.16, 0.22
+		local e = at(0.33 * sx, 0, -0.7) * yaw
+		P("EyeTop", V(0.42, 0.06, 0.055), e * at(0.01 * sx, eh * 0.56, -0.008) * A(0, 0, (slant + 0.06) * sx), INK)
+		P("EyeBot", V(0.32, 0.022, 0.05), e * at(0, -eh * 0.52, -0.005) * A(0, 0, slant * 0.35 * sx), INK)
+		P("EyeWhite", V(0.35, eh, 0.05), e * A(0, 0, slant * sx), RGB(246, 246, 250))
+		S("Iris", V(0.155, eh * 0.94, 0.062), e * at(-0.02 * sx, -0.005, -0.016), face.iris)
+		S("Pupil", V(0.07, 0.085, 0.062), e * at(-0.02 * sx, -0.005, -0.026), INK)
+		S("EyeShine", V(0.046, 0.046, 0.045), e * at(0.034 * sx, 0.034, -0.036), RGB(255, 255, 255))
+		P("Brow", V(0.46, 0.095, 0.08), at(0.31 * sx, 0.2, -0.7) * yaw * A(0, 0, 0.4 * sx), face.brow)
+		S("Ear", V(0.21, 0.45, 0.3), at(0.81 * sx, -0.02, 0.04) * A(0, 0, -0.1 * sx), skin)
+		S("EarIn", V(0.11, 0.25, 0.16), at(0.85 * sx, -0.03, 0), shade)
+	end
+	-- Potara sırğası: sol qulağın mərcəyindən asılır
+	S("PotaraStud", V(0.09, 0.09, 0.09), at(-0.84, -0.24, 0.03), GOLD)
+	P("PotaraHook", V(0.035, 0.1, 0.035), at(-0.85, -0.31, 0.03), GOLD, { Material = Enum.Material.Metal })
+	S("Potara", V(0.19, 0.22, 0.19), at(-0.85, -0.45, 0.03), RGB(60, 205, 110), { Material = Enum.Material.Glass, Reflectance = 0.15 })
+end
 
 local function fitFace(m: Model, name: string)
 	local head = m:FindFirstChild("head_geom", true)
@@ -394,28 +450,52 @@ local function fitFace(m: Model, name: string)
 			p:SetAttribute("Bone", "UArm" .. side)
 		end
 	end
+	if f.face then
+		-- bədən enləndirilir (baş yox): boss arıq görünməsin
+		for _, d in ipairs(m:GetDescendants()) do
+			local b = d:IsA("BasePart") and d:GetAttribute("Bone")
+			if b and b ~= "Head" then
+				d.Size *= BODY_BULK
+				d.CFrame = d.CFrame.Rotation + d.Position * BODY_BULK
+			end
+		end
+		roundFace(m, head, f.face)
+		-- arena işığı güclüdür: açıq rənglər (üz, əl, paltar) ağappaq yanmasın
+		for _, d in ipairs(m:GetDescendants()) do
+			if d:IsA("BasePart") and d.Material ~= Enum.Material.Neon and d.Name ~= "EyeWhite"
+				and d.Name ~= "HandCover" and not d.Name:find("^Hair") then -- bunlar teksturalı mesh-in rənginə uyğundur
+				local c = d.Color
+				d.Color = Color3.new(c.R * SHADE, c.G * SHADE, c.B * SHADE)
+			end
+		end
+		return
+	end
 	for _, e in ipairs(f.patch or {}) do
-		blob("FacePatch", e, 0, 0, f.patchSize, 0.016, 0, f.skin)
+		blob("FacePatch", e, 0, 0, e.s or f.patchSize, f.patchOut or 0.016, e.roll or 0, f.skin)
 	end
-	if f.mouth then
-		blob("MouthMain", f.mouth, 0, 0, V(0.2, 0.032, 0.06), 0.02, 0, f.lash)
-		blob("MouthSmirk", f.mouth, 0.1, 0.018, V(0.09, 0.028, 0.06), 0.018, 0.5, f.lash)
-	end
+	local lift = f.lift or 0
 	for _, e in ipairs(f.eyes) do
 		local sx = e.p.X > 0 and 1 or -1
 		local i = f.iris
 		if f.white then
-			blob("EyeWhite", e, 0, 0, V(f.w, f.h, 0.08), 0.02, f.tilt * sx, f.white)
-			blob("LashTop", e, 0.01 * sx, f.h * 0.4, V(f.w * 1.1, 0.075, 0.09), 0.034, f.tilt * sx, f.lash)
-			blob("LashBot", e, 0, -f.h * 0.46, V(f.w * 0.72, 0.026, 0.08), 0.024, f.tilt * sx, f.lash)
+			blob("EyeWhite", e, 0, 0, V(f.w, f.h, 0.08), 0.02 + lift, f.tilt * sx, f.white)
+			blob("LashTop", e, 0.01 * sx, f.h * 0.4, V(f.w * 1.1, 0.075, 0.09), 0.034 + lift, f.tilt * sx, f.lash)
+			blob("LashBot", e, 0, -f.h * 0.46, V(f.w * 0.72, 0.026, 0.08), 0.024 + lift, f.tilt * sx, f.lash)
 		end
-		if f.brow then
-			blob("Brow", e, 0.01 * sx, f.h * 0.46 + 0.1, V(f.w * 1.15, 0.085, 0.1), 0.04, (f.tilt + 0.12) * sx, f.brow)
-		end
-		blob("Iris", e, -0.02 * sx, 0, V(i, i * 1.08, 0.03), 0.034, 0, f.irisC)
-		blob("Pupil", e, -0.02 * sx, 0, V(i * 0.5, i * 0.56, 0.02), 0.038, 0, RGB(12, 12, 16))
-		blob("EyeShine", e, -0.02 * sx + i * 0.2, i * 0.24, V(i * 0.26, i * 0.26, 0.014), 0.042, 0, RGB(255, 255, 255), true)
+		blob("Iris", e, -0.02 * sx, 0, V(i, i * 1.08, 0.03), 0.034 + lift, 0, f.irisC)
+		blob("Pupil", e, -0.02 * sx, 0, V(i * 0.5, i * 0.56, 0.02), 0.038 + lift, 0, RGB(12, 12, 16))
+		blob("EyeShine", e, -0.02 * sx + i * 0.2, i * 0.24, V(i * 0.26, i * 0.26, 0.014), 0.042 + lift, 0, RGB(255, 255, 255), true)
 	end
+end
+
+-- mesh-lər əvvəlcədən yüklənsin: yoxsa boss çıxanda baş görünmür, gözlər havada qalır
+if game:GetService("RunService"):IsClient() then
+	task.spawn(function()
+		local folder = ReplicatedStorage:WaitForChild("GokuBlackMeshes", 60)
+		if folder then
+			pcall(function() game:GetService("ContentProvider"):PreloadAsync(folder:GetDescendants()) end)
+		end
+	end)
 end
 
 local function fromTemplate(name: string): Model?

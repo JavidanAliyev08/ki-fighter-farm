@@ -15,6 +15,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local JointPose = require(Shared:WaitForChild("JointPose")) -- AnimationConstraint / Motor6D pozaları
 local F = require(Shared:WaitForChild("FlightConfig"))
 local VisualSettings = require(Shared:WaitForChild("VisualSettings"))
+local GameAudio = require(Shared:WaitForChild("GameAudio"))
 local Vfx = require(Shared:WaitForChild("Vfx"))
 local CameraShake = require(Shared:WaitForChild("CameraShake"))
 local remote = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("Flight") :: RemoteEvent
@@ -309,6 +310,7 @@ local function flyDash()
 	s.dashDir = dir.Unit
 	s.dashUntil = os.clock() + F.DashTime
 	ring(s.root.Position, Color3.new(1, 1, 1), 9, s.dashDir)
+	GameAudio.sfx("dash", { world = true })
 	Vfx.burst("streak", s.root.Position - s.dashDir, F.Colors.Aura, 10)
 	local boost = s.aura:FindFirstChild("Boost") :: ParticleEmitter?
 	if boost then boost:Emit(18) end
@@ -364,6 +366,7 @@ RunService.Heartbeat:Connect(function(dt)
 	-- Ki Boost başlayanda: səs səddi halqası + yüngül titrəmə
 	if boosting and not s.boosting and t - (s.boomAt or 0) > 0.6 then
 		s.boomAt = t
+		GameAudio.sfx("sonicBoom", { vol = 0.7, world = true })
 		ring(pos, F.Colors.Boost, 14, dir)
 		Vfx.burst("streak", pos, F.Colors.Boost, 12)
 		CameraShake.add(0.45, 0.3)

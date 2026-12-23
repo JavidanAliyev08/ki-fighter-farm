@@ -92,7 +92,7 @@ win.Size = UDim2.fromOffset(840, 540)
 win.BackgroundColor3 = Color3.fromRGB(44, 34, 70)
 win.Visible = false
 win.Parent = holder
-local header = PanelStyle.window(win, TEAL, "Master Orun • Fusion", "🕺")
+local header = PanelStyle.window(win, TEAL, "Piccolo • Fusion", "🕺")
 local closeBtn = button(header, "X", UDim2.fromOffset(42, 40), UDim2.new(1, -48, 0, 4), Color3.fromRGB(230, 70, 70))
 
 -- sol: siyahı
@@ -181,7 +181,7 @@ local function incomeOf(it): number
 	return Config.ItemBaseIncome(it) * RankConfig.Mult(it.rank) * ZenkaiConfig.FighterIncomeMult(it.zk) * WeaponConfig.KiMult(it.weapon) * TraitConfig.KiMult(it.trait)
 end
 local function statText(it): string
-	return ("⚔ %s  +%s/s"):format(fmt(TowerConfig.ItemPower(it)), fmt(incomeOf(it)))
+	return ("⚔ %s  +%s/s"):format(fmt(TowerConfig.ItemPower(it)), Config.FormatKi(math.floor(incomeOf(it))))
 end
 -- bu id-nin nüsxələri, güclüdən zəifə
 local function copies(id: string?)
@@ -303,7 +303,7 @@ render = function(force: boolean?)
 	if uid and not (state.inventory[uid] and state.inventory[uid].parts) then selected, uid = nil, nil end
 	if not selected then selected = FusionConfig.List[1].id end
 	-- data hər saniyə gəlir: yalnız dəyişəndə yenidən qur
-	local sig = { tostring(selected), tostring(state.learned), tostring(state.balls), tostring(state.shards), fmt(state.coins) }
+	local sig = { tostring(selected), tostring(state.learned), tostring(state.balls), tostring(state.shards), fmt(state.coins), "x" .. Config.KiMult() }
 	for u, it in pairs(state.inventory) do
 		table.insert(sig, u .. it.id .. (it.level or 1) .. (it.zk or 0) .. tostring(it.variant) .. tostring(it.rank) .. tostring(it.weapon) .. tostring(it.trait) .. (it.htcY or 0))
 	end
@@ -354,7 +354,7 @@ render = function(force: boolean?)
 		goBtn.Text = "FU-SION-HA!"
 		goBtn.BackgroundColor3 = all and TEAL or GREY
 	else
-		goBtn.Text = "LEARN  " .. fmt(FusionConfig.LearnCost) .. " " .. Config.CurrencyName
+		goBtn.Text = "LEARN  " .. Config.FormatKi(FusionConfig.LearnCost) .. " " .. Config.CurrencyName
 		goBtn.BackgroundColor3 = state.coins >= FusionConfig.LearnCost and TEAL or GREY
 	end
 end
@@ -400,7 +400,7 @@ goBtn.Activated:Connect(function()
 	local _, all, msg, a, b = check(r)
 	if not all then status.Text = msg or "Not ready yet" return end
 	local names = Config.DisplayName(r.a, a.it.variant) .. (b and " and " .. Config.DisplayName(r.b, b.it.variant) or "")
-	ConfirmDialog.ask(("Fuse %s into %s? They become one fighter. Master Orun can split them later."):format(names, FusionConfig.NameOf(r.to)), function()
+	ConfirmDialog.ask(("Fuse %s into %s? They become one fighter. Piccolo can split them later."):format(names, FusionConfig.NameOf(r.to)), function()
 		local res = request("FusionDance", r.id, a.uid, b and b.uid)
 		if res and res.ok then
 			selected = "uid:" .. res.uid

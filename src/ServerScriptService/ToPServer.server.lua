@@ -3,6 +3,7 @@
 -- ring-out döyüşü (oyunçular + Pride Trooper botları). Remotes.ToP: client -> server "Hit" (baxış istiqaməti);
 -- server -> client "Knock" (sürət), "End" (nəticə). Vəziyyət: workspace atributları ToP_State / ToP_At / ToP_Alive / ToP_Ends.
 -- Oyunçu atributu ToP = "Fight" (döyüşdə). Admin: ServerStorage.ToPAdmin:Invoke(player, "start" | "join").
+local GameConfig = require(game:GetService("ReplicatedStorage"):WaitForChild("Shared"):WaitForChild("GameConfig"))
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ServerStorage = game:GetService("ServerStorage")
@@ -172,8 +173,8 @@ local function endMatch()
 			api("AddKi", p, ki)
 			if won then api("AddTraitShards", p, C.Reward.winShards) end
 			remote:FireClient(p, "End", { won = won, kos = e.kos, ki = ki, shards = won and C.Reward.winShards or 0, survivors = #winners, bots = botsLeft })
-			Notify.Send(p, won and ("🏆 You SURVIVED the Tournament of Power! +" .. ki .. " Ki, +" .. C.Reward.winShards .. " Trait Shards")
-				or ("Tournament of Power over. +" .. ki .. " Ki for fighting (" .. e.kos .. " knockouts)"), won and "success" or "info")
+			Notify.Send(p, won and ("🏆 You SURVIVED the Tournament of Power! +" .. GameConfig.FormatKi(ki, p) .. " Ki, +" .. C.Reward.winShards .. " Trait Shards")
+				or ("Tournament of Power over. +" .. GameConfig.FormatKi(ki, p) .. " Ki for fighting (" .. e.kos .. " knockouts)"), won and "success" or "info")
 			local wasIn = p:GetAttribute("ToP") == "Fight"
 			p:SetAttribute("ToP", nil)
 			if wasIn and rootOf(p) then sendTo(p, homeCF()) end

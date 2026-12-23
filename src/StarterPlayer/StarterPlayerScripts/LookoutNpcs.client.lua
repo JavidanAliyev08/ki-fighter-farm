@@ -1,6 +1,6 @@
 -- LocalScript: StarterPlayer/StarterPlayerScripts/LookoutNpcs
 -- Kami's Lookout NPC-ləri (Shared/LookoutNpcs): yalnız oyunçu yaxındadırsa qurulur və canlandırılır.
--- Server (KamiLookout.server.lua) "Orun" / "Lumi" modelində görünməz kök + prompt saxlayır; görünən bədən buradadır.
+-- Server (KamiLookout.server.lua) "Piccolo" / "Gohan" modelində görünməz kök + prompt saxlayır; görünən bədən buradadır.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local Players = game:GetService("Players")

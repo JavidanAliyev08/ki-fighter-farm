@@ -3,11 +3,13 @@
 -- əsgərlər bitəndə Golden Frieza çıxır. Remotes.Invasion: client -> server "Hit"; server -> hamı "Blast" (from, to), "Hit" (pos).
 -- Vəziyyət: workspace atributları INV_State ("Idle"/"Soldiers"/"Frieza"), INV_At (növbəti / bitmə vaxtı), INV_Left, INV_HP, INV_Max.
 -- Admin: ServerStorage.InvasionAdmin:Invoke(player, "start" | "frieza" | "end").
+local GameConfig = require(game:GetService("ReplicatedStorage"):WaitForChild("Shared"):WaitForChild("GameConfig"))
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ServerStorage = game:GetService("ServerStorage")
 
 local E = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("EventConfig")).Invasion
+local Soldiers = require(ReplicatedStorage.Shared:WaitForChild("InvasionSoldiers"))
 local Notify = require(script.Parent:WaitForChild("Modules"):WaitForChild("Notify"))
 
 local remotes = ReplicatedStorage:WaitForChild("Remotes")
@@ -54,27 +56,54 @@ local function groundAt(x: number, z: number, y: number): number
 end
 
 ---------------------------------------------------------------- NPC
+-- Soldiers and Golden Frieza are sculpts from the fighter mesh library (Shared/InvasionSoldiers).
+local RGB = Color3.fromRGB
+local SKINS = { RGB(120, 200, 140), RGB(110, 150, 230), RGB(232, 140, 170), RGB(240, 170, 90), RGB(170, 120, 220), RGB(205, 205, 120) }
+local SUIT = RGB(40, 42, 50)
+local GOLD = RGB(246, 196, 58)
+
+-- the Humanoid only walks and carries the HP bar; InvasionSoldiers.client.lua draws the sculpted body
+local function hideBody(m: Model)
+	for _, d in ipairs(m:GetDescendants()) do
+		if d:IsA("BasePart") then d.Transparency = 1
+		elseif d:IsA("Decal") then d:Destroy() end
+	end
+end
+
 local function makeNpc(name: string, cf: CFrame, frieza: boolean): Model?
+	local skin = SKINS[math.random(#SKINS)]
 	local ok, model = pcall(function()
 		local d = Instance.new("HumanoidDescription")
 		if frieza then
-			d.HeadColor = Color3.fromRGB(255, 215, 90)
-			d.TorsoColor = Color3.fromRGB(255, 205, 70)
-			d.LeftArmColor = Color3.fromRGB(255, 215, 90)
-			d.RightArmColor = Color3.fromRGB(255, 215, 90)
-			d.LeftLegColor = Color3.fromRGB(255, 205, 70)
-			d.RightLegColor = Color3.fromRGB(255, 205, 70)
+			d.HeadColor = GOLD
+			d.TorsoColor = GOLD
+			d.LeftArmColor = GOLD
+			d.RightArmColor = GOLD
+			d.LeftLegColor = GOLD
+			d.RightLegColor = GOLD
 		else
-			d.HeadColor = Color3.fromRGB(130, 200, 140)
-			d.TorsoColor = Color3.fromRGB(230, 230, 240)
-			d.LeftArmColor = Color3.fromRGB(40, 30, 70)
-			d.RightArmColor = Color3.fromRGB(40, 30, 70)
-			d.LeftLegColor = Color3.fromRGB(40, 30, 70)
-			d.RightLegColor = Color3.fromRGB(40, 30, 70)
+			d.HeadColor = skin
+			d.TorsoColor = SUIT
+			d.LeftArmColor = SUIT
+			d.RightArmColor = SUIT
+			d.LeftLegColor = SUIT
+			d.RightLegColor = SUIT
 		end
 		return Players:CreateHumanoidModelFromDescription(d, Enum.HumanoidRigType.R15)
 	end)
 	if not ok or not model then return nil end
+	if frieza then
+		if Soldiers.Ready() then
+			hideBody(model)
+			model:SetAttribute("SoldierBoss", true)
+		end
+	else
+		model:SetAttribute("SoldierElite", name:find("Elite") ~= nil)
+		if Soldiers.Ready() then
+			hideBody(model)
+			model:SetAttribute("SoldierLook", math.random(#Soldiers.Looks))
+		end
+	end
 	model.Name = name
 	local hum = model:FindFirstChildOfClass("Humanoid")
 	if hum then
@@ -92,7 +121,7 @@ local function makeNpc(name: string, cf: CFrame, frieza: boolean): Model?
 		local bb = Instance.new("BillboardGui")
 		bb.Name = "InvBar"
 		bb.Size = UDim2.fromOffset(frieza and 220 or 140, frieza and 44 or 34)
-		bb.StudsOffset = Vector3.new(0, frieza and 4 or 2.6, 0)
+		bb.StudsOffset = Vector3.new(0, frieza and 6.5 or 3.6, 0)
 		bb.AlwaysOnTop = true
 		bb.MaxDistance = 160
 		bb.Parent = head
@@ -138,6 +167,7 @@ local damage: { [Player]: number } = {}
 local lastHit: { [Player]: number } = {}
 local lastReflex: { [Player]: number } = {}
 local endsAt = 0
+local introUntil = 0 -- FriezaCutscene: enemies stand still until the intro is over
 
 local function setState(s: string, at: number?)
 	state = s
@@ -186,13 +216,14 @@ local function finish(won: boolean)
 			local secs = won and (E.baseSeconds + E.shareSeconds * share) or E.baseSeconds * 0.5
 			local ki = math.max(E.minKi, math.floor(inc * secs))
 			api("AddKi", p, ki)
-			Notify.Send(p, won and ("🏆 Golden Frieza retreats! You dealt %d%% of the damage: +%d Ki"):format(math.floor(share * 100 + 0.5), ki)
-				or ("Frieza escaped with his army... +%d Ki for fighting back"):format(ki), won and "success" or "info")
+			Notify.Send(p, won and ("🏆 Golden Frieza retreats! You dealt %d%% of the damage: +%s Ki"):format(math.floor(share * 100 + 0.5), GameConfig.FormatKi(ki, p))
+				or ("Frieza escaped with his army... +%s Ki for fighting back"):format(GameConfig.FormatKi(ki, p)), won and "success" or "info")
 			-- Frieza Namek Dragon Ball-larını ovlayırdı: qalibiyyətdə 10%+ ziyan verən hər kəsə 1 Namek top (FarmLife / Porunga)
 			if won and share >= 0.1 then api("AddNamekBalls", p, 1, "Frieza Force") end
 		end
 	end
 	damage = {}
+	workspace:SetAttribute("INV_Won", won) -- the client lets a beaten boss fall
 	clear()
 	publish()
 	setState("Idle", now() + E.interval)
@@ -228,7 +259,9 @@ local function startInvasion()
 		local m = makeNpc(i % 4 == 0 and "Frieza Force Elite" or "Frieza Soldier", CFrame.new(x, y + 4, z), false)
 		if m then enemies[m] = { hp = hp, max = hp, frieza = false, nextShot = os.clock() + rng:NextNumber(2, 5) } end
 	end
-	endsAt = now() + E.duration
+	introUntil = now() + (E.introTime or 0)
+	endsAt = introUntil + E.duration
+	workspace:SetAttribute("INV_IntroAt", now())
 	setState("Soldiers", endsAt)
 	publish()
 	for _, p in ipairs(Players:GetPlayers()) do
@@ -297,7 +330,7 @@ end)
 
 -- Follow squad (SquadFollow): sahibin fighterləri yaxındakı düşmənə avtomatik zərər vurur (saniyədə 1 dəfə)
 local function squadTick()
-	if state == "Idle" then return end
+	if state == "Idle" or now() < introUntil then return end
 	for _, p in ipairs(Players:GetPlayers()) do
 		local root = rootOf(p)
 		local json = p:GetAttribute("FollowSquad")
@@ -332,6 +365,8 @@ task.spawn(function()
 		else
 			if t >= endsAt then
 				finish(false)
+			elseif t < introUntil then
+				workspace:SetAttribute("INV_At", endsAt)
 			else
 				local clock = os.clock()
 				for m, e in pairs(enemies) do
@@ -348,10 +383,17 @@ task.spawn(function()
 						end
 						if best then
 							local pr = rootOf(best) :: BasePart
-							if bd > 12 then hum:MoveTo(pr.Position) end
+							hum:MoveTo(bd > 12 and pr.Position or r.Position) -- stop in front of the player
 							if clock >= e.nextShot then
 								e.nextShot = clock + (e.frieza and E.friezaShootEvery or E.shootEvery)
-								remote:FireAllClients("Blast", r.Position + Vector3.new(0, 1.5, 0), pr.Position)
+								local from = r.Position + Vector3.new(0, 1.5, 0)
+								local flat = Vector3.new(pr.Position.X - r.Position.X, 0, pr.Position.Z - r.Position.Z)
+								if flat.Magnitude > 0.1 then -- out of the arm cannon / the boss's hand
+									local feet = r.Position - Vector3.new(0, hum.HipHeight + r.Size.Y / 2, 0)
+									from = CFrame.lookAlong(feet, flat.Unit) * (e.frieza and Soldiers.BossMuzzle * Soldiers.BossScale
+										or Soldiers.Muzzle * Soldiers.ScaleOf(m:GetAttribute("SoldierElite") == true))
+								end
+								remote:FireAllClients("Blast", from, pr.Position, m)
 								local ph = best.Character and best.Character:FindFirstChildOfClass("Humanoid")
 								if ph and best:GetAttribute("GodMode") ~= true then
 									task.delay(0.35, function()

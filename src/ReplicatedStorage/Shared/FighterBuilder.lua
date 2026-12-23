@@ -13,6 +13,7 @@ local TraitConfig = require(script.Parent:WaitForChild("TraitConfig"))
 local WeaponModels = require(script.Parent:WaitForChild("WeaponModels"))
 local Accessories = require(script.Parent:WaitForChild("FighterAccessories"))
 local FusionDesigns = require(script.Parent:WaitForChild("FusionDesigns"))
+local MajinConfig = require(script.Parent:WaitForChild("MajinConfig"))
 
 local FighterBuilder = {}
 local V = Vector3.new
@@ -169,6 +170,17 @@ function FighterBuilder.Build(id: string, level: number?, cframe: CFrame?, varia
 			P("EarSide", V(0.14, 0.38, 0.24), CFrame.new(HC + V(0.68 * sx, -0.05, 0.02)), skin)
 		end
 	end
+	-- Alında 3D "M" Majin damğası (Babidi's Majin Altar)
+	local majinTier = type(evo) == "table" and math.floor(tonumber((evo :: any).majin) or 0) or 0
+	if majinTier >= 1 then
+		local mc = majinTier >= 2 and RGB(255, 45, 115) or RGB(25, 15, 30)
+		local matProp = majinTier >= 2 and NEON or nil
+		local mPos = HC + V(0, 0.26, -0.665)
+		P("MajinML", V(0.035, 0.19, 0.025), CFrame.new(mPos + V(-0.10, 0, 0)) * A(0, 0, math.rad(-14)), mc, matProp)
+		P("MajinMR", V(0.035, 0.19, 0.025), CFrame.new(mPos + V(0.10, 0, 0)) * A(0, 0, math.rad(14)), mc, matProp)
+		P("MajinMCL", V(0.032, 0.13, 0.025), CFrame.new(mPos + V(-0.038, -0.01, -0.004)) * A(0, 0, math.rad(25)), mc, matProp)
+		P("MajinMCR", V(0.032, 0.13, 0.025), CFrame.new(mPos + V(0.038, -0.01, -0.004)) * A(0, 0, math.rad(-25)), mc, matProp)
+	end
 
 	-- Saç tikanı: iki paz (WedgePart) = üçbucaq prizma. mode nil = çarpaz (hər tərəfdən üçbucaq),
 	-- "F" = öndən üçbucaq görünür, "S" = yandan. rot +Y oxunu tikanın istiqamətinə çevirir.
@@ -294,10 +306,11 @@ function FighterBuilder.Build(id: string, level: number?, cframe: CFrame?, varia
 	if not (okI and type(income) == "number") then
 		income = f.income
 	end
-	if type(evo) == "table" then -- King Kai Evolution: gəlir köhnə formadan, Power × evoP
-		local okE, ei = pcall(Config.ItemBaseIncome, { id = id, level = lv, variant = variant, kiId = evo.kiId, kiMult = evo.kiMult })
+	if type(evo) == "table" then -- King Kai Evolution + Scale + Majin
+		local okE, ei = pcall(Config.ItemBaseIncome, { id = id, level = lv, variant = variant, kiId = evo.kiId, kiMult = evo.kiMult, scale = (evo :: any).scale })
 		if okE and type(ei) == "number" then income = ei end
-		power = math.floor(power * (tonumber(evo.evoP) or 1))
+		income *= MajinConfig.KiMult((evo :: any).majin)
+		power = math.floor(power * (tonumber(evo.evoP) or 1) * Config.ScaleMult((evo :: any).scale) * MajinConfig.PowerMult((evo :: any).majin))
 	end
 	local rankInfo = RankConfig.Get(rank)
 	income *= rankInfo.mult
@@ -325,8 +338,12 @@ function FighterBuilder.Build(id: string, level: number?, cframe: CFrame?, varia
 	info.LightInfluence = 0
 	info.MaxDistance = 150
 	-- silah sətri üçün panel hündürləşir, qalan sətirlər eyni piksel ölçüsündə qalır
+	local scaleLabel = type(evo) == "table" and Config.ScaleLabel((evo :: any).scale) or ""
+	local scaleTier = type(evo) == "table" and Config.ScaleTierOf((evo :: any).scale) or nil
+	local hasScaleTag = scaleLabel ~= ""
+	local majinDef = MajinConfig.Get(majinTier)
 	local hasVariantBuff = v ~= nil and v.id ~= "Normal"
-	local infoH = 118 + (weaponDef and 20 or 0) + (hasVariantBuff and 18 or 0) + (traitDef and 22 or 0)
+	local infoH = 118 + (weaponDef and 20 or 0) + (hasVariantBuff and 18 or 0) + (traitDef and 22 or 0) + (hasScaleTag and 18 or 0) + (majinDef and 19 or 0)
 	local k = 118 / infoH
 	info.Size = UDim2.fromOffset(240, infoH)
 	info.StudsOffset = Vector3.new(0, 2.4, 0)
@@ -353,7 +370,7 @@ function FighterBuilder.Build(id: string, level: number?, cframe: CFrame?, varia
 	local zkTag = zkLv > 0 and ("  •  Zenkai " .. zkLv) or ""
 	line(3, ("Lv %d  •  %s%s%s"):format(lv, f.rarity, variantTag, zkTag), zkLv > 0 and Color3.fromRGB(255, 200, 90) or Color3.fromRGB(230, 230, 240), 0.17)
 	line(4, "Power " .. fmt(power) .. (auraMult > 1 and ("  (Aura x" .. auraMult .. ")") or ""), Color3.fromRGB(255, 230, 120), 0.18)
-	line(5, "+" .. fmt(income) .. " Ki/s", Color3.fromRGB(90, 255, 120), 0.23)
+	line(5, "+" .. (Config.FormatKi or fmt)(income) .. " Ki/s", Color3.fromRGB(90, 255, 120), 0.23)
 	if hasVariantBuff then
 		line(6, "✦ " .. v.id .. ":  " .. Config.VariantBuffText(v.id), v.color, 18 / 118)
 	end
@@ -362,6 +379,12 @@ function FighterBuilder.Build(id: string, level: number?, cframe: CFrame?, varia
 	end
 	if traitDef then
 		line(8, (traitDef.icon or "🔮") .. " " .. traitDef.name .. "  (" .. traitDef.tier .. ")", TraitConfig.TierColor(traitDef.id), 22 / 118)
+	end
+	if hasScaleTag and scaleTier then
+		line(9, "🔥 " .. scaleLabel .. "  (x" .. scaleTier.mult .. " Ki & Power)", scaleTier.color, 18 / 118)
+	end
+	if majinDef then
+		line(10, majinDef.icon .. " " .. majinDef.name .. "  (x" .. majinDef.ki .. " Ki • x" .. majinDef.power .. " Power)", majinDef.color, 19 / 118)
 	end
 	info.Parent = m
 
@@ -429,10 +452,11 @@ function FighterBuilder.Build(id: string, level: number?, cframe: CFrame?, varia
 	local s = (1 + math.clamp((tonumber(level) or 1) - 1, 0, 49) * 0.005) * (Accessories.RarityScale[rOrder] or 1) * (tonumber(m:GetAttribute("DesignHeight")) or 1)
 	-- Zenkai: hər səviyyə +5% ölçü (maks +50%) + qızılı parıltı
 	local zs = 1 + math.min(zkLv, 10) * 0.05
-	-- Variant: hər pillə +4% ölçü (Shiny 1.04 ... Cosmic 1.16)
+	-- Variant: hər pillə +4% ölçü (Shiny 1.04 ... Cosmic 1.16); Latent Scale: Large/Giant/Titanic (evo.scale)
 	local vs = 1 + ((v and v.order or 1) - 1) * 0.04
-	if s * zs * vs ~= 1 then
-		m:ScaleTo(s * zs * vs)
+	local ls = (type(evo) == "table" and tonumber((evo :: any).scale)) and math.clamp(tonumber((evo :: any).scale) :: number, 0.8, 2.5) or 1
+	if s * zs * vs * ls ~= 1 then
+		m:ScaleTo(s * zs * vs * ls)
 	end
 	if zkLv > 0 then
 		local glow = Instance.new("PointLight")

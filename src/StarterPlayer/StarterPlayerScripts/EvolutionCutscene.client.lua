@@ -2,6 +2,7 @@
 -- King Kai Evolution kinematikası (yalnız lokal, ~10.6s, SKIP düyməsi var).
 -- Fusion (Actions.FusionDance, d.fusion = "dance" | "potara" | "namek"): iki fighter üz-üzə, rəqs (FU - SION - HA) və ya
 -- bir-birinə çəkilmə, ağ işıq, bir yeni fighter.
+-- Hər evolution-un öz səhnəsi var: Shared/Cutscene/EvolutionThemes (EvolutionConfig theme / color). Fusion = DEFAULT.
 -- Evolution pozaları (EVO): diz çök -> qollar çarpaz -> qışqırıq -> havada bükülüb fırlanır, köhnə / yeni forma sayrışır ->
 -- partlayışda açılır -> bir dizi üstə yerə düşür -> qalxıb yumruğunu sıxır.
 -- Server: GameServer Actions.Evolve -> Remotes.EvolutionDone { uid, from, to, variant, level, rank, zk, weapon, trait, partner, isNew }
@@ -20,6 +21,7 @@ local TweenService = game:GetService("TweenService")
 local Debris = game:GetService("Debris")
 local StarterGui = game:GetService("StarterGui")
 local SoundService = game:GetService("SoundService")
+local Lighting = game:GetService("Lighting")
 local CollectionService = game:GetService("CollectionService")
 
 local player = Players.LocalPlayer
@@ -28,7 +30,20 @@ local Config = require(Shared:WaitForChild("GameConfig"))
 local EvolutionConfig = require(Shared:WaitForChild("EvolutionConfig"))
 local FighterBuilder = require(Shared:WaitForChild("FighterBuilder"))
 local Rig = require(Shared:WaitForChild("FighterRig"))
+local GameAudio = require(Shared:WaitForChild("GameAudio"))
+local CutsceneFolder = Shared:WaitForChild("Cutscene")
+local Themes = require(CutsceneFolder:WaitForChild("EvolutionThemes"))
 local Remotes = ReplicatedStorage:WaitForChild("Remotes")
+
+-- Özəl hekayə kinematikaları (Shared/Cutscene/<ModuleName>): hər evolution üçün əlavə oluna bilər
+local CUSTOM_SCENES = {
+	GokuMUI = "EvoGokuMUI",
+	GoldenFrieza = "EvoGoldenFrieza",
+	GokuSSJ = "EvoGokuSSJ",
+	BeastGohan = "EvoBeastGohan",
+	MajinVegeta = "EvoMajinVegeta",
+	UltraEgo = "EvoUltraEgo",
+}
 
 local V = Vector3.new
 local RGB = Color3.fromRGB
@@ -193,6 +208,7 @@ local function sound(id: string, vol: number, pitch: number?, looped: boolean?):
 	s.Volume = vol
 	s.PlaybackSpeed = pitch or 1
 	s.Looped = looped == true
+	GameAudio.adopt(s, "SFX")
 	s.Parent = soundFolder
 	s:Play()
 	if not looped then Debris:AddItem(s, 6) end
@@ -260,9 +276,9 @@ local function poseRig(rig, pose, rootCF: CFrame)
 end
 
 -- glow 0..1 = orijinal -> ağ neon, fade 0..1 = görünməz -> orijinal şəffaflıq
-local function lookRig(rig, glow: number, fade: number)
+local function lookRig(rig, glow: number, fade: number, glowColor: Color3?)
 	for _, l in ipairs(rig.looks) do
-		l.part.Color = l.color:Lerp(WHITE, glow)
+		l.part.Color = l.color:Lerp(glowColor or WHITE, glow)
 		if l.mat ~= Enum.Material.ForceField then -- aura topu bərk ağ kürəyə çevrilməsin
 			l.part.Material = glow > 0.55 and Enum.Material.Neon or l.mat
 		end
@@ -433,6 +449,20 @@ local function play(d)
 	local toDef = Config.FighterById[d.to]
 	if not fromDef or not toDef then return end
 
+	-- Özəl hekayə cutscene-i (məs. GokuMUI: Goku vs Kefla)
+	local customEvo = d.fusion == nil and EvolutionConfig.ById[d.evo or ""] or nil
+	if not customEvo and d.fusion == nil and EvolutionConfig.ByTo[d.to] and EvolutionConfig.ByTo[d.to].from == d.from then
+		customEvo = EvolutionConfig.ByTo[d.to]
+	end
+	local customMod = customEvo and CUSTOM_SCENES[customEvo.id]
+	if customMod then
+		local mod = CutsceneFolder:FindFirstChild(customMod)
+		if mod and mod:IsA("ModuleScript") then
+			require(mod).Play(d)
+			return
+		end
+	end
+
 	local char = player.Character
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
 	local hrp = char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
@@ -472,6 +502,18 @@ local function play(d)
 	local fromAura = fromDef.aura or RGB(120, 200, 255)
 	local toAura = toDef.aura or rarityColor(toDef.rarity)
 	local toRarity = rarityColor(toDef.rarity)
+
+	-- özəl səhnə
+	local evo = d.fusion == nil and EvolutionConfig.ById[d.evo or ""] or nil
+	if not evo and d.fusion == nil and EvolutionConfig.ByTo[d.to] and EvolutionConfig.ByTo[d.to].from == d.from then evo = EvolutionConfig.ByTo[d.to] end
+	local theme = Themes.Get(evo and evo.theme)
+	if evo then
+		fromAura = evo.color
+		toAura = evo.color
+	end
+	local cc = Instance.new("ColorCorrectionEffect")
+	cc.Name = "EvoCutsceneCC"
+	cc.Parent = Lighting
 
 	-- Modellər
 	local fromRig = buildFighter(d.from, d, S)
@@ -532,13 +574,18 @@ local function play(d)
 		CFrame = S * CFrame.new(0, 70, 0) * CFrame.Angles(0, 0, math.pi / 2) })
 
 	local rocks = {}
-	for i = 1, 16 do
+	for i = 1, theme.rocks and 16 or 0 do
 		local s = rnd(0.5, 1.3)
 		local rock = part({ Size = V(s, s * rnd(0.6, 1), s), Color = RGB(105, 95, 85):Lerp(RGB(70, 66, 62), math.random()),
 			Material = Enum.Material.Slate, CFrame = S * CFrame.new(0, -5, 0) })
 		table.insert(rocks, { part = rock, r = rnd(3.5, 8) * sc, a = rnd(0, math.pi * 2), h = rnd(1, 6) * sc,
 			spd = rnd(0.4, 1.1) * (math.random() < 0.5 and -1 or 1), delay = rnd(0, 1.2), spin = V(rnd(-2, 2), rnd(-2, 2), rnd(-2, 2)) })
 	end
+
+	local ctx = { S = S, sc = sc, color = fromAura, lift = 0, st = {}, aura = auraBall, ui = ui, part = part, tween = tween, bolt = bolt,
+		sound = function(name: string, vol: number, pitch: number?) return sound(SOUNDS[name], vol, pitch) end }
+	local K = { GUARD = GUARD, SCREAM = SCREAM, EVO = EVO, lerp = lerpPose }
+	if theme.build then theme.build(ctx) end
 
 	local rumble
 	local fired = {}
@@ -576,6 +623,16 @@ local function play(d)
 	local shakeAmp = 0
 	local rocksFree = false
 
+	-- Musiqi: yeni formanın mahnısı (Shared/AudioLibrary) yığım boyu alçaqdan gəlir, açar hissəsi düz partlayışda vurur.
+	-- Ultra Instinct (OzarPrime) = öz mahnısı, səhnədən sonra 15 saniyə də davam edir.
+	local score = GameAudio.scene("Evolution")
+	local themeKey = GameAudio.Lib.ThemeOf(d.to)
+	score.keep = themeKey == "ui" and 15 or 5
+	score:bind(fx)
+	local burstIn = 0
+	while burstIn < 60 and Themes.Story(theme, burstIn) < T_BURST do burstIn += 0.05 end
+	score:music(themeKey, { sync = os.clock() + burstIn, fade = 2, mult = 0.35 })
+
 	local function update(t: number, dt: number)
 		-- one-shot hadisələr ------------------------------------------------------------
 		if once("intro", true) then
@@ -587,21 +644,25 @@ local function play(d)
 		if once("skipBtn", t > 1) then ui.skip.Visible = true end
 		if once("charge", t >= T_CHARGE) then
 			showTitle(ui, fusion == "dance" and "FU..." or fighterName(d.from, d.variant):upper() .. (d.partner and " + " .. fighterName(d.partner):upper() .. " • FUSION!" or " IS POWERING UP!"))
-			flames.Rate = 45
+			if evolving and theme.charge then showTitle(ui, theme.charge) end
+			if theme.cc then
+				tween(cc, 1.6, { Brightness = theme.cc.b, Contrast = theme.cc.c, Saturation = theme.cc.s, TintColor = theme.cc.tint })
+			end
+			flames.Rate = 45 * theme.flames
 			sparks.Rate = 20
-			rumble = sound(SOUNDS.rumble, 0.5, 0.55, true)
+			if not theme.silent then rumble = sound(SOUNDS.rumble, 0.5, 0.55, true) end
 			tween(groundRing, 1.2, { Size = V(0.15, 9 * sc, 9 * sc), Transparency = 0.35 })
 		end
 		if fusion == "dance" and once("sion", t >= T_SION) then showTitle(ui, "SION...") end
 		if once("peak", t >= T_PEAK) then
-			flames.Rate = 90
+			flames.Rate = 90 * theme.flames
 			sparks.Rate = 50
-			tween(crack, 0.25, { Size = V(0.1, 8 * sc, 8 * sc), Transparency = 0 }, Enum.EasingStyle.Back)
+			if theme.rocks then tween(crack, 0.25, { Size = V(0.1, 8 * sc, 8 * sc), Transparency = 0 }, Enum.EasingStyle.Back) end
 			ui.tint.BackgroundColor3 = fromAura
 			tween(ui.tint, 0.4, { BackgroundTransparency = 0.85 })
-			sound(SOUNDS.whoosh, 0.8, 0.6)
+			if not theme.silent then sound(SOUNDS.whoosh, 0.8, 0.6) score:sfx("powerUp") end
 			if rumble then tween(rumble, 1.5, { PlaybackSpeed = 0.8, Volume = 0.8 }) end
-			showTitle(ui, fusion == "dance" and "HA!!" or "AAAAAAHHHHH!!")
+			showTitle(ui, fusion == "dance" and "HA!!" or evolving and theme.peak or "AAAAAAHHHHH!!")
 		end
 		if once("over", t >= T_OVER) then
 			tween(ui.title, 0.3, { TextTransparency = 1 })
@@ -612,16 +673,20 @@ local function play(d)
 		if once("burst", t >= T_BURST) then
 			swapped = true
 			rocksFree = true
-			ui.flash.BackgroundTransparency = 0
+			ui.flash.BackgroundTransparency = 1 - theme.flash
+			tween(cc, 1.4, { Brightness = 0, Contrast = 0.05, Saturation = 0.05, TintColor = WHITE })
+			if theme.burst then theme.burst(ctx) end
 			tween(ui.flash, 1.0, { BackgroundTransparency = 1 })
 			tween(ui.tint, 0.6, { BackgroundTransparency = 1 })
 			if rumble then rumble:Stop() end
-			sound(SOUNDS.boom, 1, 0.55)
-			sound(SOUNDS.boom, 0.7, 0.35)
+			sound(SOUNDS.boom, theme.boom, 0.55)
+			sound(SOUNDS.boom, 0.7 * theme.boom, 0.35)
+			GameAudio.setMusicVolume(1, 0.1)
+			score:sfx("transform") score:sfx("bass", { vol = theme.boom })
 			if fromRig then fromRig.model:Destroy() end
 			if partnerRig then partnerRig.model:Destroy() end
 			if toRig then
-				lookRig(toRig, 1, 1)
+				lookRig(toRig, 1, 1, theme.glow)
 				toRig.model.Parent = fx
 			end
 			auraBall.Color = toAura
@@ -677,7 +742,7 @@ local function play(d)
 			ui.card.Visible = true
 			ui.cardScale.Scale = 0.5
 			tween(ui.cardScale, 0.5, { Scale = 1 }, Enum.EasingStyle.Back)
-			sound(SOUNDS.ping, 0.9, 0.9)
+			score:sfx("sparkle")
 			showTitle(ui, "")
 		end
 		if once("outro", t >= T_END - 0.8) then
@@ -693,6 +758,7 @@ local function play(d)
 		local power = smooth(seg(t, T_CHARGE, T_PEAK)) * 0.6 + smooth(seg(t, T_PEAK, T_BURST)) * 0.4
 		if swapped then power = 1 - smooth(seg(t, T_BURST, T_BURST + 1.6)) * 0.75 end
 		shakeAmp = (swapped and (0.5 * (1 - smooth(seg(t, T_BURST, T_BURST + 0.8)))) or (power * power * 0.35))
+		shakeAmp *= swapped and math.max(theme.shake, 0.4) or theme.shake
 		if evolving and t >= T_LAND then shakeAmp = 0.6 * (1 - smooth(seg(t, T_LAND, T_LAND + 0.4))) end
 
 		-- köhnə forma (+ partnyor)
@@ -713,8 +779,9 @@ local function play(d)
 				pose = lerpPose(pose, SCREAM, smooth(seg(t, T_PEAK, T_PEAK + 0.2)))
 				pose = lerpPose(pose, EVO.curl, smooth(seg(t, T_OVER - 0.3, T_OVER + 0.15)))
 				spin = math.pi * 4 * seg(t, T_OVER - 0.2, T_BURST) ^ 2
+				if theme.pose then pose, spin = theme.pose(t, K) end
 			end
-			local tr = power * 0.12 * sc
+			local tr = power * 0.12 * sc * math.min(theme.shake, 1)
 			local side = 0 -- fusion: fighterlər S-in iki tərəfində, ortada birləşir
 			local merge = smooth(seg(t, T_OVER - 0.1, T_BURST - 0.15))
 			if fusion == "dance" then
@@ -730,16 +797,17 @@ local function play(d)
 			if evolving then
 				-- ürək döyüntüsü kimi parıltı, sonra köhnə və yeni forma get-gedə tez sayrışır
 				if t > T_CHARGE and t < T_PEAK then glow = 0.45 * math.max(0, math.sin((t - T_CHARGE) ^ 1.5 * 4.5)) ^ 3 end
-				local flick = t > T_PEAK + 0.35 and ((t - T_PEAK) ^ 2 * 2.2) % 1 > 0.6
-				if toRig then
+				local flick = theme.flicker and t > T_PEAK + 0.35 and ((t - T_PEAK) ^ 2 * 2.2) % 1 > 0.6
+				if toRig and theme.flicker then
 					if not toRig.model.Parent then toRig.model.Parent = fx end
 					poseRig(toRig, pose, cf)
 					lookRig(toRig, math.max(glow * 0.5, 0.35), flick and 1 or 0)
 				end
 				if t > T_OVER then glow *= 0.5 end -- fırlanan bədən ağ ləkəyə çevrilməsin
 				if flick then show = 0 end
+				if theme.fade then show *= theme.fade(t) end
 			end
-			lookRig(fromRig, glow, show)
+			lookRig(fromRig, glow, show, theme.glow)
 			if partnerRig then
 				local m = smooth(seg(t, T_PEAK + 0.4, T_BURST - 0.2))
 				local pcf = S * CFrame.new(fusion and -side * sc or -7 * (1 - m), lift * (fusion and 1 or m) + rnd(-tr, tr) * 0.5, 0)
@@ -759,17 +827,20 @@ local function play(d)
 				pose.pel += V(0, breathe * smooth(seg(t, T_LAND + 1, T_LAND + 2)), 0)
 			end
 			poseRig(toRig, pose, S * CFrame.new(0, liftAt(t) * sc, 0))
-			lookRig(toRig, 1 - smooth(seg(t, T_BURST + 0.1, T_BURST + 1.6)), 1)
+			lookRig(toRig, 1 - smooth(seg(t, T_BURST + 0.1, T_BURST + 1.6)), 1, theme.glow)
 		end
 
 		-- aura + işıq
-		local auraSize = (swapped and (11 - 5 * smooth(seg(t, T_BURST, T_BURST + 2.5))) or (3 + 8 * power)) * sc
+		local auraSize = (swapped and (11 - 5 * smooth(seg(t, T_BURST, T_BURST + 2.5))) or (3 + 8 * power) * math.max(theme.aura, 0.05)) * sc
 		auraSize *= 1 + math.sin(t * 22) * 0.04
 		auraBall.Size = V(auraSize, auraSize, auraSize)
 		local lift = liftAt(t) * sc
 		auraBall.CFrame = S * CFrame.new(0, 3.2 * sc + lift, 0)
 		local auraVis = swapped and (0.35 + 0.65 * smooth(seg(t, T_BURST + 1, T_END - 1))) or (1 - 0.75 * smooth(seg(t, T_CHARGE, T_CHARGE + 0.8)))
 		auraBall.Transparency = math.clamp(auraVis, 0, 1)
+		if theme.aura == 0 and not swapped then auraBall.Transparency = 1 end
+		ctx.lift = lift
+		if theme.update then theme.update(ctx, t, dt) end
 		light.Brightness = (swapped and 4 * (1 - smooth(seg(t, T_BURST, T_END))) or power * 6)
 		if t >= T_CHARGE and not swapped then
 			local c = fromAura:Lerp(WHITE, smooth(seg(t, T_OVER, T_BURST)))
@@ -778,7 +849,7 @@ local function play(d)
 
 		-- şimşəklər
 		local boltRate = swapped and (10 * (1 - smooth(seg(t, T_BURST, T_BURST + 2)))) or (t > T_CHARGE + 0.5 and (4 + 26 * power) or 0)
-		if math.random() < boltRate * dt then
+		if math.random() < boltRate * theme.bolts * dt then
 			local c = S.Position + V(0, (3.2 * sc) + lift, 0)
 			local a = c + V(rnd(-1, 1), rnd(-1.5, 1.5), rnd(-1, 1)).Unit * rnd(1, 2) * sc
 			local b = c + V(rnd(-1, 1), rnd(-1.5, 1.5), rnd(-1, 1)).Unit * rnd(3, 5.5) * sc
@@ -790,7 +861,8 @@ local function play(d)
 			for _, rk in ipairs(rocks) do
 				local up = smooth(seg(t, T_CHARGE + rk.delay, T_CHARGE + rk.delay + 1.6))
 				rk.a += rk.spd * dt * (0.5 + power)
-				local h = -1.2 + (rk.h + 1.2) * up + math.sin(t * 3 + rk.a) * 0.25
+				local front = math.max(0, -math.sin(rk.a)) -- kamera tərəfdə alçaq: üzü bağlamasın
+				local h = -1.2 + (rk.h * (1 - 0.9 * front) + 1.2) * up + math.sin(t * 3 + rk.a) * 0.25
 				local pos = S * V(math.cos(rk.a) * rk.r, h, math.sin(rk.a) * rk.r)
 				rk.part.CFrame = CFrame.new(pos) * CFrame.Angles(rk.spin.X * t, rk.spin.Y * t, rk.spin.Z * t)
 			end
@@ -822,6 +894,10 @@ local function play(d)
 			pos = V(math.sin(ang) * r, 1.4 + 1.0 * a, -math.cos(ang) * r)
 			look = V(0, 3.9 + (evolving and lift / sc or 0), 0)
 		end
+		if theme.cam and t < T_BURST then
+			pos, look = theme.cam(t)
+			look += V(0, lift / sc, 0)
+		end
 		local camCF = CFrame.lookAt(S * (pos * sc), S * (look * sc))
 		if shakeAmp > 0 then
 			camCF *= CFrame.Angles(rnd(-1, 1) * shakeAmp * 0.03, rnd(-1, 1) * shakeAmp * 0.03, rnd(-1, 1) * shakeAmp * 0.02)
@@ -841,7 +917,7 @@ local function play(d)
 		local t0 = os.clock()
 		while not skip do
 			local dt = RunService.RenderStepped:Wait()
-			local t = os.clock() - t0
+			local t = Themes.Story(theme, os.clock() - t0)
 			if t >= T_END then break end
 			update(t, dt)
 			hideGuis()
@@ -852,8 +928,10 @@ local function play(d)
 
 	-- bərpa
 	if rumble then rumble:Destroy() end
+	if not swapped then GameAudio.setMusicVolume(1, 0.8) end -- SKIP
 	if fx then fx:Destroy() end
 	fx = nil
+	cc:Destroy()
 	ui.gui:Destroy()
 	for _, g in ipairs(hiddenGuis) do
 		if g.Parent then g.Enabled = true end

@@ -17,6 +17,7 @@ local Lore = require(Shared:WaitForChild("LoreConfig")) -- kəşf edilmiş karta
 local DataEvent = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("DataUpdate")
 
 local fmt = Config.FormatNumber
+local fmtKi = Config.FormatKi or fmt -- Ki (pul) üçün; fmt = Power, say, XP
 local FONT = Enum.Font.FredokaOne
 local PANEL = Color3.fromRGB(40, 37, 58)
 local CARD = Color3.fromRGB(28, 26, 40)
@@ -192,7 +193,7 @@ local function showLore(f)
 	loreSaga.Text = "📜 " .. (info and info.saga or "Unknown saga") .. "   •   " .. f.rarity
 	loreText.Text = info and info.text or "No records found in Capsule Corp's database yet..."
 	loreFact.Text = info and info.fact and ("💡 " .. info.fact) or ""
-	loreStats.Text = ("⚔ Base Power %s   •   ⚡ %s Ki/s"):format(fmt(f.power), fmt(f.income))
+	loreStats.Text = ("⚔ Base Power %s   •   ⚡ %s Ki/s"):format(fmt(f.power), fmtKi(f.income))
 	lore.Visible = true
 end
 
@@ -277,7 +278,7 @@ local function refreshEntry(e)
 	e.countLbl.Text = count .. "/" .. #Config.Variants
 	e.nameLbl.Text = any and f.name or "???"
 	e.nameLbl.TextColor3 = any and Color3.new(1, 1, 1) or LOCK_TEXT
-	e.incomeLbl.Text = any and ("⚡ " .. fmt(f.income) .. " Ki/s") or "⚡ ???"
+	e.incomeLbl.Text = any and ("⚡ " .. fmtKi(f.income) .. " Ki/s") or "⚡ ???"
 	local tag = e.card:FindFirstChild("LoreTag")
 	if tag then tag.Visible = any end
 	for _, v in ipairs(Config.Variants) do

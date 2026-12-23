@@ -1,6 +1,7 @@
 -- LocalScript: StarterPlayer/StarterPlayerScripts/HeldStats (yalnız client)
 -- Əldə tutulan fighter-in Ki/s və Power-ını ekranın aşağısında göstərir.
 -- Dəyərlər server-də Tool atributlarından gəlir: KiPS, Power (GameServer syncTools).
+local GameConfig = require(game:GetService("ReplicatedStorage"):WaitForChild("Shared"):WaitForChild("GameConfig"))
 local Players = game:GetService("Players")
 
 local player = Players.LocalPlayer
@@ -67,7 +68,7 @@ local function refresh()
 		if weapon then table.insert(parts, "⚔ " .. weapon) end
 		table.insert(lines, table.concat(parts, "  •  "))
 	end
-	table.insert(lines, string.format("Ki/s %s  •  Pw %s", fmt(ki), fmt(pw)))
+	table.insert(lines, string.format("Ki/s %s  •  Pw %s", GameConfig.FormatKi(ki), fmt(pw)))
 	label.Text = table.concat(lines, "\n")
 	board.Size = UDim2.fromOffset(240, 18 * #lines)
 	board.Enabled = true

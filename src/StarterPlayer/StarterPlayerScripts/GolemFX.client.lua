@@ -84,9 +84,18 @@ end
 ---------------------------------------------------------------- xəbərdarlıq dairəsi (zərbə anına qədər dolur)
 local function telegraph(c: Vector3, r: number, t0: number, t1: number)
 	local ring = part({ Name = "GolemWarn", Size = V(0.12, r * 2, r * 2), CFrame = CFrame.new(c + V(0, 0.12, 0)) * FLAT,
-		Shape = Enum.PartType.Cylinder, Color = WARN, Material = Enum.Material.Neon, Transparency = 0.7 })
+		Shape = Enum.PartType.Cylinder, Color = WARN, Material = Enum.Material.Neon, Transparency = 0.88 })
 	local fill = part({ Name = "GolemWarnFill", Size = V(0.14, 0.1, 0.1), CFrame = CFrame.new(c + V(0, 0.16, 0)) * FLAT,
-		Shape = Enum.PartType.Cylinder, Color = RGB(255, 140, 60), Material = Enum.Material.Neon, Transparency = 0.45 })
+		Shape = Enum.PartType.Cylinder, Color = WARN, Material = Enum.Material.Neon, Transparency = 0.8 })
+	local rim = Instance.new("CylinderHandleAdornment") -- qırmızı kontur xətti
+	rim.Adornee = ring
+	rim.Radius = r
+	rim.InnerRadius = math.max(0, r - math.clamp(r * 0.04, 0.25, 0.7))
+	rim.Height = 0.14
+	rim.CFrame = CFrame.Angles(0, math.pi / 2, 0)
+	rim.Color3 = WARN
+	rim.Transparency = 0.1
+	rim.Parent = ring
 	onUpdate(function(t)
 		if t >= t1 then
 			ring:Destroy()
@@ -96,7 +105,7 @@ local function telegraph(c: Vector3, r: number, t0: number, t1: number)
 		local k = clamp01((t - t0) / math.max(0.05, t1 - t0))
 		local d = math.max(0.1, r * 2 * k)
 		fill.Size = V(0.14, d, d)
-		ring.Transparency = 0.7 - 0.25 * math.abs(math.sin(t * 10))
+		ring.Transparency = 0.9 - 0.08 * math.abs(math.sin(t * 10))
 		return false
 	end)
 end

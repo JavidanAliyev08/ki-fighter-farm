@@ -413,13 +413,13 @@ RunService.RenderStepped:Connect(function(dt)
 		local mid = head:Lerp(victim, 0.5)
 		local k = clamp01((now() - a.t0) / a.duration)
 		local dist = (10 + 2.2 * s) * (1 - 0.22 * k)
-		local yaw = math.rad(-75 + math.sin(t * 0.35) * 10)
+		local yaw = math.rad(112 + math.sin(t * 0.35) * 8) -- Black-in sağ-qabağı: üzü, uzadılmış qolu və boğazdakı barmaqlar görünür
 		local side = (feet * CFrame.Angles(0, yaw, 0)).LookVector
-		local camPos = mid - side * dist + Vector3.new(0, -1.5 + s * 0.25, 0)
+		local camPos = mid - side * dist + Vector3.new(0, 1 + s * 0.25, 0)
 		local nz = math.noise
 		local shakeAmp = 0.08 + danger01 * 0.35 + (a.kick or 0) * 0.25
 		cam.CameraType = Enum.CameraType.Scriptable
-		cam.CFrame = CFrame.lookAt(camPos, mid) * CFrame.new(nz(t * 20, 4) * shakeAmp, nz(t * 20, 5) * shakeAmp, 0)
+		cam.CFrame = CFrame.lookAt(camPos, mid - Vector3.new(0, 0.6 * s, 0)) * CFrame.new(nz(t * 20, 4) * shakeAmp, nz(t * 20, 5) * shakeAmp, 0)
 			* CFrame.Angles(0, 0, nz(t * 15, 6) * shakeAmp * 0.04)
 		cam.FieldOfView = 52 - 8 * k
 	else

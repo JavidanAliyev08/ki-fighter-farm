@@ -23,6 +23,7 @@ local RequestFn = Remotes:WaitForChild("Request")
 local DataEvent = Remotes:WaitForChild("DataUpdate")
 
 local fmt = Config.FormatNumber
+local fmtKi = Config.FormatKi or fmt -- Ki (pul) üçün; fmt = Power, say, XP
 local FONT = Enum.Font.FredokaOne
 local PANEL = Color3.fromRGB(40, 37, 58)
 local CARD = Color3.fromRGB(28, 26, 40)
@@ -188,7 +189,7 @@ local resultLabel = label(main, "Roll to get an aura!", UDim2.new(0.9, 0, 0.09, 
 local resultScale = Instance.new("UIScale"); resultScale.Parent = resultLabel
 local bonusLabel = label(main, "", UDim2.new(0.9, 0, 0.06, 0), UDim2.new(0.05, 0, 0.545, 0), Color3.fromRGB(255, 230, 120))
 
-local rollBtn = button(main, "Roll  •  " .. fmt(AuraConfig.RollCost(0)) .. " Ki",UDim2.new(0.36, 0, 0.12, 0), UDim2.new(0.03, 0, 0.63, 0), Color3.fromRGB(240, 170, 40))
+local rollBtn = button(main, "Roll  •  " .. fmtKi(AuraConfig.RollCost(0)) .. " Ki",UDim2.new(0.36, 0, 0.12, 0), UDim2.new(0.03, 0, 0.63, 0), Color3.fromRGB(240, 170, 40))
 local autoBtn = button(main, "Auto Roll: OFF", UDim2.new(0.3, 0, 0.12, 0), UDim2.new(0.405, 0, 0.63, 0), Color3.fromRGB(90, 90, 120))
 local stopBtn = button(main, "", UDim2.new(0.25, 0, 0.12, 0), UDim2.new(0.72, 0, 0.63, 0), Color3.fromRGB(110, 80, 170))
 local pityLabel = label(main, "", UDim2.new(0.94, 0, 0.055, 0), UDim2.new(0.03, 0, 0.77, 0), Color3.fromRGB(255, 120, 150))
@@ -258,7 +259,7 @@ local function refreshButtons()
 	stopBtn.Text = "Stop at: " .. state.stopAt .. "+"
 	rollBtn.BackgroundColor3 = (state.rolling or state.auto) and Color3.fromRGB(110, 100, 90) or Color3.fromRGB(240, 170, 40)
 	local a = state.auras
-	rollBtn.Text = "Roll  •  " .. fmt(AuraConfig.RollCost(a.PeakIncome)) .. " Ki"
+	rollBtn.Text = "Roll  •  " .. fmtKi(AuraConfig.RollCost(a.PeakIncome)) .. " Ki"
 	local bless = blessingLuck()
 	local shopLuck = AuraConfig.ShopLuck(a.PeakIncome, Config.UpgradeBonus("AuraLuck", state.upgrades.AuraLuck or 0)) * bless
 	pityLabel.Text = "🍀 Shop Luck x" .. string.format("%.2f", shopLuck)

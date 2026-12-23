@@ -13,7 +13,7 @@ local Config = require(Shared:WaitForChild("GameConfig"))
 local Builder = require(Shared:WaitForChild("FighterBuilder"))
 local CapsuleTimers = require(Shared:WaitForChild("CapsuleTimers"))
 local RankConfig = require(Shared:WaitForChild("RankConfig"))
-local Quests = require(Shared:WaitForChild("QuestConfig")) -- Kaz Varro kontraktları (QuestUI client-də)
+local Quests = require(Shared:WaitForChild("QuestConfig")) -- Goku kontraktları (QuestUI client-də)
 local TowerConfig = require(Shared:WaitForChild("TowerConfig")) -- Infinity Tower (TowerUI client-də)
 local SkyEventConfig = require(Shared:WaitForChild("SkyEventConfig")) -- server-wide sky events (SkyEvents.server.lua)
 local IndexRewardConfig = require(Shared:WaitForChild("IndexRewardConfig")) -- Index completion rewards (Action IndexClaim)
@@ -31,13 +31,19 @@ local EvolutionConfig = require(Shared:WaitForChild("EvolutionConfig")) -- King 
 local FusionConfig = require(Shared:WaitForChild("FusionConfig")) -- Piccolo Fusion: cütlər, xərc, nəticə (FusionUI client-də)
 local TimeChamberConfig = require(Shared:WaitForChild("TimeChamberConfig")) -- Time Chamber illəri (TimeChamber.client.lua)
 local ExtrasConfig = require(Shared:WaitForChild("ExtrasConfig")) -- Dragon Radar / Kaioken / Nimbus / Gravity Room (ExtrasUI client-də)
+local SynergyConfig = require(Shared:WaitForChild("SynergyConfig")) -- Z-Squad Pad Synergies (SynergyFX client-də)
+local GadgetConfig = require(Shared:WaitForChild("GadgetConfig")) -- Capsule Corp Plot Gadgets (GadgetUI client-də)
+local ExpeditionConfig = require(Shared:WaitForChild("ExpeditionConfig")) -- Saiyan Space Pod Expeditions (ExpeditionUI client-də)
+local MajinConfig = require(Shared:WaitForChild("MajinConfig")) -- Babidi's Hardcore Majin Altar (MajinUI client-də)
+local FarmLifeConfig = require(Shared:WaitForChild("FarmLifeConfig"))
 local FarmLife = require(script.Parent:WaitForChild("Modules"):WaitForChild("FarmLife")) -- mutasiya / iksir / missiya / Porunga / kilid (FarmLifeUI client-də)
+local TradeMarket = require(script.Parent:WaitForChild("Modules"):WaitForChild("TradeMarket")) -- Faza 3B: CoastMarket Zeni Booths & Barter (TradeUI client-də)
 local HttpService = game:GetService("HttpService")
 
--- Fighter nüsxəsinin gəliri: səviyyə + variant + rank + fighter Zenkai + silah + trait
+-- Fighter nüsxəsinin gəliri: səviyyə + variant + rank + fighter Zenkai + silah + trait + mutasiya + Majin
 local function itemIncome(item): number
 	return Config.ItemBaseIncome(item) * RankConfig.Mult(item.rank) * ZenkaiConfig.FighterIncomeMult(item.zk)
-		* WeaponConfig.KiMult(item.weapon) * TraitConfig.KiMult(item.trait) * FarmLife.MutMult(item)
+		* WeaponConfig.KiMult(item.weapon) * TraitConfig.KiMult(item.trait) * FarmLife.MutMult(item) * MajinConfig.KiMult(item.majin)
 end
 
 -- Remotes -------------------------------------------------------------------
@@ -87,6 +93,7 @@ end
 local function defaultData()
 	return {
 		Coins = Config.StartingCurrency,
+		Zeni = 0, -- Faza 3B: inflyasiyadan qorunan ticarət valyutası (💎 Zeni)
 		TotalEarned = 0,
 		CubesOpened = 0,
 		Rebirths = 0,
@@ -102,7 +109,7 @@ local function defaultData()
 		Upgrades = {}, -- [upgradeKey] = level
 		RankPity = {}, -- [rankId] = rolls since last (Rankings stendi)
 		DragonBalls = 0, -- xəritədən toplanır, rank roll üçün xərclənir
-		Quest = { Index = 1, Progress = 0 }, -- Kaz Varro kontraktı (Progress yalnız "event" növü üçün)
+		Quest = { Index = 1, Progress = 0 }, -- Goku kontraktı (Progress yalnız "event" növü üçün)
 		Tower = { Highest = 0, Cycle = 1 }, -- Infinity Tower: keçilmiş ən yüksək mərtəbə, dövr (200-dən sonra artır)
 		Auras = { Owned = {}, Pity = 0, Rolls = 0 },
 		-- Aura Shop: Equipped = auraId (yoxdursa nil)
@@ -171,6 +178,7 @@ local function loadData(player: Player)
 	if type(d.Eggs) ~= "table" then d.Eggs = {} end
 	if type(d.RankPity) ~= "table" then d.RankPity = {} end
 	d.DragonBalls = math.max(0, math.floor(tonumber(d.DragonBalls) or 0))
+	d.Zeni = math.max(0, math.floor(tonumber(d.Zeni) or 0))
 	if type(d.Quest) ~= "table" then d.Quest = { Index = 1, Progress = 0 } end
 	d.Quest.Index = math.max(1, math.floor(tonumber(d.Quest.Index) or 1))
 	d.Quest.Progress = math.max(0, math.floor(tonumber(d.Quest.Progress) or 0))
@@ -250,6 +258,13 @@ local function loadData(player: Player)
 			local tp = TraitConfig.PityOf(item)
 			item.tp = {}
 			for _, p in ipairs(TraitConfig.Pity) do item.tp[p.tier] = math.max(0, math.floor(tonumber(tp[p.tier]) or 0)) end
+			-- Multi-Mutation, Latent Scale & Majin normallaşdırması
+			local mutIds = FarmLifeConfig.ParseMuts(item)
+			item.muts = #mutIds > 0 and mutIds or nil
+			item.mut = #mutIds > 0 and table.concat(mutIds, ",") or nil
+			item.scale = tonumber(item.scale) and math.clamp(tonumber(item.scale) :: number, 0.85, 2.5) or nil
+			local mj = math.floor(tonumber(item.majin) or 0)
+			item.majin = (mj == 1 or mj == 2) and mj or nil
 		end
 	end
 	d.Fusion = nil -- köhnə müvəqqəti fusion
@@ -322,13 +337,61 @@ local function loadData(player: Player)
 	for slot in pairs(d.Eggs) do highest = math.max(highest, tonumber(slot) or 0) end
 	d.UnlockedSlots = math.clamp(math.max(d.UnlockedSlots or Config.StartingSlots, highest), 1, Config.SlotsPerPlot)
 	d.Floor2 = d.Floor2 == true or d.UnlockedSlots >= Config.FloorSlots
+	-- Capsule Corp Gadgets normallaşdırması
+	do
+		local g = type(d.Gadgets) == "table" and d.Gadgets or {}
+		local owned, placed = {}, {}
+		if type(g.Owned) == "table" then
+			for id, n in pairs(g.Owned) do
+				n = math.floor(tonumber(n) or 0)
+				if GadgetConfig.ById[id] and n > 0 then owned[id] = math.min(n, GadgetConfig.MaxStackOwned) end
+			end
+		end
+		local nowT = os.time()
+		if type(g.Placed) == "table" then
+			for wStr, entry in pairs(g.Placed) do
+				local w = tonumber(wStr)
+				if w and w >= 1 and w <= 4 and type(entry) == "table" and GadgetConfig.ById[tostring(entry.id or "")] and (tonumber(entry.untilT) or 0) > nowT then
+					placed[tostring(w)] = { id = tostring(entry.id), untilT = math.floor(tonumber(entry.untilT) :: number) }
+				end
+			end
+		end
+		d.Gadgets = { Owned = owned, Placed = placed }
+	end
+	-- Space Pod Expeditions normallaşdırması
+	do
+		local oldExp = type(d.Expeditions) == "table" and d.Expeditions or {}
+		d.Expeditions = {}
+		local busy = {}
+		for _, u in pairs(d.Placed) do busy[tostring(u)] = true end
+		for _, u in pairs(d.Training) do busy[tostring(u)] = true end
+		for _, u in pairs(d.Chamber) do busy[tostring(u)] = true end
+		for i = 1, #ExpeditionConfig.PodSlots do
+			local key = tostring(i)
+			local e = oldExp[key]
+			if type(e) == "table" and ExpeditionConfig.ById[tostring(e.planet or "")] and type(e.uids) == "table" then
+				local uids = {}
+				for _, u in ipairs(e.uids) do
+					u = tostring(u)
+					if d.Inventory[u] and not busy[u] and #uids < ExpeditionConfig.MaxSquad then
+						busy[u] = true
+						table.insert(uids, u)
+					end
+				end
+				if #uids > 0 then
+					d.Expeditions[key] = { planet = tostring(e.planet), uids = uids, endsAt = math.floor(tonumber(e.endsAt) or os.time()) }
+				end
+			end
+		end
+	end
 	return d
 end
 
 -- release = true: çıxışda kilidi burax. Kilid başqa serverə keçibsə yazmırıq (dupe/rollback olmasın).
 -- data verilməsə yalnız kilid buraxılır (yükləmə vaxtı çıxan oyunçu).
-local function writeData(player: Player, data, release: boolean?)
-	if not store or noSave[player] then return end
+-- Qaytarır: true = DataStore-a yazıldı (ProcessReceipt bunu gözləyir)
+local function writeData(player: Player, data, release: boolean?): boolean
+	if not store or noSave[player] then return false end
 	local lost = false
 	local ok, err = pcall(function()
 		store:UpdateAsync("u_" .. player.UserId, function(old)
@@ -343,7 +406,7 @@ local function writeData(player: Player, data, release: boolean?)
 			return v
 		end)
 	end)
-	if not ok then warn("[KFF] Save failed for", player.Name, err) return end
+	if not ok then warn("[KFF] Save failed for", player.Name, err) return false end
 	if lost then
 		noSave[player] = true
 		warn("[KFF] " .. player.Name .. ": session kilidi başqa serverdədir, saxlama dayandırıldı")
@@ -353,12 +416,13 @@ local function writeData(player: Player, data, release: boolean?)
 			end)
 		end
 	end
+	return not lost
 end
 
-local function saveData(player: Player, release: boolean?)
+local function saveData(player: Player, release: boolean?): boolean
 	local data = sessions[player]
-	if not data then return end
-	writeData(player, data, release)
+	if not data then return false end
+	return writeData(player, data, release)
 end
 
 local function releaseLock(player: Player)
@@ -409,16 +473,40 @@ local function globalIncomeMult(player: Player, data): number
 	end
 	-- Sky events (SkyEvents.server.lua): server-wide Ki boost while active
 	zenkaiMult *= SkyEventConfig.Mult()
-	return Config.IncomeScale * Config.GetIncomeMultiplier(passesOf[player]) * Config.GetRebirthMultiplier(data.Rebirths) * eventIncomeMult(player) * upgradeMult * auraMult * zenkaiMult * wrathMult(player) * indexMult * FarmLife.IncomeMult(player, data)
+	return Config.IncomeScale * Config.GetIncomeMultiplier(passesOf[player]) * Config.GetRebirthMultiplier(data.Rebirths) * eventIncomeMult(player) * upgradeMult * auraMult * zenkaiMult * wrathMult(player) * indexMult * ((tonumber(data.KiBoostUntil) or 0) > os.time() and 2 or 1) -- 2x Ki dev product * FarmLife.IncomeMult(player, data)
+end
+
+-- Verilmiş pad slotu üçün Z-Squad Synergy + Wing Gadget Ki çarpanı
+local function slotKiMult(data, syn, slot: string, nowT: number): number
+	local st = syn and syn.slots and syn.slots[slot]
+	local synMult = st and st.kiMult or 1
+	local wing = SynergyConfig.WingOfSlot[slot] or 1
+	local gad = GadgetConfig.ActiveOnWing(data.Gadgets, wing, nowT)
+	local gadMult = 1 + (gad and gad.kiBonus or 0)
+	return synMult * gadMult
+end
+
+local function expeditionUids(data): { [string]: boolean }
+	local out = {}
+	if type(data.Expeditions) == "table" then
+		for _, exp in pairs(data.Expeditions) do
+			if type(exp) == "table" and type(exp.uids) == "table" then
+				for _, u in ipairs(exp.uids) do out[tostring(u)] = true end
+			end
+		end
+	end
+	return out
 end
 
 local function incomePerSecond(player: Player, data): number
 	local total = 0
 	local placedItems = {}
-	for _, uid in pairs(data.Placed) do
+	local syn = SynergyConfig.Evaluate(data.Placed, data.Inventory)
+	local nowT = os.time()
+	for slot, uid in pairs(data.Placed) do
 		local item = data.Inventory[uid]
 		if item then
-			total += itemIncome(item)
+			total += itemIncome(item) * slotKiMult(data, syn, slot, nowT)
 			table.insert(placedItems, item)
 		end
 	end
@@ -495,6 +583,17 @@ local function questStatus(data)
 			local f = Config.FighterById[item.id]
 			local r = f and Config.RarityById[f.rarity]
 			if r and r.order > cur then cur = r.order end
+		end
+	elseif def.kind == "tower" then
+		local t = data.Tower or {}
+		cur = math.max(tonumber(t.Best) or 0, tonumber(t.Highest) or 0)
+	elseif def.kind == "boosts" then
+		cur = tonumber(data.Rebirths) or 0
+	elseif def.kind == "discovered" then
+		cur = countKeys(data.Discovered)
+	elseif def.kind == "level" then
+		for _, item in pairs(data.Inventory) do
+			if (item.level or 1) > cur then cur = item.level or 1 end
 		end
 	end
 	return { index = q.Index, cur = cur, goal = def.goal, done = cur >= def.goal, total = #Quests.Chain }
@@ -648,9 +747,10 @@ local function syncTools(player: Player)
 	local want = {}
 	local placed = {}
 	for _, u in pairs(data.Placed) do placed[u] = true end
-	-- fighterlər həmişə Backpack-dədir; kapsullar yalnız oyunçu "ələ götür" seçəndə
+	local inPod = expeditionUids(data)
+	-- fighterlər həmişə Backpack-dədir (pad və ya ekspedisiyada olanlar xaric); kapsullar yalnız oyunçu "ələ götür" seçəndə
 	for uid, item in pairs(data.Inventory) do
-		if not placed[uid] then want["F" .. uid] = item end
+		if not placed[uid] and not inPod[uid] then want["F" .. uid] = item end
 	end
 	local hk = handKeys[player]
 	if hk then
@@ -786,6 +886,9 @@ local function pushData(player: Player)
 	pcall(syncTools, player)
 	if not data then return end
 	local income = incomePerSecond(player, data)
+	-- Ki səviyyəsi: DataUpdate-dən əvvəl yazılır ki, klient yeni rəqəmlərlə göstərsin
+	local _, kiMult = Config.KiTier(data.TotalEarned)
+	if player:GetAttribute("KiTierMult") ~= kiMult then player:SetAttribute("KiTierMult", kiMult) end
 	-- pad-dakı yumurtaların qalan müddəti (klient öz saatından sayır)
 	local now = os.time()
 	local eggs = {}
@@ -794,6 +897,7 @@ local function pushData(player: Player)
 	end
 	DataEvent:FireClient(player, {
 		Coins = data.Coins,
+		Zeni = data.Zeni or 0,
 		TotalEarned = data.TotalEarned,
 		CubesOpened = data.CubesOpened,
 		Rebirths = data.Rebirths,
@@ -827,6 +931,7 @@ local function pushData(player: Player)
 		Weapons = data.Weapons,
 		Traits = data.Traits,
 		Settings = data.Settings or {},
+		Guide = data.Guide or {}, -- GuideCoach: göstərilmiş izahlar
 		Training = data.Training or {},
 		Senzu = data.Senzu or 0,
 		ShenronReadyAt = (data.ShenronAt or 0) + ShenronConfig.Cooldown,
@@ -837,12 +942,14 @@ local function pushData(player: Player)
 		GravityLevel = data.GravityLevel or 1,
 		FusionLearned = data.FusionLearned == true, -- Piccolo öyrədib
 		Life = FarmLife.Client(player, data), -- FarmLifeUI
+		Gadgets = data.Gadgets or { Owned = {}, Placed = {} },
+		Expeditions = data.Expeditions or {},
 		Nimbus =data.Nimbus == true or ((data.Quest and data.Quest.Index or 1) >= ExtrasConfig.Nimbus.questIndex),
 	})
 	local ls = player:FindFirstChild("leaderstats")
 	if ls then
-		ls.Ki.Value = math.floor(data.Coins)
-		ls["Ki/s"].Value = income
+		ls.Ki.Value = math.floor(math.min(data.Coins * kiMult, 9e18)) -- yalnız görüntü (Config.KiTiers)
+		ls["Ki/s"].Value = math.floor(math.min(income * kiMult, 9e18))
 	end
 end
 
@@ -855,13 +962,26 @@ local function getPad(plot: Model, slot: string): BasePart?
 	return plot.Pads:FindFirstChild("Pad" .. slot)
 end
 
+-- Kapsul Overcharge (Ki Resonance) mümkünlüyü
+local MAX_EGG_CHARGE = 3
+local function canEggSurge(egg, nowT: number): boolean
+	if type(egg) ~= "table" then return false end
+	if (tonumber(egg.charge) or 0) >= MAX_EGG_CHARGE then return false end
+	if (egg.readyAt - nowT) <= 3 then return false end
+	return nowT >= (tonumber(egg.nextSurgeAt) or 0)
+end
+
 -- Pad-da kapsul yumurtası + qalan vaxt (BillboardGui "Timer" hər saniyə yenilənir)
 local function buildEgg(pad: BasePart, egg)
 	local cube = Config.CapsuleById[egg.cap]
 	local holder = Instance.new("Folder")
 	holder.Name = "Egg"
+	local nowT = os.time()
+	local charge = tonumber(egg.charge) or 0
 	holder:SetAttribute("Cap", egg.cap) -- CapsuleLife.client.lua: titrəmə və çatlar taymerə görə
 	holder:SetAttribute("ReadyAt", egg.readyAt)
+	holder:SetAttribute("Charge", charge)
+	holder:SetAttribute("CanSurge", canEggSurge(egg, nowT))
 	local shell = Instance.new("Part")
 	shell.Name = "Shell"
 	shell.Shape = Enum.PartType.Ball
@@ -893,14 +1013,14 @@ local function buildEgg(pad: BasePart, egg)
 	title.Size = UDim2.new(1, 0, 0.5, 0)
 	title.Font = Enum.Font.GothamBold
 	title.TextScaled = true
-	title.Text = cube.name
-	title.TextColor3 = cube.accent
+	title.Text = (charge > 0 and ("⚡x" .. charge .. " ") or "") .. cube.name
+	title.TextColor3 = charge > 0 and Color3.fromRGB(255, 225, 85) or cube.accent
 	title.TextStrokeTransparency = 0.3
 	title.Parent = bb
 	local timer = title:Clone()
 	timer.Name = "Timer"
 	timer.Position = UDim2.fromScale(0, 0.5)
-	timer.Text = formatTime(egg.readyAt - os.time())
+	timer.Text = formatTime(egg.readyAt - nowT)
 	timer.TextColor3 = Color3.fromRGB(255, 255, 255)
 	timer.Parent = bb
 
@@ -996,8 +1116,136 @@ local function addTraitFx(model: Model, trait: string?)
 	pe.Parent = att
 end
 
--- Pad-dakı fighterin üstündəki "+X Ki/s" yazısını REAL gəlirlə yeniləyir (global çarpanlar + team bonusu daxil).
--- refreshSlot (level up, yenidən qurma) zamanı da çağırılır ki, köhnə/baza rəqəm bir an belə görünməsin.
+-- Capsule Corp Gadget Soketləri (4 qanad mərkəzində) --------------------------------------
+local function ensureGadgetSockets(plot: Model)
+	if not plot.PrimaryPart then return end
+	for w, info in ipairs(SynergyConfig.Wings) do
+		local name = "GadgetSocket" .. w
+		local sock = plot:FindFirstChild(name) :: BasePart?
+		if not sock then
+			sock = Instance.new("Part")
+			sock.Name = name
+			sock.Shape = Enum.PartType.Cylinder
+			sock.Size = Vector3.new(0.9, 5.4, 5.4)
+			sock.CFrame = plot.PrimaryPart.CFrame * CFrame.new(info.rel.X, info.rel.Y - 0.55, info.rel.Z) * CFrame.Angles(0, 0, math.pi / 2)
+			sock.Color = Color3.fromRGB(45, 58, 92)
+			sock.Material = Enum.Material.Metal
+			sock.Anchored = true
+			sock.CanCollide = false
+			sock.CanTouch = false
+			sock.CanQuery = false
+			sock:SetAttribute("Wing", w)
+
+			local ring = Instance.new("Part")
+			ring.Name = "Rim"
+			ring.Shape = Enum.PartType.Cylinder
+			ring.Size = Vector3.new(0.96, 5.75, 5.75)
+			ring.CFrame = sock.CFrame
+			ring.Color = Color3.fromRGB(70, 200, 255)
+			ring.Material = Enum.Material.Neon
+			ring.Transparency = 0.45
+			ring.Anchored = true
+			ring.CanCollide = false
+			ring.CanTouch = false
+			ring.CanQuery = false
+			ring.Parent = sock
+
+			local bb = Instance.new("BillboardGui")
+			bb.Name = "GadgetSign"
+			bb.Size = UDim2.fromOffset(185, 44)
+			bb.StudsOffset = Vector3.new(0, 4.8, 0)
+			bb.MaxDistance = 80
+			bb.LightInfluence = 0
+			bb.Parent = sock
+			local t1 = Instance.new("TextLabel")
+			t1.Name = "Title"
+			t1.Size = UDim2.new(1, 0, 0.56, 0)
+			t1.BackgroundTransparency = 1
+			t1.Font = Enum.Font.FredokaOne
+			t1.TextScaled = true
+			t1.TextColor3 = Color3.fromRGB(140, 225, 255)
+			t1.Text = "🔧 CAPSULE SOCKET"
+			local st1 = Instance.new("UIStroke"); st1.Thickness = 1.8; st1.Parent = t1
+			t1.Parent = bb
+			local t2 = t1:Clone()
+			t2.Name = "Sub"
+			t2.Position = UDim2.fromScale(0, 0.56)
+			t2.Size = UDim2.new(1, 0, 0.44, 0)
+			t2.TextColor3 = Color3.fromRGB(220, 230, 245)
+			t2.Text = info.name
+			t2.Parent = bb
+
+			local pp = Instance.new("ProximityPrompt")
+			pp.Name = "GadgetPrompt"
+			pp.ActionText = "Capsule Gadgets"
+			pp.ObjectText = info.name
+			pp.HoldDuration = 0
+			pp.MaxActivationDistance = 16
+			pp.RequiresLineOfSight = false
+			pp.KeyboardKeyCode = Enum.KeyCode.G
+			pp.GamepadKeyCode = Enum.KeyCode.ButtonY
+			pp.Exclusivity = Enum.ProximityPromptExclusivity.AlwaysShow
+			pp.Enabled = false
+			pp.Parent = sock
+
+			sock.Parent = plot
+		end
+	end
+end
+
+local function updateGadgetSockets(player: Player?, data, plotOverride: Model?)
+	local plot = plotOverride or (player and plotOf[player])
+	if not plot then return end
+	ensureGadgetSockets(plot)
+	local nowT = os.time()
+	local hasOwner = player ~= nil and data ~= nil
+	for w, info in ipairs(SynergyConfig.Wings) do
+		local sock = plot:FindFirstChild("GadgetSocket" .. w) :: BasePart?
+		if sock then
+			local visible = (info.floor == 1) or (hasOwner and data.Floor2 == true)
+			local rim = sock:FindFirstChild("Rim") :: BasePart?
+			local sign = sock:FindFirstChild("GadgetSign") :: BillboardGui?
+			local pp = sock:FindFirstChild("GadgetPrompt") :: ProximityPrompt?
+			local def, left = nil, 0
+			if hasOwner and visible then
+				def, left = GadgetConfig.ActiveOnWing(data.Gadgets, w, nowT)
+				if not def and data.Gadgets and data.Gadgets.Placed then
+					data.Gadgets.Placed[tostring(w)] = nil
+				end
+			end
+			sock.Transparency = visible and 0 or 1
+			if rim then
+				rim.Transparency = visible and (def and 0.15 or 0.55) or 1
+				rim.Color = def and def.color or Color3.fromRGB(70, 200, 255)
+			end
+			local gid = def and def.id or ""
+			local untilVal = (def and data.Gadgets.Placed[tostring(w)]) and data.Gadgets.Placed[tostring(w)].untilT or 0
+			if sock:GetAttribute("GadgetId") ~= gid then sock:SetAttribute("GadgetId", gid) end
+			if sock:GetAttribute("Until") ~= untilVal then sock:SetAttribute("Until", untilVal) end
+			if sign then
+				sign.Enabled = hasOwner and visible
+				local title = sign:FindFirstChild("Title") :: TextLabel?
+				local sub = sign:FindFirstChild("Sub") :: TextLabel?
+				if title and sub then
+					if def then
+						title.Text = def.icon .. " " .. string.upper(def.name)
+						title.TextColor3 = def.color
+						sub.Text = formatTime(left) .. "  •  +" .. math.floor(def.kiBonus * 100 + 0.5) .. "% Ki"
+					else
+						title.Text = "🔧 GADGET SOCKET"
+						title.TextColor3 = Color3.fromRGB(140, 225, 255)
+						sub.Text = info.name .. " (Press G)"
+					end
+				end
+			end
+			if pp then
+				pp.Enabled = hasOwner and visible
+				pp.ActionText = def and ("Manage (" .. def.name .. ")") or "Place Gadget"
+			end
+		end
+	end
+end
+
 function updateFighterKiLabels(player: Player, data)
 	local plot = plotOf[player]
 	if not plot then return end
@@ -1008,22 +1256,36 @@ function updateFighterKiLabels(player: Player, data)
 		if item then table.insert(placedItems, item) end
 	end
 	local team = TraitConfig.TeamKiMult(placedItems)
+	local syn = SynergyConfig.Evaluate(data.Placed, data.Inventory)
+	local edgesJson = HttpService:JSONEncode(syn.edges)
+	if plot:GetAttribute("SynergyEdges") ~= edgesJson then
+		plot:SetAttribute("SynergyEdges", edgesJson)
+	end
+	local nowT = os.time()
 	for slot, uid in pairs(data.Placed) do
 		local item = data.Inventory[uid]
 		local pad = item and getPad(plot, slot)
 		local holder = pad and pad:FindFirstChild("Fighter")
 		local model = holder and holder:FindFirstChildWhichIsA("Model")
 		local info = model and model:FindFirstChild("Info")
+		if holder then
+			local st = syn.slots[slot]
+			local badge = SynergyConfig.BadgeText(st)
+			local lid = (st and st.best) and st.best.id or ""
+			if (holder:GetAttribute("SynergyBadge") or "") ~= badge then holder:SetAttribute("SynergyBadge", badge) end
+			if (holder:GetAttribute("SynergyId") or "") ~= lid then holder:SetAttribute("SynergyId", lid) end
+		end
 		if info then
-			local real = math.floor(itemIncome(item) * team * mult)
+			local real = math.floor(itemIncome(item) * slotKiMult(data, syn, slot, nowT) * team * mult)
 			holder:SetAttribute("KiRate", real) -- FarmDuel.client.lua: bu pad-ın bir tikdə aldığı Ki (yalnız görüntü)
 			for _, d in ipairs(info:GetDescendants()) do
 				if d:IsA("TextLabel") and string.find(d.Text, "Ki/s", 1, true) then
-					d.Text = "+" .. Config.FormatNumber(real) .. " Ki/s"
+					d.Text = "+" .. Config.FormatKi(real, player) .. " Ki/s"
 				end
 			end
 		end
 	end
+	updateGadgetSockets(player, data, plot)
 end
 
 local function refreshSlot(player: Player, slot: string, hatched: boolean?)
@@ -1044,7 +1306,10 @@ local function refreshSlot(player: Player, slot: string, hatched: boolean?)
 		return
 	end
 	local uid = data.Placed[slot]
-	if not uid then return end
+	if not uid then
+		pcall(updateFighterKiLabels, player, data)
+		return
+	end
 	local item = data.Inventory[uid]
 	if not item then return end
 	-- face the plot's front (towards the centre of the map)
@@ -1052,18 +1317,26 @@ local function refreshSlot(player: Player, slot: string, hatched: boolean?)
 	local pos = pad.Position + Vector3.new(0, pad.Size.Y / 2, 0)
 	local auraPower = AuraConfig.Stat(data.Auras and data.Auras.Equipped, "power")
 	local model = Builder.Build(item.id, item.level, CFrame.lookAt(pos, pos + look), item.variant, item.rank, item.zk, item.weapon, auraPower, item.trait,
-		{ kiId = item.kiId, kiMult = item.kiMult, evoP = item.evoP })
+		{ kiId = item.kiId, kiMult = item.kiMult, evoP = item.evoP, scale = item.scale, majin = item.majin })
 	if model then
 		local holder = Instance.new("Folder")
 		holder.Name = "Fighter"
 		holder:SetAttribute("Uid", uid) -- client: eyni fighterin yenidən qurulmasını yenidən qoyulmaqdan ayırır
 		if hatched then holder:SetAttribute("Hatched", true) end
-		if item.mut then holder:SetAttribute("Mut", item.mut) end -- MutationFX.client.lua
+		local mutIds = FarmLifeConfig.ParseMuts(item)
+		if #mutIds > 0 then holder:SetAttribute("Mut", table.concat(mutIds, ",")) end -- MutationFX.client.lua
+		if (tonumber(item.majin) or 0) > 0 then holder:SetAttribute("Majin", item.majin) end -- MajinUI.client.lua
+		local evoStars = EvolutionConfig.Stars(item)
+		if evoStars > 0 then -- EvolutionWorldFX.client.lua: pad aurası
+			holder:SetAttribute("EvoId", item.id)
+			holder:SetAttribute("EvoStars", evoStars)
+		end
 		addTraitFx(model, item.trait)
 		model.Parent = holder
 		holder.Parent = pad
 		addPadUpgrade(plot, pad, holder, slot, item, look)
-		-- yeni modelin Ki/s yazısı dərhal real dəyərlə yenilənir (baza rəqəm görünməsin)
+		pcall(updateFighterKiLabels, player, data)
+	else
 		pcall(updateFighterKiLabels, player, data)
 	end
 end
@@ -1109,7 +1382,7 @@ local function padLockParts(pad: BasePart)
 	return cover :: BasePart
 end
 
-local function setPadLock(pad: BasePart, slot: number, state: string, price: number?)
+local function setPadLock(pad: BasePart, slot: number, state: string, price: number?, who: Player?)
 	local cover = padLockParts(pad)
 	local bb = cover:FindFirstChild("LockSign") :: BillboardGui
 	local pp = cover:FindFirstChild("UnlockPrompt") :: ProximityPrompt
@@ -1121,9 +1394,9 @@ local function setPadLock(pad: BasePart, slot: number, state: string, price: num
 	bb.Enabled = true
 	bb.Title.Text = "🔒 SLOT " .. slot
 	if state == "next" then
-		bb.Price.Text = "Unlock: " .. Config.FormatNumber(price or 0) .. " " .. Config.CurrencyName
+		bb.Price.Text = "Unlock: " .. Config.FormatKi(price or 0, who) .. " " .. Config.CurrencyName
 		pp.Enabled = true
-		pp.ObjectText = "Slot " .. slot .. " - " .. Config.FormatNumber(price or 0) .. " " .. Config.CurrencyName
+		pp.ObjectText = "Slot " .. slot .. " - " .. Config.FormatKi(price or 0, who) .. " " .. Config.CurrencyName
 	else
 		bb.Price.Text = "Unlock slot " .. (slot - 1) .. " first"
 		pp.Enabled = false
@@ -1193,7 +1466,7 @@ local function updatePadLocks(player: Player)
 			if i <= unlocked or (i > Config.FloorSlots and not data.Floor2) then
 				setPadLock(pad, i, "open")
 			elseif i == unlocked + 1 then
-				setPadLock(pad, i, "next", Config.GetSlotPrice(i))
+				setPadLock(pad, i, "next", Config.GetSlotPrice(i), player)
 			else
 				setPadLock(pad, i, "locked")
 			end
@@ -1211,6 +1484,8 @@ end
 local function clearPlot(plot: Model)
 	plot:SetAttribute("OwnerUserId", 0)
 	plot:SetAttribute("TrainingData", nil)
+	plot:SetAttribute("SynergyEdges", nil)
+	updateGadgetSockets(nil, nil, plot)
 	setFloor2(plot, false)
 	updateLift(plot, nil)
 	for _, pad in ipairs(plot.Pads:GetChildren()) do
@@ -1334,10 +1609,26 @@ end
 
 -- fromConveyor = true: konveyerdən alış (yalnız server API) - stok yoxlanılmır və xərclənmir.
 -- Client-in Actions.OpenCapsule-u həmişə false ötürür (RemoteFunction ilə stoku keçmək olmasın).
+-- Konveyerdən limitli kapsul: Shop stokundan ayrı, hər stok pəncərəsində (5 dəq) kapsul başına CONVEYOR_LIMITED dənə.
+-- Əvvəl limitsiz idi: pulsuz ROLL ilə Shop-un limitli stoku tamamilə keçilirdi.
+local CONVEYOR_LIMITED = 1
+local function convStock(data)
+	local window = CapsuleStock.Window(os.time())
+	if type(data.ConvStock) ~= "table" or data.ConvStock.Window ~= window then
+		data.ConvStock = { Window = window, Bought = {} }
+	end
+	return data.ConvStock
+end
+
 local function openCapsule(player, data, capsuleId, fromConveyor)
 	local cube = Config.CapsuleById[capsuleId]
 	if not cube then return { ok = false, msg = "Unknown capsule" } end
 	local useStock = CapsuleStock.IsLimited(capsuleId) and fromConveyor ~= true
+	local useConv = CapsuleStock.IsLimited(capsuleId) and fromConveyor == true
+	if useConv and (convStock(data).Bought[capsuleId] or 0) >= CONVEYOR_LIMITED then
+		local mins = math.ceil((CapsuleStock.WindowEnds(CapsuleStock.Window(os.time())) - os.time()) / 60)
+		return { ok = false, msg = cube.name .. ": conveyor limit reached - back in " .. mins .. " min" }
+	end
 	-- stoklu kapsul (Capsule Shop): bu 5 dəqiqə pəncərəsində stok və oyunçunun aldığı say yoxlanılır
 	if useStock then
 		local window = CapsuleStock.Window(os.time())
@@ -1352,7 +1643,7 @@ local function openCapsule(player, data, capsuleId, fromConveyor)
 		end
 	end
 	if data.TotalEarned < cube.unlockEarned then
-		return { ok = false, msg = "Earn " .. Config.FormatNumber(cube.unlockEarned) .. " total " .. Config.CurrencyName .. " to unlock" }
+		return { ok = false, msg = "Earn " .. Config.FormatKiTotal(cube.unlockEarned) .. " total " .. Config.CurrencyName .. " to unlock" }
 	end
 	-- kapsullar limitsizdir (yalnız fighterlər Inventory limitinə daxildir)
 	local price = cube.price
@@ -1365,6 +1656,10 @@ local function openCapsule(player, data, capsuleId, fromConveyor)
 	if useStock then
 		data.CapStock.Bought[capsuleId] = (data.CapStock.Bought[capsuleId] or 0) + 1
 	end
+	if useConv then
+		local cs = convStock(data)
+		cs.Bought[capsuleId] = (cs.Bought[capsuleId] or 0) + 1
+	end
 		data.Capsules[uid] = capsuleId
 	notify(player, cube.name .. " added to your inventory (E)! Place it on an empty pad to hatch it.", "success")
 	return { ok = true, stored = true, uid = uid, capsuleId = capsuleId }
@@ -1374,26 +1669,398 @@ function Actions.OpenCapsule(player, data, capsuleId)
 end
 Actions.OpenCube = Actions.OpenCapsule -- old name
 
--- İnventardakı kapsulu boş pad-a qoyur: taymer başlayır (nadirliyə görə 1-30 dəq)
+-- İnventardakı kapsulu boş pad-a qoyur: taymer başlayır (FastHatch + Android Reactor sinerjisi + Wing Gadget sürətləndirir)
 function Actions.PlaceCapsule(player, data, uid, slot)
 	uid = tostring(uid)
 	slot = tostring(slot)
 	local capId = data.Capsules[uid]
 	if not capId then return { ok = false, msg = "Capsule not found" } end
+	if TradeMarket.IsCapsuleBusy(player, uid) then return { ok = false, msg = "Unlist this capsule from your Market Booth / Barter first!" } end
 	local n = tonumber(slot)
 	if not n or n < 1 or n > Config.SlotsPerPlot or n % 1 ~= 0 then return { ok = false, msg = "Bad slot" } end
 	if n > unlockedOf(data) then return { ok = false, msg = "That slot is locked - unlock it on your base!" } end
 	if data.Placed[slot] or data.Eggs[slot] then return { ok = false, msg = "That pad is busy" } end
-	local seconds = math.max(5, math.floor(CapsuleTimers.Seconds(capId) * ZenkaiConfig.HatchMult(data.Zenkai and data.Zenkai.Tree)))
+	local fast = passesOf[player] and passesOf[player].FastHatch and 0.5 or 1 -- Fast Hatch pass
+	local syn = SynergyConfig.Evaluate(data.Placed, data.Inventory)
+	local floor = SynergyConfig.FloorOfSlot[slot] or 1
+	local floorMult = syn.floorHatch[floor] or 1
+	local wing = SynergyConfig.WingOfSlot[slot] or 1
+	local gad = GadgetConfig.ActiveOnWing(data.Gadgets, wing, os.time())
+	local gadSpeed = gad and gad.hatchSpeed or 1
+	local seconds = math.max(5, math.floor(CapsuleTimers.Seconds(capId) * ZenkaiConfig.HatchMult(data.Zenkai and data.Zenkai.Tree) * fast * floorMult / gadSpeed))
+	local nowT = os.time()
 	data.Capsules[uid] = nil
-	data.Eggs[slot] = { cap = capId, readyAt = os.time() + seconds }
+	data.Eggs[slot] = { cap = capId, readyAt = nowT + seconds, charge = 0, nextSurgeAt = nowT + 4 }
 	refreshSlot(player, slot)
 	local cube = Config.CapsuleById[capId]
-	notify(player, cube.name .. " is hatching: " .. formatTime(seconds), "info")
+	local speedNote = (floorMult < 1 or gadSpeed > 1) and " ⚡(Boosted!)" or ""
+	notify(player, cube.name .. " is hatching: " .. formatTime(seconds) .. speedNote, "info")
 	return { ok = true, slot = slot }
 end
 
--- Yumurta açılır: fighter rollanır, inventara düşür, həmin pad-da qoyulur
+-- Fisch-stil Ki Resonance (Capsule Overcharge) mini-oyun nəticəsi
+function Actions.CapsuleOvercharge(player, data, slot, score)
+	slot = tostring(slot)
+	local egg = data.Eggs[slot]
+	if not egg then return { ok = false, msg = "Capsule already hatched!" } end
+	local nowT = os.time()
+	if not canEggSurge(egg, nowT) then return { ok = false, msg = "Ki Resonance is recharging..." } end
+	local sc = math.clamp(tonumber(score) or 0, 0, 1)
+	local rem = math.max(0, egg.readyAt - nowT)
+	local cut = 0
+	if sc >= 0.85 then
+		cut = math.max(15, math.floor(rem * 0.35))
+		egg.charge = math.min(MAX_EGG_CHARGE, (tonumber(egg.charge) or 0) + 1)
+		egg.nextSurgeAt = nowT + 15
+		notify(player, ("⚡ PERFECT RESONANCE! -%ds & Overcharge x%d (+Variant & Giant Scale Luck!)"):format(cut, egg.charge), "success")
+	elseif sc >= 0.45 then
+		cut = math.max(7, math.floor(rem * 0.18))
+		if (tonumber(egg.charge) or 0) < 2 then
+			egg.charge = (tonumber(egg.charge) or 0) + 1
+		end
+		egg.nextSurgeAt = nowT + 15
+		notify(player, ("⚡ Good Ki Resonance! -%ds hatch time!"):format(cut), "success")
+	else
+		cut = 2
+		egg.nextSurgeAt = nowT + 9
+		notify(player, "💨 Ki slipped out of focus! Recharging in 9s...", "info")
+	end
+	egg.readyAt = math.max(nowT, egg.readyAt - cut)
+	local plot = plotOf[player]
+	local pad = plot and getPad(plot, slot)
+	local eggFolder = pad and pad:FindFirstChild("Egg")
+	if eggFolder then
+		eggFolder:SetAttribute("ReadyAt", egg.readyAt)
+		eggFolder:SetAttribute("Charge", egg.charge or 0)
+		eggFolder:SetAttribute("CanSurge", canEggSurge(egg, nowT))
+		local title = eggFolder:FindFirstChild("Title", true) :: TextLabel?
+		local cube = Config.CapsuleById[egg.cap]
+		if title and cube and (egg.charge or 0) > 0 then
+			title.Text = "⚡x" .. egg.charge .. " " .. cube.name
+			title.TextColor3 = Color3.fromRGB(255, 225, 85)
+		end
+	end
+	if egg.readyAt <= nowT then
+		pcall(hatch, player, data, slot)
+	end
+	return { ok = true, cut = cut, charge = egg.charge or 0 }
+end
+
+-- Capsule Corp Gadget alışı və yerləşdirməsi
+function Actions.GadgetBuy(player, data, gadgetId)
+	gadgetId = tostring(gadgetId)
+	local g = GadgetConfig.ById[gadgetId]
+	if not g then return { ok = false, msg = "Unknown gadget" } end
+	data.Gadgets = data.Gadgets or { Owned = {}, Placed = {} }
+	local cur = tonumber(data.Gadgets.Owned[g.id]) or 0
+	if cur >= GadgetConfig.MaxStackOwned then
+		return { ok = false, msg = "Max stack owned (" .. GadgetConfig.MaxStackOwned .. ")" }
+	end
+	if data.Coins < g.price then
+		return { ok = false, msg = "Not enough " .. Config.CurrencyName .. " (" .. Config.FormatKi(g.price, player) .. ")" }
+	end
+	data.Coins -= g.price
+	data.Gadgets.Owned[g.id] = cur + 1
+	notify(player, g.icon .. " Bought " .. g.name .. "! Deploy it on any Wing Socket.", "success")
+	return { ok = true, id = g.id, owned = data.Gadgets.Owned[g.id] }
+end
+
+function Actions.GadgetDeploy(player, data, wing, gadgetId)
+	local w = math.floor(tonumber(wing) or 0)
+	if w < 1 or w > 4 then return { ok = false, msg = "Invalid wing" } end
+	if w >= 3 and not data.Floor2 then return { ok = false, msg = "Unlock 2nd Floor first!" } end
+	gadgetId = tostring(gadgetId)
+	local g = GadgetConfig.ById[gadgetId]
+	if not g then return { ok = false, msg = "Unknown gadget" } end
+	data.Gadgets = data.Gadgets or { Owned = {}, Placed = {} }
+	local have = tonumber(data.Gadgets.Owned[g.id]) or 0
+	if have <= 0 then
+		if data.Coins < g.price then
+			return { ok = false, msg = "Need " .. Config.FormatKi(g.price, player) .. " " .. Config.CurrencyName .. " for " .. g.name }
+		end
+		data.Coins -= g.price
+	else
+		data.Gadgets.Owned[g.id] = have > 1 and (have - 1) or nil
+	end
+	local nowT = os.time()
+	local existing = data.Gadgets.Placed[tostring(w)]
+	local baseTime = nowT
+	if type(existing) == "table" and existing.id == g.id and (tonumber(existing.untilT) or 0) > nowT then
+		baseTime = tonumber(existing.untilT) :: number
+		if baseTime - nowT + g.duration > g.duration * 2.5 then
+			data.Gadgets.Owned[g.id] = (tonumber(data.Gadgets.Owned[g.id]) or 0) + 1
+			return { ok = false, msg = g.name .. " timer is already maxed on this wing!" }
+		end
+	end
+	data.Gadgets.Placed[tostring(w)] = { id = g.id, untilT = baseTime + g.duration }
+	updateGadgetSockets(player, data)
+	pcall(updateFighterKiLabels, player, data)
+	notify(player, g.icon .. " " .. g.name .. " deployed on " .. SynergyConfig.Wings[w].name .. "!", "success")
+	return { ok = true, wing = w, id = g.id, untilT = data.Gadgets.Placed[tostring(w)].untilT }
+end
+
+-- Faza 2A: Saiyan Space Pod Expeditions -----------------------------------------------------
+function Actions.ExpeditionStart(player, data, podIndex, planetId, uids)
+	local pod = math.floor(tonumber(podIndex) or 0)
+	local podDef = ExpeditionConfig.PodSlots[pod]
+	if not podDef then return { ok = false, msg = "Invalid Space Pod" } end
+	if data.TotalEarned < podDef.unlockEarned then
+		return { ok = false, msg = "Earn " .. Config.FormatKiTotal(podDef.unlockEarned) .. " total Ki to unlock " .. podDef.name }
+	end
+	data.Expeditions = data.Expeditions or {}
+	local podKey = tostring(pod)
+	if data.Expeditions[podKey] then
+		return { ok = false, msg = podDef.name .. " is already on an expedition!" }
+	end
+	local planet = ExpeditionConfig.ById[tostring(planetId or "")]
+	if not planet then return { ok = false, msg = "Unknown planet" } end
+	if type(uids) ~= "table" or #uids == 0 then return { ok = false, msg = "Select 1-3 idle fighters" } end
+
+	local busy = expeditionUids(data)
+	for _, u in pairs(data.Placed) do busy[tostring(u)] = true end
+	for _, u in pairs(data.Training or {}) do busy[tostring(u)] = true end
+	for _, u in pairs(data.Chamber or {}) do busy[tostring(u)] = true end
+	for u in pairs(data.Inventory) do
+		if TradeMarket.IsFighterBusy(player, u) then busy[tostring(u)] = true end
+	end
+
+	local picked, power = {}, 0
+	for _, rawU in ipairs(uids) do
+		local u = tostring(rawU)
+		local it = data.Inventory[u]
+		if not it then return { ok = false, msg = "Fighter not found" } end
+		if busy[u] then return { ok = false, msg = "One of the selected fighters is busy on farm/training/pod!" } end
+		if #picked < ExpeditionConfig.MaxSquad then
+			busy[u] = true
+			table.insert(picked, u)
+			power += TowerConfig.ItemPower(it)
+		end
+	end
+	if #picked == 0 then return { ok = false, msg = "Select at least 1 idle fighter" } end
+	if power < planet.minPower then
+		return { ok = false, msg = ("Squad needs %s Power for %s (have %s)"):format(Config.FormatNumber(planet.minPower), planet.name, Config.FormatNumber(power)) }
+	end
+
+	data.Expeditions[podKey] = {
+		planet = planet.id,
+		uids = picked,
+		endsAt = os.time() + planet.duration,
+	}
+	syncTools(player)
+	notify(player, ("🚀 %s launched to %s (%s)!"):format(podDef.name, planet.name, formatTime(planet.duration)), "success")
+	return { ok = true, pod = pod, endsAt = data.Expeditions[podKey].endsAt }
+end
+
+function Actions.ExpeditionRecall(player, data, podIndex)
+	local podKey = tostring(math.floor(tonumber(podIndex) or 0))
+	if not (data.Expeditions and data.Expeditions[podKey]) then
+		return { ok = false, msg = "No expedition on that pod" }
+	end
+	data.Expeditions[podKey] = nil
+	syncTools(player)
+	return { ok = true }
+end
+
+function Actions.ExpeditionClaim(player, data, podIndex)
+	local podKey = tostring(math.floor(tonumber(podIndex) or 0))
+	local exp = data.Expeditions and data.Expeditions[podKey]
+	if type(exp) ~= "table" then return { ok = false, msg = "No expedition on that pod" } end
+	local left = (tonumber(exp.endsAt) or 0) - os.time()
+	if left > 0 then
+		return { ok = false, msg = "Space Pod returns in " .. formatTime(left) }
+	end
+	local planet = ExpeditionConfig.ById[tostring(exp.planet or "")] or ExpeditionConfig.Planets[1]
+	local fIds = {}
+	for _, u in ipairs(exp.uids or {}) do
+		local it = data.Inventory[tostring(u)]
+		if it then table.insert(fIds, it.id) end
+	end
+	local mult = ExpeditionConfig.LootMult(planet, fIds)
+	local rw = planet.rewards
+	local lines = {}
+
+	-- 1) Ki + 💎 Zeni mükafatı
+	local kiGain = math.floor(math.max(rw.minKi or 5000, incomePerSecond(player, data) * 60 * (rw.kiMinutes or 15)) * mult)
+	data.Coins += kiGain
+	data.TotalEarned += kiGain
+	table.insert(lines, "+" .. Config.FormatKi(kiGain, player) .. " Ki")
+	local zeniGain = math.max(15, math.floor((planet.order or 1) * 25 * mult + 0.5))
+	data.Zeni = (tonumber(data.Zeni) or 0) + zeniGain
+	table.insert(lines, "+" .. zeniGain .. " 💎 Zeni")
+
+	-- 2) Trait Shards
+	if rw.shards then
+		local sh = math.max(1, math.floor(rng:NextInteger(rw.shards[1], rw.shards[2]) * mult + 0.5))
+		data.Traits.Shards = (data.Traits.Shards or 0) + sh
+		table.insert(lines, "+" .. sh .. " Shards")
+	end
+
+	-- 3) Earth Dragon Balls
+	if rw.dballs then
+		local db = rng:NextInteger(rw.dballs[1], rw.dballs[2])
+		data.DragonBalls = (data.DragonBalls or 0) + db
+		table.insert(lines, "+" .. db .. " Dragon Balls")
+	end
+
+	-- 4) Namek Dragon Ball şansı
+	if rw.namekChance and rng:NextNumber() < math.min(0.95, rw.namekChance * mult) then
+		FarmLife.AddNamek(player, data, 1, planet.name)
+		table.insert(lines, "+1 Namek Ball")
+	end
+
+	-- 5) İksir şansı
+	if rw.potionChance and rw.potions and rng:NextNumber() < math.min(0.95, rw.potionChance * mult) then
+		local pid = rw.potions[rng:NextInteger(1, #rw.potions)]
+		if FarmLife.AddPotion(data, pid, 1) then
+			local pDef = FarmLifeConfig.PotionById[pid]
+			table.insert(lines, "+1 " .. (pDef and pDef.name or pid))
+		end
+	end
+
+	-- 6) Capsule Corp Gadget şansı
+	if rw.gadgetChance and rw.gadget and GadgetConfig.ById[rw.gadget] and rng:NextNumber() < math.min(0.90, rw.gadgetChance * mult) then
+		data.Gadgets = data.Gadgets or { Owned = {}, Placed = {} }
+		local cur = tonumber(data.Gadgets.Owned[rw.gadget]) or 0
+		if cur < GadgetConfig.MaxStackOwned then
+			data.Gadgets.Owned[rw.gadget] = cur + 1
+			table.insert(lines, "+1 " .. GadgetConfig.ById[rw.gadget].name)
+		end
+	end
+
+	-- 7) Nadir Kapsul şansı
+	if rw.capsuleChance and rw.capsules and rng:NextNumber() < math.min(0.85, rw.capsuleChance * mult) then
+		local cid = rw.capsules[rng:NextInteger(1, #rw.capsules)]
+		if Config.CapsuleById[cid] then
+			local cuid = tostring(data.NextUid)
+			data.NextUid += 1
+			data.Capsules[cuid] = cid
+			table.insert(lines, "+1 " .. Config.CapsuleById[cid].name)
+		end
+	end
+
+	-- 8) Komandadakı 3 döyüşçüyə Zenkai XP
+	if rw.zenkaiXP then
+		local xpAdd = math.floor(rw.zenkaiXP * mult * ZenkaiConfig.XPMult(data.Zenkai and data.Zenkai.Tree))
+		for _, u in ipairs(exp.uids or {}) do
+			local it = data.Inventory[tostring(u)]
+			if it and (it.zk or 0) < ZenkaiConfig.FighterMax then
+				it.zk = it.zk or 0
+				it.zxp = (it.zxp or 0) + xpAdd
+				while it.zk < ZenkaiConfig.FighterMax and it.zxp >= ZenkaiConfig.XPNeed(it.zk) do
+					it.zxp -= ZenkaiConfig.XPNeed(it.zk)
+					it.zk += 1
+					if it.zk % ZenkaiConfig.FighterPointEvery == 0 then
+						data.Zenkai.Points += 1
+						data.Zenkai.Earned += 1
+					end
+				end
+				if it.zk >= ZenkaiConfig.FighterMax then it.zxp = 0 end
+			end
+		end
+		table.insert(lines, "+" .. xpAdd .. " Zenkai XP")
+	end
+
+	data.Expeditions[podKey] = nil
+	syncTools(player)
+	notify(player, "🪐 " .. planet.name .. " Expedition Loot: " .. table.concat(lines, ", "), "success")
+	return { ok = true, lines = lines }
+end
+
+-- Faza 2B: Babidi's Hardcore Majin Altar ---------------------------------------------------
+function Actions.MajinWarp(player, data)
+	local altar = workspace:FindFirstChild("BabidiAltar")
+	local tp = altar and altar:FindFirstChild("TeleportPoint") :: BasePart?
+	local char = player.Character
+	if tp and char then
+		char:PivotTo(CFrame.lookAt(tp.Position + Vector3.new(0, 3, 0), altar:GetPivot().Position + Vector3.new(0, 3, 0)))
+		return { ok = true }
+	end
+	return { ok = false, msg = "Babidi's ship not found" }
+end
+
+function Actions.MajinRitual(player, data, uid)
+	uid = tostring(uid)
+	local item = data.Inventory[uid]
+	if not item then return { ok = false, msg = "Fighter not found" } end
+	if TradeMarket.IsFighterBusy(player, uid) then return { ok = false, msg = "Unlist this fighter from your Booth / Barter first!" } end
+	if expeditionUids(data)[uid] then
+		return { ok = false, msg = "Fighter is currently in space on an Expedition!" }
+	end
+	local okElig, whyNot = MajinConfig.Eligibility(item)
+	if not okElig then return { ok = false, msg = whyNot or "Not eligible" } end
+
+	local def = Config.FighterById[item.id]
+	local curTier = tonumber(item.majin) or 0
+	local kiCost, shardCost = MajinConfig.Cost(def and def.rarity, curTier)
+	if data.Coins < kiCost then
+		return { ok = false, msg = "Need " .. Config.FormatKi(kiCost, player) .. " " .. Config.CurrencyName }
+	end
+	if (data.Traits.Shards or 0) < shardCost then
+		return { ok = false, msg = "Need " .. shardCost .. " Trait Shards (have " .. (data.Traits.Shards or 0) .. ")" }
+	end
+
+	data.Coins -= kiCost
+	data.Traits.Shards -= shardCost
+
+	local r = rng:NextNumber()
+	local outcome = "fail"
+	if curTier == 0 then
+		if r < MajinConfig.ChancesBase.pure then
+			outcome = "pure"
+		elseif r < MajinConfig.ChancesBase.pure + MajinConfig.ChancesBase.mark then
+			outcome = "mark"
+		end
+	else
+		if r < MajinConfig.ChancesFromMark.pure then
+			outcome = "pure"
+		elseif r < MajinConfig.ChancesFromMark.pure + MajinConfig.ChancesFromMark.keep then
+			outcome = "keep"
+		end
+	end
+
+	local penaltyMsg = nil
+	if outcome == "pure" then
+		item.majin = 2
+		notify(player, "👑😈 PURE MAJIN OVERLORD! " .. (def and def.name or "Fighter") .. " reached x3.0 Ki & x2.4 Power!", "success")
+		for _, other in ipairs(Players:GetPlayers()) do
+			if other ~= player then
+				notify(other, "👑😈 BABIDI'S MAGIC! " .. player.DisplayName .. " awakened PURE MAJIN OVERLORD on " .. (def and def.name or "Fighter") .. "!", "info")
+			end
+		end
+	elseif outcome == "mark" then
+		item.majin = 1
+		notify(player, "😈 MAJIN MARK! " .. (def and def.name or "Fighter") .. " gained x1.85 Ki & x1.6 Power!", "success")
+	elseif outcome == "keep" then
+		notify(player, "⚡ Babidi's spell surged without breaking your Majin Mark!", "info")
+	else
+		-- HARDCORE BACKLASH (40%): Rank > E isə Rank 1 pillə düşür; Rank E isə Level -10 düşür!
+		local rOrder = RankConfig.Order(item.rank)
+		local parts = {}
+		if rOrder > 1 then
+			local prevRank = RankConfig.Ranks[rOrder - 1].id
+			table.insert(parts, ("Rank %s -> %s"):format(tostring(item.rank or "E"), prevRank))
+			item.rank = prevRank
+		else
+			local oldLv = tonumber(item.level) or 1
+			local newLv = math.max(1, oldLv - MajinConfig.LevelPenalty)
+			table.insert(parts, ("Lv %d -> Lv %d"):format(oldLv, newLv))
+			item.level = newLv
+		end
+		if curTier == 1 and rng:NextNumber() < 0.5 then
+			item.majin = nil
+			table.insert(parts, "Majin Mark shattered!")
+		end
+		penaltyMsg = (def and def.name or "Fighter") .. " suffered Majin Backlash: " .. table.concat(parts, " & ")
+		notify(player, "💥 " .. penaltyMsg, "error")
+	end
+
+	local slot = slotOfUid(data, uid)
+	if slot then refreshSlot(player, slot) end
+	syncTools(player)
+	return { ok = true, outcome = outcome, majin = item.majin or 0, rank = item.rank, level = item.level, penaltyMsg = penaltyMsg }
+end
+
+-- Yumurta açılır: fighter rollanır (Overcharge + Wing Gadget + FastHatch/LuckBoost ilə), inventara düşür, həmin pad-da qoyulur
 local function hatch(player: Player, data, slot: string)
 	local egg = data.Eggs[slot]
 	if not egg then return end
@@ -1401,27 +2068,53 @@ local function hatch(player: Player, data, slot: string)
 	if not cube then data.Eggs[slot] = nil; return end
 	local owned = passesOf[player] or {}
 	local riftLucky = (player:GetAttribute("RiftLuckUntil") or 0) > os.time()
-	-- ümumi luck: aura Luck × Luck Boost upgrade (Legendary+ şansı hər kapsulda artır)
-	local luckMult = AuraConfig.Stat(data.Auras and data.Auras.Equipped, "luck") * (1 + Config.UpgradeBonus("Luck", (data.Upgrades or {}).Luck or 0)) * FarmLife.Boost(data, "luck")
+	local charge = math.clamp(tonumber(egg.charge) or 0, 0, MAX_EGG_CHARGE)
+	local wing = SynergyConfig.WingOfSlot[slot] or 1
+	local gad = GadgetConfig.ActiveOnWing(data.Gadgets, wing, os.time())
+	-- ümumi luck: aura Luck × Luck Boost upgrade × 2x Luck dev product × FarmLife potion × Overcharge
+	local luckMult = AuraConfig.Stat(data.Auras and data.Auras.Equipped, "luck") * (1 + Config.UpgradeBonus("Luck", (data.Upgrades or {}).Luck or 0)) * FarmLife.Boost(data, "luck") * (1 + 0.15 * charge)
+	if (tonumber(data.LuckBoostUntil) or 0) > os.time() then luckMult *= 2 end
 	local f = rollFighter(cube, owned.Lucky or riftLucky, luckMult)
-	local variant = rollVariant(variantLuckOf(data))
+	local variant = rollVariant(variantLuckOf(data) * (1 + 0.40 * charge))
+	local scaleLuck = (gad and gad.scaleLuck or 1) * (1 + 0.55 * charge)
+	local fScale, scaleTier = Config.RollScale(rng, scaleLuck)
 	local uid = tostring(data.NextUid)
 	data.NextUid += 1
-	data.Inventory[uid] = { id = f.id, level = 1, variant = variant, rank = "E" }
+	data.Inventory[uid] = { id = f.id, level = 1, variant = variant, rank = "E", scale = fScale }
 	local isNew = markDiscovered(data, f.id, variant)
 	data.CubesOpened += 1
 	questEvent(data, "Capsule")
 	data.Eggs[slot] = nil
 	data.Placed[slot] = uid
 	refreshSlot(player, slot, true)
-	RevealEvent:FireClient(player, egg.cap, { ok = true, fighterId = f.id, variant = variant, uid = uid, placed = true, isNew = isNew, slot = slot })
+	if scaleTier and scaleTier.id == "Titanic" then
+		notify(player, ("🔥 TITANIC HATCH! %.2fx %s (x%g Ki & Power)!"):format(fScale, f.name, scaleTier.mult), "success")
+		for _, other in ipairs(Players:GetPlayers()) do
+			if other ~= player then
+				notify(other, ("🔥 %s hatched a %.2fx TITANIC %s!"):format(player.DisplayName, fScale, f.name), "info")
+			end
+		end
+	elseif scaleTier and scaleTier.id == "Giant" then
+		notify(player, ("⚡ GIANT HATCH! %.2fx %s (x%g Ki & Power)!"):format(fScale, f.name, scaleTier.mult), "success")
+	end
+	RevealEvent:FireClient(player, egg.cap, { ok = true, fighterId = f.id, variant = variant, scale = fScale, uid = uid, placed = true, isNew = isNew, slot = slot })
 end
 
--- Vaxtı çatmış yumurtaları açır; qalanların taymer yazısını yeniləyir
+-- Vaxtı çatmış yumurtaları açır; aktiv Wing Gadget taymeri sürətləndirir; CanSurge yeniləyir
 local function tickEggs(player: Player, data)
 	local now = os.time()
 	local due = {}
 	for slot, egg in pairs(data.Eggs) do
+		local wing = SynergyConfig.WingOfSlot[slot] or 1
+		local gad = GadgetConfig.ActiveOnWing(data.Gadgets, wing, now)
+		if gad and gad.hatchSpeed > 1 then
+			egg.frac = (tonumber(egg.frac) or 0) + (gad.hatchSpeed - 1) * 0.5
+			if egg.frac >= 1 then
+				local step = math.floor(egg.frac)
+				egg.frac -= step
+				egg.readyAt -= step
+			end
+		end
 		if now >= egg.readyAt then table.insert(due, slot) end
 	end
 	for _, slot in ipairs(due) do
@@ -1432,8 +2125,18 @@ local function tickEggs(player: Player, data)
 	if plot then
 		for slot, egg in pairs(data.Eggs) do
 			local pad = getPad(plot, slot)
-			local lbl = pad and pad:FindFirstChild("Egg") and pad.Egg:FindFirstChild("Timer", true)
-			if lbl then lbl.Text = formatTime(egg.readyAt - now) end
+			local eggFolder = pad and pad:FindFirstChild("Egg")
+			if eggFolder then
+				local surge = canEggSurge(egg, now)
+				if eggFolder:GetAttribute("CanSurge") ~= surge then
+					eggFolder:SetAttribute("CanSurge", surge)
+				end
+				if eggFolder:GetAttribute("ReadyAt") ~= egg.readyAt then
+					eggFolder:SetAttribute("ReadyAt", egg.readyAt)
+				end
+				local lbl = eggFolder:FindFirstChild("Timer", true) :: TextLabel?
+				if lbl then lbl.Text = formatTime(egg.readyAt - now) end
+			end
 		end
 	end
 end
@@ -1443,6 +2146,7 @@ function Actions.Place(player, data, uid, slot)
 	slot = tostring(slot)
 	local n = tonumber(slot)
 	if not data.Inventory[uid] then return { ok = false, msg = "Fighter not found" } end
+	if expeditionUids(data)[uid] then return { ok = false, msg = "This fighter is away on a Space Pod Expedition!" } end
 	if not n or n < 1 or n > Config.SlotsPerPlot or n % 1 ~= 0 then return { ok = false, msg = "Bad slot" } end
 	if n > unlockedOf(data) then return { ok = false, msg = "That slot is locked - unlock it on your base!" } end
 	if data.Eggs[slot] then return { ok = false, msg = "That pad is hatching a capsule" } end
@@ -1457,11 +2161,14 @@ function Actions.Place(player, data, uid, slot)
 end
 
 function Actions.PlaceBest(player, data)
-	-- en yaxşılar: həm Ki/s (pul), həm Power-a görə; skor = Ki/s × Power
+	-- en yaxşılar: həm Ki/s (pul), həm Power-a görə; ekspedisiyada olanlara toxunmuruq
+	local inPod = expeditionUids(data)
 	local list = {}
 	for uid, item in pairs(data.Inventory) do
-		local ki, pw = fighterStats(player, data, item)
-		table.insert(list, { uid = uid, score = (ki or 0) * math.max(1, pw or 0) })
+		if not inPod[uid] then
+			local ki, pw = fighterStats(player, data, item)
+			table.insert(list, { uid = uid, score = (ki or 0) * math.max(1, pw or 0) })
+		end
 	end
 	table.sort(list, function(a, b) return a.score > b.score end)
 	-- yumurtası olan pad-lar boş deyil: onlara toxunmuruq
@@ -1483,7 +2190,7 @@ function Actions.BuySlot(player, data)
 	if nextSlot > Config.SlotsPerPlot then return { ok = false, msg = "All slots are unlocked!" } end
 	if nextSlot > Config.FloorSlots and not data.Floor2 then return { ok = false, msg = "Unlock the 2nd floor first!" } end
 	local price = Config.GetSlotPrice(nextSlot) or 0
-	if data.Coins < price then return { ok = false, msg = "Not enough " .. Config.CurrencyName .. " (" .. Config.FormatNumber(price) .. ")" } end
+	if data.Coins < price then return { ok = false, msg = "Not enough " .. Config.CurrencyName .. " (" .. Config.FormatKi(price, player) .. ")" } end
 	data.Coins -= price
 	data.UnlockedSlots = nextSlot
 	-- 1-ci mərtəbənin son slotu alınan kimi 2-ci mərtəbə açılır (fighter qoymaq lazım deyil)
@@ -1502,7 +2209,7 @@ function Actions.BuyUpgrade(player, data, key)
 	local level = data.Upgrades[key] or 0
 	local cost = Config.UpgradeCost(key, level)
 	if not cost then return { ok = false, msg = u.name .. " is maxed!" } end
-	if data.Coins < cost then return { ok = false, msg = "Not enough " .. Config.CurrencyName .. " (" .. Config.FormatNumber(cost) .. ")" } end
+	if data.Coins < cost then return { ok = false, msg = "Not enough " .. Config.CurrencyName .. " (" .. Config.FormatKi(cost, player) .. ")" } end
 	data.Coins -= cost
 	data.Upgrades[key] = level + 1
 	if key == "Scouter" then
@@ -1656,7 +2363,7 @@ function Actions.Upgrade(player, data, uid, count)
 		cost = Config.GetUpgradeCost(item.id, item.level, item.variant)
 	end
 	if n == 0 or data.Coins < cost then
-		return { ok = false, msg = "Not enough " .. Config.CurrencyName .. " (" .. Config.FormatNumber(cost) .. ")" }
+		return { ok = false, msg = "Not enough " .. Config.CurrencyName .. " (" .. Config.FormatKi(cost, player) .. ")" }
 	end
 	data.Coins -= cost
 	item.level += n
@@ -1692,9 +2399,12 @@ function Actions.Fuse(player, data, uid)
 	if not nextV then return { ok = false, msg = "Already the best variant!" } end
 	local need = Config.VariantFuseCost(cur)
 	local def = Config.FighterById[keeper.id]
+	local inPod = expeditionUids(data)
+	if inPod[uid] then return { ok = false, msg = "Take this fighter back from Space Pod Expedition first!" } end
+	if TradeMarket.IsFighterBusy(player, uid) then return { ok = false, msg = "Unlist this fighter from your Booth / Barter first!" } end
 	local others = {}
 	for u, it in pairs(data.Inventory) do
-		if u ~= uid and it.id == keeper.id and (it.variant or "Normal") == cur and not it.lock then
+		if u ~= uid and it.id == keeper.id and (it.variant or "Normal") == cur and not it.lock and not inPod[u] and not TradeMarket.IsFighterBusy(player, u) then
 			table.insert(others, { uid = u, item = it, placed = slotOfUid(data, u) ~= nil })
 		end
 	end
@@ -1746,6 +2456,8 @@ function Actions.Sell(player, data, uid)
 	local item = data.Inventory[uid]
 	if not item then return { ok = false, msg = "Fighter not found" } end
 	if item.lock then return { ok = false, msg = "This fighter is locked 🔒" } end
+	if expeditionUids(data)[uid] then return { ok = false, msg = "Fighter is away on a Space Pod Expedition!" } end
+	if TradeMarket.IsFighterBusy(player, uid) then return { ok = false, msg = "Unlist this fighter from your Booth / Barter first!" } end
 	local value = Config.GetSellValue(item.id, item.level, item.variant)
 	local slot = slotOfUid(data, uid)
 	-- fighterə taxılan silah da birbaşa silinir (Backpack-ə qayıtmır)
@@ -1771,6 +2483,8 @@ function Actions.GiftFighter(player, data, uid, targetId)
 	local target = Players:GetPlayerByUserId(tonumber(targetId) or 0)
 	if not target or target == player then return { ok = false, msg = "No player selected" } end
 	if item.lock then return { ok = false, msg = "Unlock this fighter first 🔒" } end
+	if expeditionUids(data)[uid] then return { ok = false, msg = "Fighter is away on a Space Pod Expedition!" } end
+	if TradeMarket.IsFighterBusy(player, uid) then return { ok = false, msg = "Unlist this fighter from your Booth / Barter first!" } end
 	local tdata = sessions[target]
 	if not tdata then return { ok = false, msg = "Player is still loading" } end
 	local a = player.Character and player.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
@@ -1808,6 +2522,17 @@ end
 local CAPSULE_SELL_RATE = 0.5
 local TraderOpen: RemoteEvent = remote("RemoteEvent", "TraderOpen")
 
+function Actions.ExchangeSelection(player,data,mode,order,total)
+ local r=player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+ if not r then return {ok=false,msg="No character."} end
+ local stand=workspace:FindFirstChild("SellShop")
+ local counter=stand and stand:FindFirstChild("Counter")
+ if not counter or (counter.Position-r.Position).Magnitude>=25 then
+  return {ok=false,msg="Come closer to the exchange."}
+ end
+ return require(Shared.KiExchange).sell(data,mode,order,total)
+end
+
 function Actions.SellCapsules(player, data, uids)
 	if type(uids) ~= "table" then return { ok = false, msg = "Nothing selected" } end
 	local total, n = 0, 0
@@ -1816,7 +2541,7 @@ function Actions.SellCapsules(player, data, uids)
 		local uid = tostring(u)
 		local capId = data.Capsules[uid]
 		local cube = capId and Config.CapsuleById[capId]
-		if cube and cube.price and not seen[uid] then
+		if cube and cube.price and not seen[uid] and not TradeMarket.IsCapsuleBusy(player, uid) then
 			seen[uid] = true
 			total += math.floor(cube.price * CAPSULE_SELL_RATE)
 			n += 1
@@ -1832,13 +2557,13 @@ task.spawn(function()
 	local shop = workspace:WaitForChild("SellShop", 60)
 	local prompt = shop and shop:FindFirstChild("SellPrompt", true)
 	if not (prompt and prompt:IsA("ProximityPrompt")) then return end
-	prompt.ActionText = "Sell Capsules"
+	prompt.ActionText = "Review sales"
 	prompt.Triggered:Connect(function(player)
 		TraderOpen:FireClient(player)
 	end)
 end)
 
--- Kaz Varro: bitmiş kontraktın mükafatını verir və növbətisinə keçir
+-- Goku: bitmiş kontraktın mükafatını verir və növbətisinə keçir
 function Actions.ClaimQuest(player, data)
 	local def = Quests.Chain[data.Quest.Index]
 	if not def then return { ok = false, msg = "No more contracts" } end
@@ -1872,7 +2597,7 @@ function Actions.RankRoll(player, data, uid, useBalls, confirm)
 	else
 		cost = RankConfig.RollCost(f.income)
 		if data.Coins < cost then
-			return { ok = false, msg = "Not enough " .. Config.CurrencyName .. " (" .. Config.FormatNumber(cost) .. ")" }
+			return { ok = false, msg = "Not enough " .. Config.CurrencyName .. " (" .. Config.FormatKi(cost, player) .. ")" }
 		end
 		data.Coins -= cost
 	end
@@ -2011,7 +2736,7 @@ function Actions.WeaponBuy(player, data, id)
 	local left = (WeaponConfig.Stock(window)[id] or 0) - (st.Bought[id] or 0)
 	if left <= 0 then return { ok = false, msg = w.name .. " is sold out - wait for the restock!" } end
 	if data.Coins < w.price then
-		return { ok = false, msg = "Not enough " .. Config.CurrencyName .. " (" .. Config.FormatNumber(w.price) .. ")" }
+		return { ok = false, msg = "Not enough " .. Config.CurrencyName .. " (" .. Config.FormatKi(w.price, player) .. ")" }
 	end
 	data.Coins -= w.price
 	st.Bought[id] = (st.Bought[id] or 0) + 1
@@ -2272,7 +2997,7 @@ function Actions.OfflineClaim(player, data)
 	if ki <= 0 then return { ok = false, msg = "No offline earnings" } end
 	data.Coins += ki
 	data.TotalEarned += ki
-	return { ok = true, msg = "+" .. Config.FormatNumber(ki) .. " " .. Config.CurrencyName .. " (offline earnings)" }
+	return { ok = true, msg = "+" .. Config.FormatKi(ki, player) .. " " .. Config.CurrencyName .. " (offline earnings)" }
 end
 
 -- Index completion reward: all fighters of a rarity discovered -> one claim (IndexRewardConfig)
@@ -2288,7 +3013,7 @@ function Actions.IndexClaim(player, data, rarityId)
 	local ki = IndexRewardConfig.KiAmount(rarityId, incomePerSecond(player, data))
 	data.Coins += ki
 	data.TotalEarned += ki
-	local parts = { "+" .. Config.FormatNumber(ki) .. " " .. Config.CurrencyName }
+	local parts = { "+" .. Config.FormatKi(ki, player) .. " " .. Config.CurrencyName }
 	if reward.shards > 0 then
 		data.Traits.Shards += reward.shards
 		table.insert(parts, "+" .. reward.shards .. " Trait Shards")
@@ -2311,6 +3036,18 @@ function Actions.SaveSettings(player, data, t)
 	for _, s in ipairs(VisualSettings.List) do
 		if type(t[s.key]) == "boolean" then data.Settings[s.key] = t[s.key] end
 	end
+	return { ok = true }
+end
+
+-- New-player guide (GuideCoach.client.lua): ids already shown. GuideReset shows them all again.
+function Actions.GuideSeen(player, data, id)
+	if type(id) ~= "string" or not require(Shared:WaitForChild("GuideConfig")).Ids[id] then return { ok = false, msg = "Bad id" } end
+	data.Guide = type(data.Guide) == "table" and data.Guide or {}
+	data.Guide[id] = true
+	return { ok = true }
+end
+function Actions.GuideReset(player, data)
+	data.Guide = { replay = true, at = os.time() }
 	return { ok = true }
 end
 
@@ -2370,7 +3107,7 @@ function Actions.ZenkaiBoost(player, data)
 	local n = data.Rebirths or 0
 	local cost = ZenkaiConfig.BoostCost(n)
 	if data.Coins < cost then
-		return { ok = false, msg = "Need " .. Config.FormatNumber(cost) .. " " .. Config.CurrencyName .. " for Zenkai Boost" }
+		return { ok = false, msg = "Need " .. Config.FormatKi(cost, player) .. " " .. Config.CurrencyName .. " for Zenkai Boost" }
 	end
 	local pts = ZenkaiConfig.BoostPoints(n)
 	data.Coins = 0
@@ -2402,7 +3139,7 @@ function Actions.ZenkaiSkill(player, data, key)
 	local kiCost = ZenkaiConfig.SkillKiCost(key, tree[key] or 0) or 0
 	if data.Zenkai.Points < cost then return { ok = false, msg = "Need " .. cost .. " Zenkai Points" } end
 	if data.Coins < kiCost then
-		return { ok = false, msg = "Need " .. Config.FormatNumber(kiCost) .. " " .. Config.CurrencyName }
+		return { ok = false, msg = "Need " .. Config.FormatKi(kiCost, player) .. " " .. Config.CurrencyName }
 	end
 	data.Zenkai.Points -= cost
 	data.Coins -= kiCost
@@ -2426,7 +3163,7 @@ end
 function Actions.AuraRoll(player, data)
 	local cost = AuraConfig.RollCost(data.Auras.PeakIncome)
 	if data.Coins < cost then
-		return { ok = false, msg = "Not enough " .. Config.CurrencyName .. " (" .. Config.FormatNumber(cost) .. ")" }
+		return { ok = false, msg = "Not enough " .. Config.CurrencyName .. " (" .. Config.FormatKi(cost, player) .. ")" }
 	end
 	data.Coins -= cost
 	local a = data.Auras
@@ -2435,7 +3172,7 @@ function Actions.AuraRoll(player, data)
 	local pityOrder = AuraConfig.RarityOrder(AuraConfig.PityRarity)
 	local forced = a.Pity >= AuraConfig.PityEvery
 	local upgBonus = Config.UpgradeBonus("AuraLuck", (data.Upgrades or {}).AuraLuck or 0)
-	local id = AuraConfig.Roll(auraRng, forced and pityOrder or 1, AuraConfig.ShopLuck(a.PeakIncome, upgBonus) * BlessingConfig.Mult("auraLuck"))
+	local id = AuraConfig.Roll(auraRng, forced and pityOrder or 1, AuraConfig.ShopLuck(a.PeakIncome, upgBonus) * BlessingConfig.Mult("auraLuck") * ((passesOf[player] and passesOf[player].AuraLuck) and 2 or 1))
 	local aura = AuraConfig.ById[id]
 	local got = AuraConfig.RarityOrder(aura.rarity)
 	if got >= pityOrder then a.Pity = 0 end
@@ -2588,7 +3325,7 @@ end
 function Actions.RadarBuy(player, data)
 	if data.Radar then return { ok = true } end
 	local price = ExtrasConfig.Radar.price
-	if data.Coins < price then return { ok = false, msg = "Bulma wants " .. Config.FormatNumber(price) .. " " .. Config.CurrencyName .. " for the Dragon Radar" } end
+	if data.Coins < price then return { ok = false, msg = "Bulma wants " .. Config.FormatKi(price, player) .. " " .. Config.CurrencyName .. " for the Dragon Radar" } end
 	data.Coins -= price
 	data.Radar = true
 	notify(player, "📡 Dragon Radar acquired! It points to the nearest Dragon Ball.", "success")
@@ -2606,7 +3343,7 @@ function Actions.KaiokenLearn(player, data)
 	if not kk or not root or (kk:GetPivot().Position - root.Position).Magnitude > K.learnRange then
 		return { ok = false, msg = "Go to King Kai to learn Kaioken!" }
 	end
-	if data.Coins < lv.learn then return { ok = false, msg = "King Kai wants " .. Config.FormatNumber(lv.learn) .. " " .. Config.CurrencyName .. " to teach " .. lv.name } end
+	if data.Coins < lv.learn then return { ok = false, msg = "King Kai wants " .. Config.FormatKi(lv.learn, player) .. " " .. Config.CurrencyName .. " to teach " .. lv.name } end
 	data.Coins -= lv.learn
 	data.Kaioken = nextLv
 	notify(player, "🔥 King Kai taught you " .. lv.name .. "! (x" .. lv.mult .. " Power)", "success")
@@ -2716,7 +3453,7 @@ function Actions.NimbusToggle(player, data)
 		return { ok = true, on = false }
 	end
 	if not nimbusUnlocked(data) then
-		return { ok = false, msg = "Only the pure of heart can ride the Flying Nimbus! Finish " .. (ExtrasConfig.Nimbus.questIndex - 1) .. " of Kaz Varro's contracts." }
+		return { ok = false, msg = "Only the pure of heart can ride the Flying Nimbus! Finish " .. (ExtrasConfig.Nimbus.questIndex - 1) .. " of Goku's contracts." }
 	end
 	if player:GetAttribute("InTimeChamber") then return { ok = false, msg = "The Nimbus can't fly in the Time Chamber" } end
 	if player:GetAttribute("LegendaryState") or player:GetAttribute("BlackGokuState") then
@@ -2750,14 +3487,14 @@ end
 
 function Actions.FusionLearn(player, data)
 	if data.FusionLearned then return { ok = true, learned = true } end
-	if not nearPiccolo(player) then return { ok = false, msg = "Find Master Orun at Kami's Lookout to learn the Fusion Dance" } end
+	if not nearPiccolo(player) then return { ok = false, msg = "Find Piccolo at Kami's Lookout to learn the Fusion Dance" } end
 	if data.Coins < FusionConfig.LearnCost then
-		return { ok = false, msg = "Master Orun wants " .. Config.FormatNumber(FusionConfig.LearnCost) .. " " .. Config.CurrencyName .. " worth of training first" }
+		return { ok = false, msg = "Piccolo wants " .. Config.FormatKi(FusionConfig.LearnCost, player) .. " " .. Config.CurrencyName .. " worth of training first" }
 	end
 	data.Coins -= FusionConfig.LearnCost
 	data.FusionLearned = true
 	pcall(function()
-		remote("RemoteEvent", "StoryDialog"):FireClient(player, "Master Orun", {
+		remote("RemoteEvent", "StoryDialog"):FireClient(player, "Piccolo", {
 			"Hmph. So you want to learn the Fusion Dance.",
 			"Only the right pair can fuse. Two fighters become ONE new warrior.",
 			"Bring me a pair from the list. If you regret it, I can split them again. Now go - FU-SION-HA!",
@@ -2784,15 +3521,18 @@ end
 
 -- İki fighter (recipe.a + recipe.b) bir yeni unit olur: aUid qalır (pad-dadırsa yerində), bUid silinir.
 function Actions.FusionDance(player, data, recipeId, aUid, bUid)
-	if not data.FusionLearned then return { ok = false, msg = "Learn the Fusion Dance from Master Orun first" } end
-	if not nearPiccolo(player) then return { ok = false, msg = "Fusion is performed at Kami's Lookout, next to Master Orun" } end
+	if not data.FusionLearned then return { ok = false, msg = "Learn the Fusion Dance from Piccolo first" } end
+	if not nearPiccolo(player) then return { ok = false, msg = "Fusion is performed at Kami's Lookout, next to Piccolo" } end
 	local r = FusionConfig.ById[tostring(recipeId)]
 	if not r then return { ok = false, msg = "That fusion doesn't exist" } end
 	aUid, bUid = tostring(aUid), r.b and tostring(bUid) or nil
+	if TradeMarket.IsFighterBusy(player, aUid) or (bUid and TradeMarket.IsFighterBusy(player, bUid)) then
+		return { ok = false, msg = "Unlist fusion fighters from your Market Booth / Barter first!" }
+	end
 	local a, b = data.Inventory[aUid], bUid and data.Inventory[bUid] or nil
 	if not a or a.id ~= r.a then return { ok = false, msg = "You need " .. FusionConfig.NameOf(r.a) } end
 	if r.b and (not b or b.id ~= r.b) then return { ok = false, msg = "You need " .. FusionConfig.NameOf(r.b) } end
-	local _, all, msg = FusionConfig.Check(r, { coins = data.Coins, balls = data.DragonBalls, shards = data.Traits.Shards, evoItems = data.EvoItems }, a, b)
+	local _, all, msg = FusionConfig.Check(r, { coins = data.Coins, balls = data.DragonBalls, shards = data.Traits.Shards, evoItems = data.EvoItems, who = player }, a, b)
 	if not all then return { ok = false, msg = msg or "Not ready yet" } end
 
 	-- xərc
@@ -2835,7 +3575,7 @@ function Actions.FusionSplit(player, data, uid)
 	uid = tostring(uid)
 	local item = data.Inventory[uid]
 	if not item or not item.parts then return { ok = false, msg = "This fighter can't be split" } end
-	if not nearPiccolo(player) then return { ok = false, msg = "Only Master Orun can split a fusion" } end
+	if not nearPiccolo(player) then return { ok = false, msg = "Only Piccolo can split a fusion" } end
 	if item.parts.b and countKeys(data.Inventory) >= Config.GetMaxInventory(passesOf[player]) then
 		return { ok = false, msg = "Inventory full - free one slot first" }
 	end
@@ -2902,7 +3642,7 @@ function Actions.GravityUpgrade(player, data)
 	local nextLv = (data.GravityLevel or 1) + 1
 	local lv = G[nextLv]
 	if not lv then return { ok = false, msg = "Your Gravity Room is at maximum (500x)!" } end
-	if data.Coins < lv.price then return { ok = false, msg = "Bulma wants " .. Config.FormatNumber(lv.price) .. " " .. Config.CurrencyName .. " for " .. lv.name } end
+	if data.Coins < lv.price then return { ok = false, msg = "Bulma wants " .. Config.FormatKi(lv.price, player) .. " " .. Config.CurrencyName .. " for " .. lv.name } end
 	data.Coins -= lv.price
 	data.GravityLevel = nextLv
 	notify(player, "🏋️ Gravity Room upgraded to " .. lv.name .. "! Training gives x" .. lv.mult .. " Ki" .. (lv.extra > 0 and (" for +" .. math.floor(lv.extra / 60) .. " min longer") or ""), "success")
@@ -2984,7 +3724,7 @@ function Actions.SenzuUse(player, data)
 	else
 		local cost = TowerConfig.SenzuCost(incomePerSecond(player, data))
 		if data.Coins < cost then
-			return { ok = false, msg = "No Senzu Beans - Korin sells one for " .. Config.FormatNumber(cost) .. " " .. Config.CurrencyName }
+			return { ok = false, msg = "No Senzu Beans - Korin sells one for " .. Config.FormatKi(cost, player) .. " " .. Config.CurrencyName }
 		end
 		data.Coins -= cost
 		bought = true
@@ -3015,7 +3755,7 @@ function Actions.ShenronWish(player, data, wishId)
 		local ki = math.max(w.minKi, math.floor(incomePerSecond(player, data) * w.incomeSeconds))
 		data.Coins += ki
 		data.TotalEarned += ki
-		granted = "+" .. Config.FormatNumber(ki) .. " " .. Config.CurrencyName
+		granted = "+" .. Config.FormatKi(ki, player) .. " " .. Config.CurrencyName
 	elseif w.id == "Capsule" then
 		local best
 		for _, c in ipairs(Config.Capsules) do
@@ -3051,11 +3791,12 @@ end
 -- Fighter (uid) eyni nüsxə qalır, id üst formaya keçir: level / variant / rank / Zenkai / trait / silah saxlanılır.
 -- Füzyonda partnyor fighterin bir nüsxəsi xərclənir (əvvəl pad-da olmayan, ən zəif). Onun silahı sahibində qalır.
 local EvolveEvent: RemoteEvent = remote("RemoteEvent", "EvolutionDone") -- client effekti (EvolutionUI)
+remote("RemoteEvent", "EvolutionWorld") -- yaxındakı digər oyunçular: işıq sütunu (EvolutionWorldFX.client.lua)
 
-local function evoPartnerUid(data, partnerId: string, exceptUid: string): string?
+local function evoPartnerUid(player: Player, data, partnerId: string, exceptUid: string): string?
 	local best, bestKey
 	for u, it in pairs(data.Inventory) do
-		if u ~= exceptUid and it.id == partnerId then
+		if u ~= exceptUid and it.id == partnerId and not TradeMarket.IsFighterBusy(player, u) and not expeditionUids(data)[u] then
 			local busy = slotOfUid(data, u) ~= nil
 			for _, tu in pairs(data.Training or {}) do
 				if tu == u then busy = true end
@@ -3096,11 +3837,11 @@ function Actions.Evolve(player, data, uid, evoId)
 	if (data.DragonBalls or 0) < cost.balls then return { ok = false, msg = "Needs " .. cost.balls .. " Dragon Balls" } end
 	if data.Traits.Shards < cost.shards then return { ok = false, msg = "Needs " .. cost.shards .. " Trait Shards" } end
 	if data.Coins < cost.ki then
-		return { ok = false, msg = "Needs " .. Config.FormatNumber(cost.ki) .. " " .. Config.CurrencyName }
+		return { ok = false, msg = "Needs " .. Config.FormatKi(cost.ki, player) .. " " .. Config.CurrencyName }
 	end
 	local partnerUid
 	if cost.partner then
-		partnerUid = evoPartnerUid(data, cost.partner, uid)
+		partnerUid = evoPartnerUid(player, data, cost.partner, uid)
 		if not partnerUid then
 			local p = Config.FighterById[cost.partner]
 			return { ok = false, msg = "Fusion partner needed: " .. (p and p.name or cost.partner) }
@@ -3135,9 +3876,10 @@ function Actions.Evolve(player, data, uid, evoId)
 	-- forma dəyişir: Power yeni formadan × PowerBonus, gəlir köhnə formadan × KiGrowth (Config.ItemBaseIncome)
 	item.kiId = item.kiId or evo.from
 	item.kiMult = (tonumber(item.kiMult) or 1) * EvolutionConfig.KiGrowth
+	local stars = EvolutionConfig.Stars(item) -- evoP dəyişməzdən əvvəl
 	item.evoP = (tonumber(item.evoP) or 1) * EvolutionConfig.PowerBonus
 	item.id = evo.to
-	item.evo = (tonumber(item.evo) or 0) + 1
+	item.evo = stars + 1
 	local isNew = markDiscovered(data, evo.to, item.variant)
 	local slot = slotOfUid(data, uid)
 	if slot then refreshSlot(player, slot) end
@@ -3146,7 +3888,16 @@ function Actions.Evolve(player, data, uid, evoId)
 	EvolveEvent:FireClient(player, { uid = uid, from = evo.from, to = evo.to, evo = evo.id, variant = item.variant,
 		level = item.level, rank = item.rank, zk = item.zk, weapon = item.weapon, trait = item.trait,
 		partner = cost.partner, isNew = isNew == true })
-	task.delay(10.5, function() -- kinematika bitəndən sonra (EvolutionCutscene ~10.6s)
+	local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if root then
+		for _, other in ipairs(Players:GetPlayers()) do
+			local r = other ~= player and other.Character and other.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
+			if r and (r.Position - root.Position).Magnitude < 250 then
+				remote("RemoteEvent", "EvolutionWorld"):FireClient(other, { evo = evo.id, pos = root.Position, who = player.DisplayName })
+			end
+		end
+	end
+	task.delay((evo.cutsceneTime or 10.6) - 0.1, function() -- kinematika bitəndən sonra
 		if player.Parent then
 			notify(player, "⚡ " .. fromDef.name .. " evolved into " .. toDef.name .. "!" .. (isNew and "  (NEW in Index)" or ""), "success")
 		end
@@ -3239,11 +3990,28 @@ local function addVipTitle(player: Player)
 	t.Parent = bb
 end
 
+-- Offline Plus: girişdəki offline müddət yadda saxlanır; pass yüklənəndə (async) fərq əlavə olunur
+local offlineJoin: { [Player]: { away: number, income: number, done: boolean? } } = {}
+local function applyOfflinePlus(player: Player)
+	local j, data = offlineJoin[player], sessions[player]
+	if not j or j.done or not data then return end
+	j.done = true
+	local base = math.floor(math.min(j.away, Config.OfflineMaxSeconds) * j.income * Config.OfflineRate)
+	local plusSecs = math.min(j.away, Config.OfflinePlusMaxSeconds)
+	local extra = math.floor(plusSecs * j.income * Config.OfflinePlusRate) - base
+	if extra <= 0 then return end
+	local p = type(data.OfflinePending) == "table" and data.OfflinePending or { ki = 0, secs = 0 }
+	data.OfflinePending = { ki = (tonumber(p.ki) or 0) + extra, secs = math.max(tonumber(p.secs) or 0, plusSecs) }
+	player:SetAttribute("OfflineKi", data.OfflinePending.ki)
+	player:SetAttribute("OfflineSecs", data.OfflinePending.secs)
+end
+
 local function grantPass(player: Player, key: string, announce: boolean)
 	local owned = passesOf[player]
 	if not owned or owned[key] then return end
 	owned[key] = true
 	if key == "VIP" then addVipTitle(player) end
+	if key == "OfflinePlus" then applyOfflinePlus(player) end
 	if announce then
 		notify(player, "Thanks for buying " .. Config.GamePassByKey[key].name .. "!", "success")
 	end
@@ -3284,6 +4052,79 @@ local function hookStudioTesting(player: Player)
 	end)
 end
 
+-- Developer Products ---------------------------------------------------------
+-- Alış yalnız data DataStore-a yazılandan sonra PurchaseGranted olur. data.Receipts son 60 alışı saxlayır:
+-- Roblox eyni receipt-i yenidən göndərsə məhsul ikinci dəfə verilmir.
+local function productIncome(player: Player, data): number
+	local kiBoost = (tonumber(data.KiBoostUntil) or 0) > os.time() and 2 or 1
+	return incomePerSecond(player, data) / (eventIncomeMult(player) * wrathMult(player) * kiBoost)
+end
+
+local function grantProduct(player: Player, data, p): string
+	local now = os.time()
+	if p.kind == "ki" then
+		local ki = math.max(p.min or 0, math.floor(productIncome(player, data) * 60 * p.minutes))
+		data.Coins += ki -- TotalEarned artırmır: kapsul kilidlərini pulla keçmək olmasın
+		return "+" .. Config.FormatKi(ki, player) .. " " .. Config.CurrencyName
+	elseif p.kind == "kiBoost" then
+		data.KiBoostUntil = math.max(now, tonumber(data.KiBoostUntil) or 0) + p.seconds
+		player:SetAttribute("KiBoostUntil", data.KiBoostUntil)
+		return "2x Ki active for " .. formatTime(data.KiBoostUntil - now)
+	elseif p.kind == "luckBoost" then
+		data.LuckBoostUntil = math.max(now, tonumber(data.LuckBoostUntil) or 0) + p.seconds
+		player:SetAttribute("LuckBoostUntil", data.LuckBoostUntil)
+		return "2x Luck active for " .. formatTime(data.LuckBoostUntil - now)
+	elseif p.kind == "balls" then
+		data.DragonBalls = (data.DragonBalls or 0) + p.amount
+		return "+" .. p.amount .. " Dragon Balls"
+	elseif p.kind == "shards" then
+		data.Traits.Shards += p.amount
+		return "+" .. p.amount .. " Trait Shards"
+	end
+	error("unknown product kind " .. tostring(p.kind))
+end
+
+local function processReceipt(info)
+	local NOT = Enum.ProductPurchaseDecision.NotProcessedYet
+	local player = Players:GetPlayerByUserId(info.PlayerId)
+	local data = player and sessions[player]
+	local p = Config.DevProductById[info.ProductId]
+	if not data or not p then return NOT end -- oyunçu qayıdanda Roblox yenidən göndərir
+	if noSave[player] and not RunService:IsStudio() then return NOT end -- data yüklənməyib: veririk, sonra itir
+	data.Receipts = type(data.Receipts) == "table" and data.Receipts or {}
+	for _, id in ipairs(data.Receipts) do
+		if id == info.PurchaseId then return Enum.ProductPurchaseDecision.PurchaseGranted end
+	end
+	local ok, msg = pcall(grantProduct, player, data, p)
+	if not ok then warn("[KFF] product grant failed", msg) return NOT end
+	table.insert(data.Receipts, info.PurchaseId)
+	while #data.Receipts > 60 do table.remove(data.Receipts, 1) end
+	local saved = saveData(player, false)
+	pushData(player)
+	if not saved and not RunService:IsStudio() then
+		-- yadda saxlanmadı: Roblox yenidən cəhd edəcək; receipt siyahıda qalır ki, ikinci dəfə verilməsin
+		return NOT
+	end
+	notify(player, "🛍️ " .. p.name .. ": " .. msg .. "!", "success")
+	return Enum.ProductPurchaseDecision.PurchaseGranted
+end
+MarketplaceService.ProcessReceipt = processReceipt
+-- Studio test: ServerStorage.KFF_ReceiptTest:Invoke(player, productKey, purchaseId) (id = 0 olan məhsullar da)
+if RunService:IsStudio() then
+	local t = Instance.new("BindableFunction")
+	t.Name = "KFF_ReceiptTest"
+	t.OnInvoke = function(player: Player, key: string, purchaseId: string)
+		for i, dp in ipairs(Config.DevProducts) do
+			if dp.key == key then
+				local fake = dp.id > 0 and dp.id or -i
+				Config.DevProductById[fake] = dp
+				return processReceipt({ PlayerId = player.UserId, ProductId = fake, PurchaseId = purchaseId })
+			end
+		end
+	end
+	t.Parent = game:GetService("ServerStorage")
+end
+
 -- Player lifecycle ----------------------------------------------------------
 local STARTER_CAPSULE = "Meadow" -- hər girişdə verilən pulsuz kapsul (GameConfig.Capsules id)
 local function onPlayerAdded(player: Player)
@@ -3300,6 +4141,22 @@ local function onPlayerAdded(player: Player)
 		return
 	end
 	sessions[player] = data
+	do -- Ki səviyyəsi (Config.KiTiers): artanda xəbər ver, bazadakı yazıları yeni rəqəmlə yaz
+		local _, shown = Config.KiTier(data.TotalEarned)
+		player:SetAttribute("KiTierMult", shown)
+		player:GetAttributeChangedSignal("KiTierMult"):Connect(function()
+			local d = sessions[player]
+			local now = Config.KiMult(player)
+			if not d or now == shown then return end
+			if now > shown then
+				local level = Config.KiTier(d.TotalEarned)
+				notify(player, "⚡ KI LEVEL " .. level .. "! All Ki numbers are now x" .. Config.FormatNumber(now / shown) .. ": your Ki, income and prices", "success")
+			end
+			shown = now
+			pcall(updatePadLocks, player)
+			pcall(updateFighterKiLabels, player, d)
+		end)
+	end
 	player:SetAttribute("Aura", data.Auras.Equipped)
 	passesOf[player] = {}
 	hookStudioTesting(player)
@@ -3307,7 +4164,9 @@ local function onPlayerAdded(player: Player)
 
 	-- Offline earning: oflayn olduğun müddət (max Config.OfflineMaxSeconds) × son gəlir × Config.OfflineRate.
 	-- Avtomatik verilmir: data.OfflinePending-də saxlanır, OfflineEarningsUI.client.lua pəncərəsində "Take" (Actions.OfflineClaim).
-	local away = math.min(os.time() - (tonumber(data.LastLeave) or os.time()), Config.OfflineMaxSeconds)
+	local rawAway = math.max(0, os.time() - (tonumber(data.LastLeave) or os.time()))
+	offlineJoin[player] = { away = rawAway, income = tonumber(data.LastIncome) or 0 }
+	local away = math.min(rawAway, Config.OfflineMaxSeconds)
 	local gain = math.floor(math.max(0, away) * (tonumber(data.LastIncome) or 0) * Config.OfflineRate)
 	data.LastLeave = nil
 	if gain > 0 then
@@ -3322,6 +4181,10 @@ local function onPlayerAdded(player: Player)
 		player:SetAttribute("OfflineKi", data.OfflinePending.ki)
 		player:SetAttribute("OfflineSecs", data.OfflinePending.secs)
 	end
+	-- Offline Plus pass artıq yüklənibsə (adətən async gəlir -> grantPass çağırır)
+	if passesOf[player] and passesOf[player].OfflinePlus then applyOfflinePlus(player) end
+	player:SetAttribute("KiBoostUntil", tonumber(data.KiBoostUntil) or 0)
+	player:SetAttribute("LuckBoostUntil", tonumber(data.LuckBoostUntil) or 0)
 
 	local plot = assignPlot(player)
 	if plot then
@@ -3383,11 +4246,13 @@ local function onPlayerAdded(player: Player)
 end
 
 local function onPlayerRemoving(player: Player)
+	pcall(TradeMarket.OnPlayerRemoving, player)
 	-- offline earning üçün: çıxanda gəlir və vaxt yadda saxlanır
 	local sd = sessions[player]
 	if sd then
 		-- müvəqqəti boostlar (Blessing, Gravity, Broly's Wrath) offline gəlirə keçmir
-		sd.LastIncome = math.floor(incomePerSecond(player, sd) / (eventIncomeMult(player) * wrathMult(player)))
+		local kiBoost = (tonumber(sd.KiBoostUntil) or 0) > os.time() and 2 or 1 -- 2x Ki dev product da keçmir
+		sd.LastIncome = math.floor(incomePerSecond(player, sd) / (eventIncomeMult(player) * wrathMult(player) * kiBoost))
 		sd.LastLeave = os.time()
 	end
 	saveData(player, true)
@@ -3402,6 +4267,7 @@ local function onPlayerRemoving(player: Player)
 	chamberClock[player] = nil
 	passesOf[player] = nil
 	noSave[player] = nil
+	offlineJoin[player] = nil
 end
 
 Players.PlayerAdded:Connect(onPlayerAdded)
@@ -3494,6 +4360,36 @@ task.spawn(function()
 			pcall(kaiokenTick, player, data)
 			pcall(gravityTick, player, data)
 			pcall(FarmLife.Tick, player, data)
+			pcall(updateGadgetSockets, player, data)
+			-- Master & Disciple sinerjisi: hər 45 saniyədə pad-dakı tələbələrə Dojo Zenkai XP verir
+			if (data.Life and (tonumber(data.Life.Play) or 0) % SynergyConfig.DojoEverySeconds == 0) then
+				local syn = SynergyConfig.Evaluate(data.Placed, data.Inventory)
+				local xpMult = ZenkaiConfig.XPMult(data.Zenkai and data.Zenkai.Tree)
+				for slot, st in pairs(syn.slots) do
+					if st.disciple then
+						local uid = data.Placed[slot]
+						local item = uid and data.Inventory[uid]
+						if item and (item.zk or 0) < ZenkaiConfig.FighterMax then
+							local before = item.zk or 0
+							item.zk = before
+							item.zxp = (item.zxp or 0) + math.max(5, math.floor(TrainingConfig.TickXP(xpMult, Config.VariantXPMult(item.variant), TraitConfig.XPMult(item.trait)) * 0.6))
+							while item.zk < ZenkaiConfig.FighterMax and item.zxp >= ZenkaiConfig.XPNeed(item.zk) do
+								item.zxp -= ZenkaiConfig.XPNeed(item.zk)
+								item.zk += 1
+								if item.zk % ZenkaiConfig.FighterPointEvery == 0 then
+									data.Zenkai.Points += 1
+									data.Zenkai.Earned += 1
+								end
+							end
+							if item.zk > before then
+								local f = Config.FighterById[item.id]
+								notify(player, "🟢 Master & Disciple Link: " .. (f and f.name or "Fighter") .. " reached Zenkai " .. item.zk .. "!", "success")
+								refreshSlot(player, slot)
+							end
+						end
+					end
+				end
+			end
 			pushData(player)
 			pcall(publishTraining, player, data)
 		end
@@ -3518,7 +4414,7 @@ task.spawn(function()
 	local pp = Instance.new("ProximityPrompt")
 	pp.Name = "OpenTraining"
 	pp.ActionText = "Train Fighters"
-	pp.ObjectText = "Training Yard"
+	pp.ObjectText = "Master Roshi  •  Training"
 	pp.HoldDuration = 0
 	pp.MaxActivationDistance = 24 -- Yard 44 stud endədir: kənar dummy-lərdən də görünsün
 	-- dojo piştaxtasındakı "OpenFighters" (E) prompt-u bunu gizlədirdi: ayrıca düymə + həmişə görünür
@@ -3526,7 +4422,18 @@ task.spawn(function()
 	pp.KeyboardKeyCode = Enum.KeyCode.F
 	pp.GamepadKeyCode = Enum.KeyCode.ButtonY
 	pp.RequiresLineOfSight = false
-	pp.Parent = yard
+	local counter=dojo:FindFirstChild("Counter")
+ if counter and counter:IsA("BasePart") then
+  local holder=yard:FindFirstChild("DojoService") or Instance.new("Attachment")
+  holder.Name="DojoService"
+  holder.Position=yard.CFrame:PointToObjectSpace(counter.Position)
+  holder.Parent=yard
+  pp.MaxActivationDistance=33
+  pp.UIOffset=Vector2.new(0,41)
+  pp.Parent=holder
+ else
+  pp.Parent=yard
+ end
 end)
 
 -- Hər plot-un öz Training Yard-ı (PlotTraining: "TRAINING" lövhəsi + Mat/Dummy): ortada görünməz anchor + prompt
@@ -3603,7 +4510,7 @@ local function renderBoard(entries)
 		local e = entries[i]
 		if row then
 			row.PName.Text = e and e.name or "---"
-			row.Value.Text = e and (Config.FormatNumber(e.value) .. " " .. Config.CurrencyName) or ""
+			row.Value.Text = e and (Config.FormatKiTotal(e.value) .. " " .. Config.CurrencyName) or ""
 		end
 	end
 end
@@ -3644,15 +4551,17 @@ end
 -- Lives in ServerStorage, so clients can never call it.
 local function teamPower(data): number
 	local total = 0
-	for _, uid in pairs(data.Placed) do
+	local syn = SynergyConfig.Evaluate(data.Placed, data.Inventory)
+	for slot, uid in pairs(data.Placed) do
 		local item = data.Inventory[uid]
 		local f = item and Config.FighterById[item.id]
 		if f then
 			local mult = 1
 			local ok, v = pcall(Config.VariantMult, item.variant)
 			if ok and type(v) == "number" then mult = v end
+			local synPower = (syn.slots[slot] and syn.slots[slot].powerMult) or 1
 			total += f.power * (1 + 0.15 * ((item.level or 1) - 1)) * mult * ZenkaiConfig.FighterPowerMult(item.zk) * WeaponConfig.PowerMult(item.weapon)
-				* TraitConfig.PowerMult(item.trait) * (tonumber(item.evoP) or 1)
+				* TraitConfig.PowerMult(item.trait) * (tonumber(item.evoP) or 1) * Config.ScaleMult(item.scale) * MajinConfig.PowerMult(item.majin) * synPower
 		end
 	end
 	return math.floor(total * (1 + Config.UpgradeBonus("Damage", (data.Upgrades or {}).Damage or 0)))
@@ -3679,11 +4588,40 @@ task.spawn(function()
 	end
 end)
 
+-- Daily / Playtime / Sirli Kapsul mükafatları üçün (FarmLife.Grant): fighter inventar limitini keçə bilər — mükafat itmir
+local function rewardFighter(player: Player, data, id: string, variant: string?): string
+	local f = Config.FighterById[id]
+	if not f then return "?" end
+	variant = Config.VariantById[tostring(variant)] and tostring(variant) or "Normal"
+	local uid = tostring(data.NextUid)
+	data.NextUid += 1
+	data.Inventory[uid] = { id = f.id, level = 1, variant = variant, rank = "E" }
+	markDiscovered(data, f.id, variant)
+	return Config.DisplayName(f.id, variant)
+end
+local function rewardCapsule(player: Player, data, n: number): string
+	local best
+	for _, c in ipairs(Config.Capsules) do
+		if (data.TotalEarned or 0) >= (c.unlockEarned or 0) and (not best or (c.unlockEarned or 0) >= (best.unlockEarned or 0)) then
+			best = c
+		end
+	end
+	best = best or Config.Capsules[1]
+	for _ = 1, math.max(1, math.floor(n or 1)) do
+		local uid = tostring(data.NextUid)
+		data.NextUid += 1
+		data.Capsules[uid] = best.id
+	end
+	return best.name
+end
+
 FarmLife.Init({
 	sessions = sessions,
 	pushData = pushData,
 	notify = notify,
 	incomePerSecond = incomePerSecond,
+	giveFighter = rewardFighter,
+	giveCapsule = rewardCapsule,
 	refreshSlot = refreshSlot,
 	teamPower = teamPower,
 	dataVersion = Config.DataVersion,
@@ -3692,14 +4630,34 @@ FarmLife.Init({
 		local pad = plot and getPad(plot, slot)
 		return pad and pad:FindFirstChild("Fighter")
 	end,
+	isTradeBusy = TradeMarket.IsFighterBusy,
 })
 for name, fn in pairs(FarmLife.Actions) do Actions[name] = fn end
+
+TradeMarket.Init({
+	sessions = sessions,
+	pushData = pushData,
+	saveData = saveData,
+	notify = notify,
+	itemIncome = itemIncome,
+	slotOfUid = slotOfUid,
+	refreshSlot = refreshSlot,
+	expeditionUids = expeditionUids,
+	markDiscovered = markDiscovered,
+	inventoryFull = function(player: Player, data, extra: number?): boolean
+		return countKeys(data.Inventory) + (extra or 1) > Config.GetMaxInventory(passesOf[player])
+	end,
+})
+for name, fn in pairs(TradeMarket.Actions) do Actions[name] = fn end
 
 local api = Instance.new("BindableFunction")
 api.Name = "KFF_ServerApi"
 api.OnInvoke = function(method: string, player: Player, ...)
 	local data = sessions[player]
 	if method == "IsReady" then return data ~= nil end
+	-- false = bu sessiya saxlanmayacaq (data yüklənmədi / kilid itdi): verilən mükafat itər
+	if method == "WillSave" then return data ~= nil and not noSave[player] end
+	if method == "HasPass" then return passesOf[player] ~= nil and passesOf[player][tostring((...))] == true end
 	if not data then return nil end
 	if method == "AddKi" then
 		local amount = math.max(0, math.floor(tonumber((...)) or 0))
@@ -3707,6 +4665,11 @@ api.OnInvoke = function(method: string, player: Player, ...)
 		data.TotalEarned += amount
 		pushData(player)
 		return amount
+	elseif method == "AddZeni" then
+		local amount = math.max(0, math.floor(tonumber((...)) or 0))
+		data.Zeni = (tonumber(data.Zeni) or 0) + amount
+		pushData(player)
+		return data.Zeni
 	elseif method == "QuestEvent" then
 		local event = tostring((...))
 		questEvent(data, event)
@@ -3835,7 +4798,7 @@ api.OnInvoke = function(method: string, player: Player, ...)
 		data.OfflinePending = { ki = math.max(1, ki), secs = secs }
 		player:SetAttribute("OfflineSecs", secs)
 		player:SetAttribute("OfflineKi", data.OfflinePending.ki)
-		return { ok = true, msg = ("Offline %.1fh -> %s Ki pending"):format(secs / 3600, Config.FormatNumber(data.OfflinePending.ki)) }
+		return { ok = true, msg = ("Offline %.1fh -> %s Ki pending"):format(secs / 3600, Config.FormatKi(data.OfflinePending.ki, player)) }
 	elseif method == "AdminTrainingTick" then
 		-- Training Yard testi: n interval-lıq XP-ni dərhal verir
 		local n = math.clamp(math.floor(tonumber((...)) or 1), 1, 1000)
@@ -4021,6 +4984,14 @@ api.OnInvoke = function(method: string, player: Player, ...)
 		return list
 	elseif method == "GetIncome" then
 		return incomePerSecond(player, data)
+	elseif method == "GrantRewards" then
+		-- DailyRewardsServer: FarmLifeConfig mükafat siyahısı -> sətirlər ("💰 1.2K Ki", ...)
+		local rewards = ...
+		if type(rewards) ~= "table" then return {} end
+		local ok, lines = pcall(FarmLife.Grant, player, data, rewards)
+		if not ok then warn("[KFF] GrantRewards", lines) lines = {} end
+		pushData(player)
+		return lines
 	elseif method == "Notify" then
 		local text, kind = ...
 		notify(player, text, kind)

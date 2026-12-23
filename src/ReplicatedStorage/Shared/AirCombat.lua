@@ -53,6 +53,7 @@ function AirCombat.Lift(shapes, sk, rootPositions: { Vector3 }, groundY: number)
 	for _, shape in ipairs(shapes) do
 		if sk.air then
 			shape.air = true
+			if shape.c then shape.c = Vector3.new(shape.c.X, groundY, shape.c.Z) end -- zona yerdə çəkilir
 		else
 			local ys = { groundY }
 			local lift, liftD = nil, math.huge
@@ -73,6 +74,9 @@ function AirCombat.Lift(shapes, sk, rootPositions: { Vector3 }, groundY: number)
 			elseif shape.kind == "circle" or shape.kind == "ring" or shape.kind == "half" then
 				-- yer AoE-ləri (boss-un mərkəzindən) həmişə YERDƏ çəkilir və vurur; boss havada olsa da telegraph göydə qalmasın
 				if shape.c then shape.c = Vector3.new(shape.c.X, groundY, shape.c.Z) end
+			elseif shape.kind == "line" and shape.o then
+				-- xətlər də: havadakı boss atsa belə zərər yerdədir, zona da yerdə çəkilir
+				shape.o = Vector3.new(shape.o.X, groundY, shape.o.Z)
 			end
 		end
 	end

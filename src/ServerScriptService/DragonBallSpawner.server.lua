@@ -109,11 +109,12 @@ local function spawnBall(stars: number): boolean
 		local char = hit:FindFirstAncestorOfClass("Model")
 		local player = char and Players:GetPlayerFromCharacter(char)
 		if not player then return end
-		local count = call("AddDragonBalls", player, 1)
-		if not count then return end -- data hələ yüklənməyib
-		taken = true
+		taken = true -- call yield edir: eyni anda iki toxunuş ikiqat verməsin
+		local n = call("HasPass", player, "DoubleBalls") and 2 or 1 -- 2x Dragon Balls pass
+		local count = call("AddDragonBalls", player, n)
+		if not count then taken = false return end -- data hələ yüklənməyib
 		ball:Destroy()
-		NotifyEvent:FireClient(player, "Dragon Ball collected! You have " .. count .. ".", "success")
+		NotifyEvent:FireClient(player, (n > 1 and "2x " or "") .. "Dragon Ball collected! You have " .. count .. ".", "success")
 	end)
 	ball.Parent = folder
 	task.delay(LIFETIME, function()
